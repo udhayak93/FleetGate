@@ -9,6 +9,12 @@ const LorryDataContext = createContext(undefined);
 
 const LOCAL_CACHE_KEY = 'fleetgate_cached_movements';
 const LOCAL_TEAMS_KEY = 'fleetgate_cached_teams';
+const LOCAL_STATES_KEY = 'fleetgate_cached_states';
+
+export const INITIAL_STATES = [
+  { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true, description: 'Default Operating State' },
+  { code: 'AP', name: 'Andhra Pradesh', is_default: false, is_active: true, description: 'Neighboring Transit State' },
+];
 
 function getMovementISTDate(m) {
   if (!m) return null;
@@ -66,6 +72,18 @@ export const LorryDataProvider = ({ children }) => {
     return INITIAL_TEAMS;
   });
 
+  // Primary shared vehicle states (TN default, AP, and customizable KA, KL, etc.)
+  const [states, setStates] = useState(() => {
+    try {
+      const cached = localStorage.getItem(LOCAL_STATES_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return INITIAL_STATES;
+  });
+
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('live'); // 'live' | 'syncing' | 'offline' | 'error'
@@ -83,6 +101,12 @@ export const LorryDataProvider = ({ children }) => {
       localStorage.setItem(LOCAL_TEAMS_KEY, JSON.stringify(teams));
     } catch (_) {}
   }, [teams]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_STATES_KEY, JSON.stringify(states));
+    } catch (_) {}
+  }, [states]);
 
   // ============================================================================
   // SHARED CLOUD FETCH & SYNC
@@ -631,6 +655,82 @@ export const LorryDataProvider = ({ children }) => {
     return await updateTeam(id, { is_active: nextStatus });
   };
 
+  // ============================================================================
+  // VEHICLE STATES MANAGEMENT (TN DEFAULT, AP, AND CUSTOM KA, KL, ETC.)
+  // ============================================================================
+  const addState = (newState) => {
+    const code = (newState.code || '').trim().toUpperCase();
+    if (!code || code.length !== 2 || !/^[A-Z]{2}$/.test(code)) {
+      throw new Error('State code must be strictly 2 letters (e.g. KA, KL)');
+    }
+    if (states.some(s => s.code === code)) {
+      throw new Error(`State ${code} already exists in registry.`);
+    }
+
+    const created = {
+      code,
+      name: (newState.name || code).trim(),
+      is_default: !!newState.is_default,
+      is_active: newState.is_active ?? true,
+      description: (newState.description || '').trim()
+    };
+
+    setStates(prev => {
+      let list = [...prev];
+      if (created.is_default) {
+        list = list.map(s => ({ ...s, is_default: false }));
+      }
+      return [...list, created];
+    });
+    return created;
+  };
+
+  const updateState = (code, updatedFields) => {
+    setStates(prev => prev.map(s => {
+      if (s.code === code) {
+        return { ...s, ...updatedFields };
+      }
+      if (updatedFields.is_default && s.code !== code) {
+        return { ...s, is_default: false };
+      }
+      return s;
+    }));
+  };
+
+  const deleteState = (code) => {
+    if (code === 'TN') {
+      throw new Error('Default state TN cannot be deleted.');
+    }
+    setStates(prev => {
+      const remaining = prev.filter(s => s.code !== code);
+      // Ensure at least one default state remains
+      if (!remaining.some(s => s.is_default) && remaining.length > 0) {
+        remaining[0].is_default = true;
+      }
+      return remaining;
+    });
+  };
+
+  const setDefaultState = (code) => {
+    setStates(prev => prev.map(s => ({
+      ...s,
+      is_default: s.code === code,
+      is_active: s.code === code ? true : s.is_active
+    })));
+  };
+
+  const toggleStateStatus = (code) => {
+    setStates(prev => prev.map(s => {
+      if (s.code === code) {
+        if (s.is_default && s.is_active) {
+          throw new Error('Default operating state cannot be deactivated.');
+        }
+        return { ...s, is_active: !s.is_active };
+      }
+      return s;
+    }));
+  };
+
   // Lorries mock list for directory fallback
   const lorries = useMemo(() => {
     const map = new Map();
@@ -655,6 +755,7 @@ export const LorryDataProvider = ({ children }) => {
         activeLorries,
         lorries,
         teams,
+        states,
         stats,
         isLoading,
         isSyncing,
@@ -673,7 +774,12 @@ export const LorryDataProvider = ({ children }) => {
         updateTeam,
         deleteTeam,
         toggleTeamStatus,
-        assignMovementTeam
+        assignMovementTeam,
+        addState,
+        updateState,
+        deleteState,
+        setDefaultState,
+        toggleStateStatus
       }}
     >
       {children}

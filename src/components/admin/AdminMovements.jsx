@@ -198,7 +198,7 @@ export const AdminMovements = ({
 
     const norm = formatStrictLorryNumber(manualInForm.plateNumber);
     if (!isValidLorryNumber(norm)) {
-      setManualInError('Strict format required: TN [2 Digits] [1-2 Letters] [4 Digits] (e.g. TN 20 BV 4231).');
+      setManualInError('Strict format required: [State: TN/AP] [2 Digits] [1-2 Letters] [4 Digits] (e.g. TN 20 BV 4231 or AP 21 BV 1234).');
       return;
     }
 
@@ -234,7 +234,7 @@ export const AdminMovements = ({
 
     const norm = formatStrictLorryNumber(editForm.plateNumber);
     if (!isValidLorryNumber(norm)) {
-      setEditError('Invalid plate format (e.g. TN 20 BV 4231).');
+      setEditError('Invalid plate format (e.g. TN 20 BV 4231 or AP 21 BV 1234).');
       return;
     }
 
@@ -747,7 +747,7 @@ export const AdminMovements = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. TN 20 BV 4231"
+                  placeholder="e.g. TN 20 BV 4231 or AP 21 BV 1234"
                   value={manualInForm.plateNumber}
                   onChange={(e) => setManualInForm({ ...manualInForm, plateNumber: e.target.value.toUpperCase() })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"

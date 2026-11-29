@@ -8,6 +8,7 @@ import { AdminMovements } from './AdminMovements';
 import { AdminVehicleRegistry } from './AdminVehicleRegistry';
 import { AdminReports } from './AdminReports';
 import { AdminStaffTeams } from './AdminStaffTeams';
+import { AdminStates } from './AdminStates';
 import { AdminAuditLogs } from './AdminAuditLogs';
 import { AdminGatePassModal } from './AdminGatePassModal';
 import { AdminVehicleHistoryDrawer } from './AdminVehicleHistoryDrawer';
@@ -17,6 +18,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   const {
     movements,
     teams,
+    states,
     stats,
     isLoading,
     recordEntry,
@@ -28,7 +30,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     addTeam,
     updateTeam,
     deleteTeam,
-    toggleTeamStatus
+    toggleTeamStatus,
+    addState,
+    updateState,
+    deleteState,
+    setDefaultState,
+    toggleStateStatus
   } = useLorryData();
 
   // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
@@ -95,7 +102,20 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           />
         )}
 
-        {/* TAB 5: STAFF & DUTY TEAMS MANAGEMENT */}
+        {/* TAB 5: VEHICLE STATES & TRANSIT JURISDICTIONS */}
+        {activeTab === 'states' && (
+          <AdminStates
+            states={states}
+            movements={movements}
+            addState={addState}
+            updateState={updateState}
+            deleteState={deleteState}
+            setDefaultState={setDefaultState}
+            toggleStateStatus={toggleStateStatus}
+          />
+        )}
+
+        {/* TAB 6: STAFF & DUTY TEAMS MANAGEMENT */}
         {activeTab === 'staff_teams' && (
           <AdminStaffTeams
             teams={teams}

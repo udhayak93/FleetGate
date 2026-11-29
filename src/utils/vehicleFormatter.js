@@ -1,19 +1,106 @@
 /**
+ * Retrieves the list of available states from local storage cache,
+ * defaulting to Tamil Nadu (TN) and Andhra Pradesh (AP).
+ */
+export function getAvailableStatesList() {
+  try {
+    const cached = typeof localStorage !== 'undefined' ? localStorage.getItem('fleetgate_cached_states') : null;
+    if (cached) {
+      const parsed = JSON.parse(cached);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    // fallback
+  }
+  return [
+    { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true, description: 'Default Operating State' },
+    { code: 'AP', name: 'Andhra Pradesh', is_default: false, is_active: true, description: 'Neighboring Transit State' },
+  ];
+}
+
+/**
+ * Extracts the 2-letter state code from a plate string, or returns defaultState.
+ */
+export function extractStateFromPlate(plate, defaultState = 'TN') {
+  if (!plate) return defaultState;
+  const raw = plate.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (raw.length >= 2) {
+    const prefix = raw.slice(0, 2);
+    if (/^[A-Z]{2}$/.test(prefix)) {
+      return prefix;
+    }
+  }
+  return defaultState;
+}
+
+/**
+ * Replaces the state code in an existing plate string with a new state code.
+ * e.g. replaceStateInPlate('TN 20 BV 4231', 'AP') -> 'AP 20 BV 4231'
+ */
+export function replaceStateInPlate(plate, newState = 'TN') {
+  if (!plate || !plate.trim()) return `${newState} `;
+  const state = newState.toUpperCase().trim();
+  const raw = plate.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  
+  // If plate only had state or empty
+  if (raw.length <= 2) {
+    return `${state} `;
+  }
+
+  // Remove existing leading 2 letters if they exist
+  let rest = raw;
+  if (/^[A-Z]{2}/.test(raw)) {
+    rest = raw.slice(2);
+  }
+
+  return formatStrictLorryNumber(state + rest, state);
+}
+
+/**
  * Strict Lorry Number Formatter:
  * Enforces Indian registration format strictly (PAN card style):
- * 1. State: strictly 'TN' (autofilled)
+ * 1. State: 2 uppercase letters (default 'TN', or 'AP', or user selected state)
  * 2. RTO: strictly 2 digits (e.g. '20', '21')
  * 3. Series: strictly 1 or 2 alphabets (letters only, e.g. 'H', 'BV')
  * 4. Number: strictly up to 4 digits (e.g. '4231')
  */
-export function formatStrictLorryNumber(value) {
-  if (!value) return 'TN ';
+export function formatStrictLorryNumber(value, selectedState = 'TN') {
+  const fallbackState = (selectedState || 'TN').toUpperCase().trim();
+  if (!value) return `${fallbackState} `;
   const raw = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!raw) return 'TN ';
+  if (!raw) return `${fallbackState} `;
 
+  // Get active registered state codes
+  const registeredStates = getAvailableStatesList()
+    .filter(s => s.is_active !== false)
+    .map(s => s.code.toUpperCase());
+  if (!registeredStates.includes('TN')) registeredStates.push('TN');
+  if (!registeredStates.includes('AP')) registeredStates.push('AP');
+  if (fallbackState && !registeredStates.includes(fallbackState)) registeredStates.push(fallbackState);
+
+  let state = fallbackState;
   let rest = raw;
-  if (rest.startsWith('TN')) {
-    rest = rest.slice(2);
+
+  // Check if raw explicitly starts with one of our registered state codes
+  let matchedState = null;
+  for (const s of registeredStates) {
+    if (raw.startsWith(s)) {
+      matchedState = s;
+      break;
+    }
+  }
+
+  if (matchedState) {
+    state = matchedState;
+    rest = raw.slice(matchedState.length);
+  } else if (/^[A-Z]{2}/.test(raw)) {
+    // If starts with 2 uppercase letters followed by a digit or end, treat as state
+    if (raw.length === 2 || (raw.length >= 3 && /[0-9]/.test(raw[2]))) {
+      state = raw.slice(0, 2);
+      rest = raw.slice(2);
+    }
   }
 
   let rto = '';
@@ -53,18 +140,27 @@ export function formatStrictLorryNumber(value) {
     }
   }
 
-  const parts = ['TN', rto, series, number].filter(Boolean);
+  const parts = [state, rto, series, number].filter(Boolean);
   return parts.join(' ');
 }
 
 /**
  * Validates if the lorry plate strictly matches:
- * TN + 2 digits + 1 or 2 letters + 4 digits
- * e.g. "TN 20 BV 4231" or "TN 21 H 1234"
+ * State (TN, AP, or allowed states) + 2 digits + 1 or 2 letters + 4 digits
+ * e.g. "TN 20 BV 4231" or "AP 21 H 1234"
  */
-export function isValidLorryNumber(value) {
+export function isValidLorryNumber(value, allowedStates = null) {
   if (!value) return false;
-  return /^TN \d{2} [A-Z]{1,2} \d{4}$/.test(value.trim());
+  let states = allowedStates;
+  if (!states || states.length === 0) {
+    states = getAvailableStatesList()
+      .filter(s => s.is_active !== false)
+      .map(s => s.code.toUpperCase());
+    if (!states.includes('TN')) states.push('TN');
+    if (!states.includes('AP')) states.push('AP');
+  }
+  const regex = new RegExp(`^(${states.join('|')}) \\d{2} [A-Z]{1,2} \\d{4}$`);
+  return regex.test(value.trim());
 }
 
 /**

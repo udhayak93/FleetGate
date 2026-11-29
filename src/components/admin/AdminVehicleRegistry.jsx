@@ -191,7 +191,7 @@ export const AdminVehicleRegistry = ({
 
     const norm = formatStrictLorryNumber(formData.plate_number);
     if (!isValidLorryNumber(norm)) {
-      setFormError('Please enter valid vehicle plate format (e.g. TN 20 BV 4231).');
+      setFormError('Please enter valid vehicle plate format (e.g. TN 20 BV 4231 or AP 21 BV 1234).');
       return;
     }
 
@@ -484,7 +484,7 @@ export const AdminVehicleRegistry = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. TN 20 BV 4231"
+                  placeholder="e.g. TN 20 BV 4231 or AP 21 BV 1234"
                   value={formData.plate_number}
                   onChange={(e) => setFormData({ ...formData, plate_number: e.target.value.toUpperCase() })}
                   disabled={Boolean(editingVehicle)}

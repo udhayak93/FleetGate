@@ -16,7 +16,8 @@ import {
   AlertTriangle,
   Clock,
   CheckCircle2,
-  X
+  X,
+  MapPin
 } from 'lucide-react';
 
 export const AdminHeader = ({ 
@@ -58,6 +59,7 @@ export const AdminHeader = ({
     { id: 'movements', label: 'Movements', icon: Truck, count: movements.filter(m => m.is_active_inside).length },
     { id: 'vehicles', label: 'Vehicle Registry', icon: Database },
     { id: 'reports', label: 'Reports & Export', icon: FileSpreadsheet },
+    { id: 'states', label: 'Vehicle States', icon: MapPin },
     { id: 'staff_teams', label: 'Staff & Teams', icon: Users },
     { id: 'audit', label: 'Audit Trail', icon: ShieldCheck }
   ];

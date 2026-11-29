@@ -2,7 +2,15 @@ import React, { useState, useMemo } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format, isToday } from 'date-fns';
-import { formatLorryNumber, formatStrictLorryNumber, isValidLorryNumber, getTripLabel, getTripBadgeStyle } from '../../utils/vehicleFormatter';
+import { 
+  formatLorryNumber, 
+  formatStrictLorryNumber, 
+  isValidLorryNumber, 
+  getTripLabel, 
+  getTripBadgeStyle,
+  replaceStateInPlate,
+  extractStateFromPlate
+} from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, History,
@@ -19,6 +27,7 @@ export const StaffSimpleScreen = () => {
     movements, 
     activeLorries = [],
     teams = [],
+    states = [],
     checkLorryInsideStatus, 
     getLorryTripInfo, 
     recordEntry, 
@@ -31,8 +40,29 @@ export const StaffSimpleScreen = () => {
   } = useLorryData();
   const { login, logout, profile, isAdmin } = useAuth();
 
-  const [lorryNumber, setLorryNumber] = useState('TN ');
+  // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
+  const activeStates = useMemo(() => {
+    const list = (states || []).filter(s => s.is_active !== false);
+    return list.length > 0 ? list : [
+      { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true },
+      { code: 'AP', name: 'Andhra Pradesh', is_default: false, is_active: true }
+    ];
+  }, [states]);
+
+  const defaultStateCode = useMemo(() => {
+    return activeStates.find(s => s.is_default)?.code || 'TN';
+  }, [activeStates]);
+
+  const [selectedState, setSelectedState] = useState(() => defaultStateCode);
+
+  const [lorryNumber, setLorryNumber] = useState(() => `${defaultStateCode} `);
   const [remarks, setRemarks] = useState(''); // Replaced Wheel Type with optional Remarks
+
+  // Handler for state dropdown change (e.g. switching from TN to AP)
+  const handleStateChange = (nextState) => {
+    setSelectedState(nextState);
+    setLorryNumber(prev => replaceStateInPlate(prev, nextState));
+  };
   
   // Team Selection State (Initial: Team 1 & 2 enabled, Team 3 & 4 disabled)
   const [selectedTeamId, setSelectedTeamId] = useState(() => {
@@ -355,9 +385,9 @@ export const StaffSimpleScreen = () => {
     setErrorMsg(null);
     setLastSavedInTime(null);
 
-    const normPlate = formatStrictLorryNumber(lorryNumber);
+    const normPlate = formatStrictLorryNumber(lorryNumber, selectedState);
     if (!isValidLorryNumber(normPlate)) {
-      setErrorMsg('Strict format required: TN [2 Digits] [1-2 Letters] [4 Digits] (e.g. TN 20 BV 4231 or TN 21 H 1234).');
+      setErrorMsg(`Strict format required: ${selectedState} [2 Digits] [1-2 Letters] [4 Digits] (e.g. ${selectedState} 20 BV 4231).`);
       return;
     }
 
@@ -398,7 +428,7 @@ export const StaffSimpleScreen = () => {
         remarks: remarks.trim(),
         teamName: activeTeam ? activeTeam.name : 'Team 1'
       });
-      setLorryNumber('TN ');
+      setLorryNumber(`${selectedState} `);
       setRemarks('');
     }
   };
@@ -604,12 +634,15 @@ export const StaffSimpleScreen = () => {
             
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
               
-              {/* Field 1: Lorry Number with Auto-Spacing (e.g. TN 21 BV 1234 or TN 21 H 1234) */}
+              {/* Field 1: Lorry Number with Auto-Spacing & State Selector Dropdown (Default: TN, AP, etc.) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    Lorry Number
-                  </label>
+                  <div className="flex items-center space-x-2">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      Lorry Number
+                    </label>
+                  </div>
+
                   {/* Trip Indicator Badge beside the label */}
                   {lorryNumber.trim().length >= 4 && !duplicateCheck.isInside && (
                     <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${
@@ -622,47 +655,73 @@ export const StaffSimpleScreen = () => {
                   )}
                 </div>
 
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="TN 20 BV 4231"
-                  value={lorryNumber}
-                  onFocus={(e) => {
-                    if (e.target.value === 'TN ') {
-                      e.target.setSelectionRange(3, 3);
-                    }
-                  }}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (!val || val.trim() === '' || val.trim() === 'TN') {
-                      setLorryNumber('TN ');
-                      return;
-                    }
-                    const formatted = formatStrictLorryNumber(val);
-                    setLorryNumber(formatted === 'TN' ? 'TN ' : formatted);
-                  }}
-                  className={`w-full bg-white dark:bg-slate-950 border-2 rounded-xl px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none shadow-xs transition-colors ${
-                    isValidPlate
-                      ? 'border-emerald-500 dark:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10'
-                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/10'
-                  }`}
-                />
+                {/* Integrated Input Group with State Dropdown on the Left */}
+                <div className={`flex rounded-xl border-2 overflow-hidden shadow-xs transition-colors ${
+                  isValidPlate
+                    ? 'border-emerald-500 dark:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/10'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-500/10'
+                }`}>
+                  {/* State Dropdown Selector (Default TN, AP, etc.) */}
+                  <div className="relative flex items-center bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-2 sm:px-3 shrink-0">
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mr-1.5 hidden sm:inline">STATE</span>
+                    <select
+                      value={selectedState}
+                      onChange={(e) => handleStateChange(e.target.value)}
+                      className="bg-transparent text-sm sm:text-base font-mono font-black text-blue-700 dark:text-blue-400 outline-none cursor-pointer pr-4 appearance-none"
+                      title="Select Registration State (Default: TN)"
+                    >
+                      {activeStates.map(s => (
+                        <option key={s.code} value={s.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium">
+                          {s.code} ({s.name}){s.is_default ? ' • Default' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute right-1 sm:right-2 pointer-events-none" />
+                  </div>
+
+                  {/* Lorry Number Input Box */}
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    placeholder={`${selectedState} 20 BV 4231`}
+                    value={lorryNumber}
+                    onFocus={(e) => {
+                      if (e.target.value === `${selectedState} `) {
+                        e.target.setSelectionRange(3, 3);
+                      }
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val || val.trim() === '' || val.trim() === selectedState) {
+                        setLorryNumber(`${selectedState} `);
+                        return;
+                      }
+                      const formatted = formatStrictLorryNumber(val, selectedState);
+                      const detectedState = extractStateFromPlate(formatted, selectedState);
+                      if (detectedState !== selectedState && activeStates.some(s => s.code === detectedState)) {
+                        setSelectedState(detectedState);
+                      }
+                      setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
+                    }}
+                    className="w-full bg-white dark:bg-slate-950 px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
+                  />
+                </div>
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
                 <div className="mt-1.5 flex items-center justify-between text-[11px]">
                   {isValidPlate ? (
                     <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center space-x-1">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Strict Format Complete</span>
+                      <span>Strict Format Complete ({selectedState})</span>
                     </span>
                   ) : (
                     <span className="text-slate-500 dark:text-slate-400 font-medium">
-                      Must be: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">TN [2 Digits] [1-2 Letters] [4 Digits]</span>
+                      Must be: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{selectedState} [2 Digits] [1-2 Letters] [4 Digits]</span>
                     </span>
                   )}
                   <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
-                    e.g. TN 20 BV 4231
+                    e.g. {selectedState} 20 BV 4231
                   </span>
                 </div>
 
@@ -777,8 +836,8 @@ export const StaffSimpleScreen = () => {
                 <ArrowDownRight className="w-5 h-5 stroke-[2.5]" />
                 {!isValidPlate ? (
                   <span>
-                    {lorryNumber.trim() === 'TN' || !lorryNumber.trim()
-                      ? 'IN — Enter Lorry Number'
+                    {lorryNumber.trim() === selectedState || !lorryNumber.trim()
+                      ? `IN — Enter ${selectedState} Lorry Number`
                       : 'IN — Complete 4-Digit Number Required'}
                   </span>
                 ) : duplicateCheck.isInside ? (
