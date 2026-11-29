@@ -259,7 +259,7 @@ export const AdminOverview = ({
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
             <span>Executive Operations Dashboard</span>
-            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 whitespace-nowrap shrink-0">
               Live IST Sync
             </span>
           </h2>
