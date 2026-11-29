@@ -159,9 +159,11 @@ export const AdminOverview = ({
     // Multi-trip vehicles (vehicles with 2 or more trips in selected period)
     const multiTripVehiclesCount = Object.values(vehicleTripsMap).filter(c => c >= 2).length;
     const totalTrips = filteredMovements.length;
+    const dailyVehiclesCount = Object.keys(vehicleTripsMap).length;
 
     return {
-      totalRegisteredVehicles: totalRegisteredVehiclesAllTime,
+      totalRegisteredVehicles: dailyVehiclesCount,
+      dailyVehiclesCount,
       inEntries,
       outEntries,
       insideNow,
@@ -329,7 +331,7 @@ export const AdminOverview = ({
       {/* ── 8 EXECUTIVE DASHBOARD KPI SUMMARY CARDS ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         
-        {/* KPI 1: TOTAL REGISTERED VEHICLES (Always Overall Unique Count Across All Dates) */}
+        {/* KPI 1: TOTAL VEHICLES (Daily Unique Count for the selected date/period) */}
         <div 
           onClick={() => {
             onSelectFilter?.('ALL');
@@ -344,11 +346,25 @@ export const AdminOverview = ({
             <TipperTruckIcon className="w-4 h-4 text-emerald-500" />
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-            {stats.totalRegisteredVehicles}
+            {stats.dailyVehiclesCount}
           </div>
           <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
-            <span>Overall unique count</span>
-            <span className="text-emerald-600 font-bold">All dates</span>
+            <span>Daily unique count</span>
+            <span className="text-emerald-600 font-bold">
+              {dateRangePreset === 'TODAY'
+                ? 'Today'
+                : dateRangePreset === 'YESTERDAY'
+                ? 'Yesterday'
+                : dateRangePreset === '7_DAYS'
+                ? 'Last 7 Days'
+                : dateRangePreset === '30_DAYS'
+                ? 'Last 30 Days'
+                : dateRangePreset === 'THIS_MONTH'
+                ? 'This Month'
+                : dateRangePreset === 'ALL'
+                ? 'All Dates'
+                : 'Selected Date'}
+            </span>
           </div>
         </div>
 
