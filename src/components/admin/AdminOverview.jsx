@@ -29,7 +29,8 @@ export const AdminOverview = ({
   onDateRangeChange,
   activeFilter,
   selectedTripFilter,
-  teamFilter
+  teamFilter,
+  hideThroughputTrend = false
 }) => {
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL)
   const [dateRangePreset, setDateRangePreset] = useState('TODAY');
@@ -505,47 +506,12 @@ export const AdminOverview = ({
       </div>
 
       {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
         
         {/* Analytics 1: 7-Day Gate Movement Trend */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-                <TrendingUp className="w-4 h-4 text-amber-500" />
-                <span>7-Day Throughput Trend</span>
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Daily trip counts vs unique lorries over the last week.
-              </p>
-            </div>
-            <span className="text-xs font-mono font-bold text-slate-500">
-              Total: {trend7Days.reduce((acc, d) => acc + d.trips, 0)} trips
-            </span>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            {trend7Days.map((d) => {
-              const pct = Math.round((d.trips / maxTripsInTrend) * 100);
-              return (
-                <div key={d.dateStr} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs font-medium">
-                    <span className="text-slate-700 dark:text-slate-300 font-semibold">{d.label}</span>
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">
-                      {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
-                    <div 
-                      className="bg-amber-500 h-full rounded-full transition-all duration-500" 
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        {!hideThroughputTrend && (
+          <ThroughputTrend7Days movements={movements} />
+        )}
 
         {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
@@ -673,6 +639,80 @@ export const AdminOverview = ({
 
       </div>
 
+    </div>
+  );
+};
+
+export const ThroughputTrend7Days = ({ movements = [], className = '' }) => {
+  const getMovementISTDate = (m) => {
+    const time = m.entry_time || m.created_at;
+    if (!time) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(time));
+    } catch {
+      return '';
+    }
+  };
+
+  const trend7Days = useMemo(() => {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const targetDate = subDays(new Date(), i);
+      const dateStr = format(targetDate, 'yyyy-MM-dd');
+      const label = format(targetDate, 'EEE, d MMM');
+      const dayMovements = movements.filter(m => getMovementISTDate(m) === dateStr);
+      const trips = dayMovements.length;
+      const uniqueLorries = new Set(dayMovements.map(m => (m.plate_number || '').toUpperCase().replace(/\s+/g, ''))).size;
+      days.push({ dateStr, label, trips, uniqueLorries });
+    }
+    return days;
+  }, [movements]);
+
+  const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
+
+  return (
+    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
+      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+            <TrendingUp className="w-4 h-4 text-amber-500" />
+            <span>7-Day Throughput Trend</span>
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Daily trip counts vs unique lorries over the last week.
+          </p>
+        </div>
+        <span className="text-xs font-mono font-bold text-slate-500">
+          Total: {trend7Days.reduce((acc, d) => acc + d.trips, 0)} trips
+        </span>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        {trend7Days.map((d) => {
+          const pct = Math.round((d.trips / maxTripsInTrend) * 100);
+          return (
+            <div key={d.dateStr} className="space-y-1">
+              <div className="flex items-center justify-between text-xs font-medium">
+                <span className="text-slate-700 dark:text-slate-300 font-semibold">{d.label}</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
+                </span>
+              </div>
+              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
+                <div 
+                  className="bg-amber-500 h-full rounded-full transition-all duration-500" 
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };

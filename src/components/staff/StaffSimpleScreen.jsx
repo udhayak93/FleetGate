@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { AdminOverview } from '../admin/AdminOverview';
+import { AdminOverview, ThroughputTrend7Days } from '../admin/AdminOverview';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 
@@ -453,7 +453,7 @@ export const StaffSimpleScreen = () => {
       
       {/* Top Header */}
       <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 safe-top shadow-xs transition-colors">
-        <div className="max-w-4xl w-full mx-auto px-4 py-2.5 flex items-center justify-between">
+        <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex items-center justify-between">
           <div className="flex items-center space-x-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-500/40 flex items-center justify-center text-white shadow-md">
               <TipperTruckIcon className="w-5 h-5 text-emerald-300" />
@@ -501,7 +501,7 @@ export const StaffSimpleScreen = () => {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-4xl w-full mx-auto p-4 space-y-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
 
         {/* Real-Time Shared Cloud Sync Status Bar */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
@@ -864,11 +864,17 @@ export const StaffSimpleScreen = () => {
             activeFilter={activeFilter}
             selectedTripFilter={selectedTripFilter}
             teamFilter={teamFilter}
+            hideThroughputTrend={true}
           />
         </div>
 
-        {/* RECORD DISPLAY TABLE */}
-        <div id="lorry-records-section" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
+        {/* =========================================================================
+            TODAY'S LORRY RECORDS & 7-DAY THROUGHPUT TREND (SIDE-BY-SIDE)
+            ========================================================================= */}
+        <div id="lorry-records-section" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          
+          {/* LEFT: Today's Lorry Records Table */}
+          <div className="lg:col-span-7 xl:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
           <div className="p-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3">
@@ -1238,6 +1244,12 @@ export const StaffSimpleScreen = () => {
               Showing first 10 records. Scroll vertically to view all {displayedMovements.length} records.
             </div>
           )}
+          </div>
+
+          {/* RIGHT: 7-Day Throughput Trend (Placed right next to Today's Lorry Records) */}
+          <div className="lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
+            <ThroughputTrend7Days movements={movements} />
+          </div>
 
         </div>
 
