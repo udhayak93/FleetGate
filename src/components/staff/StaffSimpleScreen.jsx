@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown } from '../admin/AdminOverview';
+import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 
@@ -866,6 +866,7 @@ export const StaffSimpleScreen = () => {
             teamFilter={teamFilter}
             hideThroughputTrend={true}
             hideTripFrequency={true}
+            hideShiftDuty={true}
           />
         </div>
 
@@ -908,7 +909,19 @@ export const StaffSimpleScreen = () => {
                     }}
                     className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 hover:bg-blue-200 transition cursor-pointer"
                   >
-                    ✕ Reset Filter
+                    ✕ Reset Trip Filter
+                  </button>
+                )}
+                {teamFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTeamFilter('ALL');
+                      setActiveFilter('ALL');
+                    }}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200 transition cursor-pointer"
+                  >
+                    ✕ {teamFilter} Filter
                   </button>
                 )}
               </div>
@@ -1247,7 +1260,7 @@ export const StaffSimpleScreen = () => {
           )}
           </div>
 
-          {/* RIGHT: Trip Frequency Breakdown & 7-Day Throughput Trend (Placed side-by-side next to records) */}
+          {/* RIGHT: Trip Frequency Breakdown, 7-Day Throughput Trend & Shift Duty Performance */}
           <div className="lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
             <TripFrequencyBreakdown 
               movements={staffDayMovements} 
@@ -1258,6 +1271,14 @@ export const StaffSimpleScreen = () => {
               selectedTripFilter={selectedTripFilter}
             />
             <ThroughputTrend7Days movements={movements} />
+            <ShiftDutyPerformance 
+              movements={staffDayMovements}
+              onSelectTeam={(team) => {
+                setTeamFilter(team);
+                setActiveFilter('ALL');
+              }}
+              teamFilter={teamFilter}
+            />
           </div>
 
         </div>

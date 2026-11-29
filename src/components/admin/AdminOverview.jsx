@@ -31,7 +31,8 @@ export const AdminOverview = ({
   selectedTripFilter,
   teamFilter,
   hideThroughputTrend = false,
-  hideTripFrequency = false
+  hideTripFrequency = false,
+  hideShiftDuty = false
 }) => {
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL)
   const [dateRangePreset, setDateRangePreset] = useState('TODAY');
@@ -507,142 +508,148 @@ export const AdminOverview = ({
       </div>
 
       {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
-      <div className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
-        
-        {/* Analytics 1: 7-Day Gate Movement Trend */}
-        {!hideThroughputTrend && (
-          <ThroughputTrend7Days movements={movements} />
-        )}
+      {(!hideThroughputTrend || !hideTripFrequency || !hideShiftDuty) && (
+        <div className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
+          
+          {/* Analytics 1: 7-Day Gate Movement Trend */}
+          {!hideThroughputTrend && (
+            <ThroughputTrend7Days movements={movements} />
+          )}
 
-        {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-          <div>
-            {!hideTripFrequency && (
-              <div className="pb-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-                  <div>
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-                      <BarChart3 className="w-4 h-4 text-purple-500" />
-                      <span>Trip Frequency Breakdown</span>
-                    </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Categorization of vehicles by total trips completed in period.
-                    </p>
-                  </div>
-                </div>
+          {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
+          {(!hideTripFrequency || !hideShiftDuty) && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+              <div>
+                {!hideTripFrequency && (
+                  <div className="pb-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <div>
+                        <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+                          <BarChart3 className="w-4 h-4 text-purple-500" />
+                          <span>Trip Frequency Breakdown</span>
+                        </h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Categorization of vehicles by total trips completed in period.
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-                  <div 
-                    onClick={() => {
-                      onSelectTripBucket?.(1);
-                      onNavigateToMovements?.();
-                    }}
-                    className={`p-3 rounded-xl border text-center transition ${
-                      selectedTripFilter === 1
-                        ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-100 dark:bg-blue-900/40'
-                        : 'border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/40 hover:border-blue-400'
-                    } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                  >
-                    <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
-                    <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
-                    <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
-                  </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+                      <div 
+                        onClick={() => {
+                          onSelectTripBucket?.(1);
+                          onNavigateToMovements?.();
+                        }}
+                        className={`p-3 rounded-xl border text-center transition ${
+                          selectedTripFilter === 1
+                            ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-100 dark:bg-blue-900/40'
+                            : 'border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/40 hover:border-blue-400'
+                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                      >
+                        <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
+                        <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
+                        <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
+                      </div>
 
-                  <div 
-                    onClick={() => {
-                      onSelectTripBucket?.(2);
-                      onNavigateToMovements?.();
-                    }}
-                    className={`p-3 rounded-xl border text-center transition ${
-                      selectedTripFilter === 2
-                        ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-100 dark:bg-purple-900/40'
-                        : 'border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/40 hover:border-purple-400'
-                    } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                  >
-                    <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
-                    <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
-                    <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
-                  </div>
+                      <div 
+                        onClick={() => {
+                          onSelectTripBucket?.(2);
+                          onNavigateToMovements?.();
+                        }}
+                        className={`p-3 rounded-xl border text-center transition ${
+                          selectedTripFilter === 2
+                            ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-100 dark:bg-purple-900/40'
+                            : 'border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/40 hover:border-purple-400'
+                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                      >
+                        <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
+                        <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
+                        <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
+                      </div>
 
-                  <div 
-                    onClick={() => {
-                      onSelectTripBucket?.(3);
-                      onNavigateToMovements?.();
-                    }}
-                    className={`p-3 rounded-xl border text-center transition ${
-                      selectedTripFilter === 3
-                        ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-100 dark:bg-emerald-900/40'
-                        : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-400'
-                    } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                  >
-                    <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
-                    <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
-                    <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
-                  </div>
+                      <div 
+                        onClick={() => {
+                          onSelectTripBucket?.(3);
+                          onNavigateToMovements?.();
+                        }}
+                        className={`p-3 rounded-xl border text-center transition ${
+                          selectedTripFilter === 3
+                            ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-100 dark:bg-emerald-900/40'
+                            : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-400'
+                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                      >
+                        <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
+                        <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
+                        <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
+                      </div>
 
-                  <div 
-                    onClick={() => {
-                      onSelectTripBucket?.('4_PLUS');
-                      onNavigateToMovements?.();
-                    }}
-                    className={`p-3 rounded-xl border text-center transition ${
-                      selectedTripFilter === '4_PLUS'
-                        ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-900/40'
-                        : 'border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 hover:border-amber-400'
-                    } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                  >
-                    <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
-                    <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
-                    <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
+                      <div 
+                        onClick={() => {
+                          onSelectTripBucket?.('4_PLUS');
+                          onNavigateToMovements?.();
+                        }}
+                        className={`p-3 rounded-xl border text-center transition ${
+                          selectedTripFilter === '4_PLUS'
+                            ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-900/40'
+                            : 'border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 hover:border-amber-400'
+                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                      >
+                        <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
+                        <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
+                        <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* Shift Duty Team Breakdown */}
+                {!hideShiftDuty && (
+                  <div className={!hideTripFrequency ? "pt-4 border-t border-slate-100 dark:border-slate-800" : ""}>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center space-x-1.5">
+                      <Users className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Shift Duty Performance ({filteredMovements.length} trips)</span>
+                    </h4>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {teamPerformance.map(t => (
+                        <div 
+                          key={t.name}
+                          onClick={() => {
+                            onSelectTeam?.(t.name);
+                            onNavigateToMovements?.();
+                          }}
+                          className={`p-2.5 rounded-xl border transition ${
+                            teamFilter === t.name 
+                              ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/20 dark:bg-amber-950/20' 
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                          } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                        >
+                          <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
+                          <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">{t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span></div>
+                          <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
 
-            {/* Shift Duty Team Breakdown */}
-            <div className={!hideTripFrequency ? "pt-4 border-t border-slate-100 dark:border-slate-800" : ""}>
-              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center space-x-1.5">
-                <Users className="w-3.5 h-3.5 text-amber-500" />
-                <span>Shift Duty Performance ({filteredMovements.length} trips)</span>
-              </h4>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {teamPerformance.map(t => (
-                  <div 
-                    key={t.name}
-                    onClick={() => {
-                      onSelectTeam?.(t.name);
-                      onNavigateToMovements?.();
-                    }}
-                    className={`p-2.5 rounded-xl border transition ${
-                      teamFilter === t.name 
-                        ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/20 dark:bg-amber-950/20' 
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
-                    } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                  >
-                    <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
-                    <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">{t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span></div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
-                  </div>
-                ))}
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                <span className="text-slate-500">Ready to inspect or export all movement rows?</span>
+                <button
+                  type="button"
+                  onClick={onNavigateToMovements}
+                  className="font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center space-x-1 cursor-pointer"
+                >
+                  <span>Go to Gate Movements</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
-          </div>
+          )}
 
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-500">Ready to inspect or export all movement rows?</span>
-            <button
-              type="button"
-              onClick={onNavigateToMovements}
-              className="font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center space-x-1 cursor-pointer"
-            >
-              <span>Go to Gate Movements</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
-
-      </div>
+      )}
 
     </div>
   );
@@ -812,6 +819,87 @@ export const TripFrequencyBreakdown = ({
           <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
           <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
         </div>
+      </div>
+    </div>
+  );
+};
+
+// ── EXPORTED STANDALONE SHIFT DUTY PERFORMANCE COMPONENT ──
+export const ShiftDutyPerformance = ({
+  movements = [],
+  teams = [],
+  onSelectTeam,
+  teamFilter = 'ALL',
+  className = ''
+}) => {
+  const teamPerformance = useMemo(() => {
+    const defaultTeams = teams && teams.length > 0 
+      ? teams 
+      : [{ name: 'Team 1' }, { name: 'Team 2' }, { name: 'Team 3' }, { name: 'Team 4' }];
+    const map = {};
+    defaultTeams.forEach(t => {
+      map[t.name] = { name: t.name, trips: 0, plates: new Set(), isActive: t.is_active ?? true };
+    });
+
+    movements.forEach(m => {
+      const teamName = m.team_name || m.team || 'Team 1';
+      if (!map[teamName]) {
+        map[teamName] = { name: teamName, trips: 0, plates: new Set(), isActive: true };
+      }
+      map[teamName].trips++;
+      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (p) map[teamName].plates.add(p);
+    });
+
+    return Object.values(map);
+  }, [movements, teams]);
+
+  return (
+    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
+      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+            <Users className="w-4 h-4 text-amber-500" />
+            <span>Shift Duty Performance</span>
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Gate throughput & unique lorries handled per duty team ({movements.length} trips)
+          </p>
+        </div>
+        {teamFilter !== 'ALL' && (
+          <button
+            type="button"
+            onClick={() => onSelectTeam?.('ALL')}
+            className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200 transition cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-4">
+        {teamPerformance.map(t => {
+          const isSelected = teamFilter === t.name;
+          return (
+            <div 
+              key={t.name}
+              onClick={() => {
+                onSelectTeam?.(isSelected ? 'ALL' : t.name);
+              }}
+              className={`p-2.5 rounded-xl border transition ${
+                isSelected 
+                  ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-950/40' 
+                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+              } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+            >
+              <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
+              <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">
+                {t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span>
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
