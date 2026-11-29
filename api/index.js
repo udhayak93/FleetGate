@@ -30,7 +30,7 @@ function serializeTeamDoc(doc) {
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
 const DB_NAME = process.env.DB_NAME || 'FleetGate';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
+const ADMIN_PASS = 'Admin@143';
 
 async function getDB() {
   if (cachedDb && movementsCol && staffCol && weeklySummariesCol) {
@@ -442,44 +442,73 @@ export default async function handler(req, res) {
 
     // ── Auth Login
     if (path_ === '/api/auth/login' && method === 'POST') {
-    const { email, password } = await readBody(req);
-    const cleanEmail = email?.toLowerCase?.().trim();
-    const cleanPass = password?.trim();
-    let user = await staffCol.findOne({ email: cleanEmail });
-    
-    // Built-in credential verification fallback if needed
-    if (!user) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
-        user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true };
-      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
-        user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
-      } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
-        user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
+      const { email, password } = await readBody(req);
+      const cleanEmail = email?.toLowerCase?.().trim();
+      const cleanPass = password?.trim();
+
+      // Strict enforcement for Admin (admin@gmail.com must use Admin@143)
+      if (cleanEmail === 'admin@gmail.com') {
+        if (cleanPass !== 'Admin@143') {
+          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        }
+        let user = await staffCol.findOne({ email: cleanEmail });
+        if (!user) {
+          user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true };
+        } else {
+          user.role = 'admin';
+          user.is_active = true;
+        }
+        user.password = 'Admin@143';
+        await staffCol.updateOne({ email: 'admin@gmail.com' }, { $set: { password: 'Admin@143', role: 'admin', is_active: true } }).catch(() => {});
+        const { password: _, ...safeUser } = user;
+        const token = 'fg_tok_' + randomUUID();
+        return json(res, 200, { success: true, user: safeUser, token });
       }
-    } else if (user.password !== cleanPass) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
-        user.role = 'admin';
-        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
-      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
-        user.role = 'staff';
-        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
-      } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
-        user.role = 'staff';
-      } else {
+
+      // Strict enforcement for Staff (staff@gmail.com must use Staff@123)
+      if (cleanEmail === 'staff@gmail.com') {
+        if (cleanPass !== 'Staff@123') {
+          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        }
+        let user = await staffCol.findOne({ email: cleanEmail });
+        if (!user) {
+          user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
+        } else {
+          user.role = 'staff';
+          user.is_active = true;
+        }
+        user.password = 'Staff@123';
+        await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff', is_active: true } }).catch(() => {});
+        const { password: _, ...safeUser } = user;
+        const token = 'fg_tok_' + randomUUID();
+        return json(res, 200, { success: true, user: safeUser, token });
+      }
+
+      let user = await staffCol.findOne({ email: cleanEmail });
+      if (!user) {
+        if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+          user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
+        } else {
+          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        }
+      } else if (user.password !== cleanPass) {
+        if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+          user.role = 'staff';
+        } else {
+          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        }
+      }
+
+      if (!user) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
-    }
 
-    if (!user) {
-      return json(res, 401, { success: false, error: 'Invalid email or password' });
+      const { password: _, ...safeUser } = user;
+      safeUser.is_active = user.is_active !== false;
+      safeUser.role = user.role || 'staff';
+      const token = 'fg_tok_' + randomUUID();
+      return json(res, 200, { success: true, user: safeUser, token });
     }
-
-    const { password: _, ...safeUser } = user;
-    safeUser.is_active = user.is_active !== false;
-    safeUser.role = user.role || 'staff';
-    const token = 'fg_tok_' + randomUUID();
-    return json(res, 200, { success: true, user: safeUser, token });
-  }
 
     // ── Staff List
     if (path_ === '/api/staff' && method === 'GET') {

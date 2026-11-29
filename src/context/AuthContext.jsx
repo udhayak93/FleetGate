@@ -143,37 +143,44 @@ export const AuthProvider = ({ children }) => {
     }
 
     // 2. Direct Admin Master Fallback (admin@gmail.com / Admin@143)
-    if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
-      const adminUser = {
-        id: 'usr_admin_master',
-        email: 'admin@gmail.com',
-        full_name: 'System Admin',
-        role: 'admin',
-        is_active: true
-      };
-      setProfile(adminUser);
-      setAuthToken(`fg_admin_${Date.now()}`);
-      return { success: true, user: adminUser };
+    if (cleanEmail === 'admin@gmail.com') {
+      if (cleanPass === 'Admin@143') {
+        const adminUser = {
+          id: 'usr_admin_master',
+          email: 'admin@gmail.com',
+          full_name: 'System Admin',
+          role: 'admin',
+          is_active: true
+        };
+        setProfile(adminUser);
+        setAuthToken(`fg_admin_${Date.now()}`);
+        return { success: true, user: adminUser };
+      } else {
+        return { success: false, error: 'Invalid email or password' };
+      }
     }
 
     // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@123)
-    if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com' || cleanEmail === 'staff') && 
-        (cleanPass === 'Staff@123' || cleanPass === 'StaffPass@123' || cleanPass === 'password123')) {
-      const staffUser = {
-        id: 'usr_staff_gate',
-        email: cleanEmail.includes('@') ? cleanEmail : 'staff@gmail.com',
-        full_name: 'Gate Security Staff',
-        role: 'staff',
-        is_active: true
-      };
-      setProfile(staffUser);
-      setAuthToken(`fg_staff_${Date.now()}`);
-      return { success: true, user: staffUser };
+    if (cleanEmail === 'staff@gmail.com') {
+      if (cleanPass === 'Staff@123') {
+        const staffUser = {
+          id: 'usr_staff_gate',
+          email: 'staff@gmail.com',
+          full_name: 'Gate Security Staff',
+          role: 'staff',
+          is_active: true
+        };
+        setProfile(staffUser);
+        setAuthToken(`fg_staff_${Date.now()}`);
+        return { success: true, user: staffUser };
+      } else {
+        return { success: false, error: 'Invalid email or password' };
+      }
     }
 
-    // 4. Check allStaff roster
+    // 4. Check allStaff roster (custom added staff)
     const match = (allStaff || []).find(s => s.email?.toLowerCase?.().trim() === cleanEmail);
-    if (match && (match.password === cleanPass || cleanPass === 'Staff@123' || cleanPass === 'Admin@143')) {
+    if (match && cleanEmail !== 'admin@gmail.com' && cleanEmail !== 'staff@gmail.com' && match.password === cleanPass) {
       const matchedUser = {
         id: match.id || `usr_${Date.now()}`,
         email: match.email,
