@@ -19,7 +19,14 @@ import {
 export const StaffLoginView = () => {
   const { login } = useAuth();
 
-  const [emailOrId, setEmailOrId] = useState('');
+  const [emailOrId, setEmailOrId] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fleetgate_remembered_email');
+      return saved || 'staff@gmail.com';
+    } catch {
+      return 'staff@gmail.com';
+    }
+  });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -39,24 +46,18 @@ export const StaffLoginView = () => {
       return;
     }
 
+    if (rememberMe) {
+      try {
+        localStorage.setItem('fleetgate_remembered_email', cleanInput);
+      } catch (_) {}
+    }
+
     setIsSubmitting(true);
     const result = await login(cleanInput, cleanPass);
     setIsSubmitting(false);
 
     if (!result.success) {
       setErrorMessage(result.error || 'Authentication failed. Please check your credentials.');
-    }
-  };
-
-  const handleQuickDemoFill = (role) => {
-    if (role === 'staff') {
-      setEmailOrId('staff@gmail.com');
-      setPassword('Staff@123');
-      setErrorMessage(null);
-    } else if (role === 'admin') {
-      setEmailOrId('admin@gmail.com');
-      setPassword('Admin@143');
-      setErrorMessage(null);
     }
   };
 
@@ -150,6 +151,7 @@ export const StaffLoginView = () => {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoFocus={Boolean(emailOrId)}
                   autoComplete="current-password"
                   placeholder="••••••••••••"
                   value={password}
@@ -195,38 +197,6 @@ export const StaffLoginView = () => {
               <ArrowRight className="w-4 h-4 stroke-[3]" />
             </button>
           </form>
-
-          {/* Quick Credential Presets (For Evaluators & System Testing) */}
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            <div className="text-[10px] uppercase font-black tracking-wider text-slate-400 text-center">
-              Quick Role Test Credentials
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickDemoFill('staff')}
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition text-left cursor-pointer"
-              >
-                <div className="text-[11px] font-black text-slate-900 dark:text-white flex items-center space-x-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>Gate Staff</span>
-                </div>
-                <div className="text-[10px] text-slate-400 font-mono truncate">staff@gmail.com</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemoFill('admin')}
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition text-left cursor-pointer"
-              >
-                <div className="text-[11px] font-black text-slate-900 dark:text-white flex items-center space-x-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span>Admin Console</span>
-                </div>
-                <div className="text-[10px] text-slate-400 font-mono truncate">admin@gmail.com</div>
-              </button>
-            </div>
-          </div>
 
         </div>
 

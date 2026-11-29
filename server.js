@@ -30,7 +30,7 @@ function signAuthToken(user) {
     role: user.role || 'staff',
     name: user.full_name || user.name || '',
     iat: Date.now(),
-    exp: Date.now() + 30 * 24 * 60 * 60 * 1000 // 30 days
+    exp: Date.now() + 365 * 24 * 60 * 60 * 1000 // 1 year perpetual session (one time sign in is enough)
   })).toString('base64url');
   const signature = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
   return `fg_${header}.${payload}.${signature}`;
