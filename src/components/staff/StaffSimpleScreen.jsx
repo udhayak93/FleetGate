@@ -56,6 +56,7 @@ export const StaffSimpleScreen = () => {
   const [errorMsg, setErrorMsg] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'MULTI_TRIP' | 'INSIDE'
+  const [selectedTripFilter, setSelectedTripFilter] = useState('ALL'); // 'ALL' | 1 | 2 | 3 | '2_PLUS'
   const [searchQuery, setSearchQuery] = useState(''); // Lorry Search Field state
 
   // State for Check-Out (OUT) Modal
@@ -181,6 +182,58 @@ export const StaffSimpleScreen = () => {
     });
   }, [movements, selectedRecordsDate, todayIST]);
 
+  // Breakdown of vehicles by their exact trip counts (1st Trip, 2nd Trip, 3rd Trip, etc.)
+  const vehicleTripBreakdown = useMemo(() => {
+    const vehicleTripsMap = {}; // compact -> count of trips today
+    const vehicleMovementsMap = {}; // compact -> list of movements
+    const vehiclePlateMap = {}; // compact -> formatted plate number
+
+    staffDayMovements.forEach(m => {
+      const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (!compact) return;
+      vehicleTripsMap[compact] = (vehicleTripsMap[compact] || 0) + 1;
+      vehiclePlateMap[compact] = m.plate_number;
+      if (!vehicleMovementsMap[compact]) vehicleMovementsMap[compact] = [];
+      vehicleMovementsMap[compact].push(m);
+    });
+
+    // Group vehicles by their exact trip count: 1, 2, 3...
+    const tripBuckets = {};
+    Object.entries(vehicleTripsMap).forEach(([compact, count]) => {
+      if (!tripBuckets[count]) tripBuckets[count] = [];
+      tripBuckets[count].push(compact);
+    });
+
+    const totalUniqueVehicles = Object.keys(vehicleTripsMap).length;
+    const maxTrips = Math.max(3, ...Object.keys(tripBuckets).map(Number));
+
+    // Dynamic categories: 1st Trip, 2nd Trip, 3rd Trip...
+    const tripCategories = [];
+    for (let k = 1; k <= maxTrips; k++) {
+      const vehicles = tripBuckets[k] || [];
+      if (k <= 3 || vehicles.length > 0) {
+        tripCategories.push({
+          tripNumber: k,
+          label: k === 1 ? '1st Trip Vehicles' : k === 2 ? '2nd Trip Vehicles' : k === 3 ? '3rd Trip Vehicles' : `${k}th Trip Vehicles`,
+          shortLabel: `${k}${k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'} Trip`,
+          count: vehicles.length,
+          vehicles: vehicles.map(compact => ({
+            compact,
+            plate: vehiclePlateMap[compact] || compact,
+            movements: vehicleMovementsMap[compact] || []
+          }))
+        });
+      }
+    }
+
+    return {
+      vehicleTripsMap,
+      tripBuckets,
+      totalUniqueVehicles,
+      tripCategories
+    };
+  }, [staffDayMovements]);
+
   // Overall Count of Vehicles going for 2 or more trips today
   const tripStats = useMemo(() => {
     const counts = {};
@@ -240,16 +293,24 @@ export const StaffSimpleScreen = () => {
     return counts;
   }, [teams, staffDayMovements]);
 
-  // Filtered movements for display based on staff filter selection and lorry search
+  // Filtered movements for display based on staff filter selection, trip count category, and search
   const displayedMovements = useMemo(() => {
     let list = staffDayMovements;
 
-    if (activeFilter === 'MULTI_TRIP') {
+    // Filter by specific Trip Count Category (1st Trip Vehicles, 2nd Trip Vehicles, 3rd Trip Vehicles, 2+ Trips)
+    if (selectedTripFilter === '2_PLUS' || activeFilter === 'MULTI_TRIP') {
       list = list.filter(m => {
         const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return (tripStats.multiTripVehiclesMap[compact] || 0) >= 2;
+        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 2;
       });
-    } else if (activeFilter === 'INSIDE') {
+    } else if (typeof selectedTripFilter === 'number') {
+      list = list.filter(m => {
+        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        return vehicleTripBreakdown.vehicleTripsMap[compact] === selectedTripFilter;
+      });
+    }
+
+    if (activeFilter === 'INSIDE') {
       list = list.filter(m => m.is_active_inside && m.status === 'IN');
     }
 
@@ -267,7 +328,7 @@ export const StaffSimpleScreen = () => {
     }
 
     return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
-  }, [staffDayMovements, activeFilter, tripStats.multiTripVehiclesMap, searchQuery]);
+  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, teamFilter, searchQuery]);
 
   // Helper to determine exact trip number for any row
   const getMovementTripNumber = (mov) => {
@@ -943,35 +1004,151 @@ export const StaffSimpleScreen = () => {
           </button>
         </div>
 
-        {/* 2+ Trips Vehicle List Chips (if any exist) */}
-        {tripStats.multiTripVehiclesList.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-xs">
-            <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2 flex items-center justify-between">
-              <span>Vehicles with 2 or more trips ({tripStats.multiTripVehiclesCount}):</span>
-              {activeFilter !== 'ALL' && (
-                <button
-                  onClick={() => setActiveFilter('ALL')}
-                  className="text-emerald-600 dark:text-emerald-400 hover:underline text-[11px] font-semibold"
-                >
-                  Show All
-                </button>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {tripStats.multiTripVehiclesList.map((v) => (
-                <span
-                  key={v.compact}
-                  className="bg-amber-50 dark:bg-amber-500/10 border border-amber-300 dark:border-amber-500/40 text-amber-800 dark:text-amber-300 rounded-lg px-2.5 py-1 text-xs font-mono font-bold flex items-center space-x-1.5"
-                >
-                  <span>{v.plate}</span>
-                  <span className="bg-amber-200 dark:bg-amber-500/30 text-amber-900 dark:text-amber-200 px-1.5 py-0.5 rounded text-[10px]">
-                    {v.trips} Trips
+        {/* =========================================================================
+            TRIP-WISE VEHICLE COUNTS (CLICKABLE CATEGORIES)
+            Replaces old static "Vehicles with 2 or More Trips" section.
+            Clicking any trip count category displays the vehicles in that category.
+            ========================================================================= */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs transition-colors space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+            <div>
+              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center space-x-2">
+                <span>Trip-Wise Vehicle Counts</span>
+                {selectedTripFilter !== 'ALL' && (
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
+                    Filter Active
                   </span>
-                </span>
-              ))}
+                )}
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Click any trip count below to display vehicle details for that category.
+              </p>
             </div>
+
+            {selectedTripFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTripFilter('ALL');
+                  setActiveFilter('ALL');
+                }}
+                className="self-start sm:self-auto text-xs font-bold px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition cursor-pointer"
+              >
+                ✕ Show All Vehicles ({vehicleTripBreakdown.totalUniqueVehicles})
+              </button>
+            )}
           </div>
-        )}
+
+          {/* Clickable Trip Count Cards Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            {/* All Vehicles Card */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTripFilter('ALL');
+                setActiveFilter('ALL');
+              }}
+              className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
+                selectedTripFilter === 'ALL'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 dark:border-emerald-500 ring-2 ring-emerald-500/30'
+                  : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                All Vehicles
+              </div>
+              <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 my-1">
+                {vehicleTripBreakdown.totalUniqueVehicles}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                Total unique tippers
+              </div>
+            </button>
+
+            {/* Dynamic Trip Category Cards (1st Trip, 2nd Trip, 3rd Trip, etc.) */}
+            {vehicleTripBreakdown.tripCategories.map((cat) => {
+              const isSelected = selectedTripFilter === cat.tripNumber;
+              const colorClass = 
+                cat.tripNumber === 1 
+                  ? 'text-blue-600 dark:text-blue-400' 
+                  : cat.tripNumber === 2 
+                  ? 'text-purple-600 dark:text-purple-400' 
+                  : cat.tripNumber === 3 
+                  ? 'text-amber-600 dark:text-amber-400' 
+                  : 'text-indigo-600 dark:text-indigo-400';
+
+              const activeBorderColor = 
+                cat.tripNumber === 1 
+                  ? '#3b82f6' 
+                  : cat.tripNumber === 2 
+                  ? '#a855f7' 
+                  : cat.tripNumber === 3 
+                  ? '#f59e0b' 
+                  : '#6366f1';
+
+              return (
+                <button
+                  key={cat.tripNumber}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTripFilter(isSelected ? 'ALL' : cat.tripNumber);
+                    setActiveFilter('ALL');
+                  }}
+                  className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
+                    isSelected
+                      ? 'bg-white dark:bg-slate-900 ring-2 ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
+                      : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                  style={isSelected ? { borderColor: activeBorderColor, boxShadow: `0 0 0 2px ${activeBorderColor}40` } : {}}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${colorClass}`}>
+                      {cat.label}
+                    </span>
+                    {isSelected && (
+                      <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+                    )}
+                  </div>
+
+                  <div className={`text-2xl sm:text-3xl font-black font-mono my-1 ${colorClass}`}>
+                    {cat.count}
+                  </div>
+
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {cat.count === 1 ? '1 vehicle' : `${cat.count} vehicles`} ({cat.shortLabel})
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Quick list of vehicles in selected category with trip info */}
+          {selectedTripFilter !== 'ALL' && (
+            <div className="p-3 bg-slate-50 dark:bg-slate-950/80 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5 animate-fadeIn">
+              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                <span>
+                  Vehicles with exactly {selectedTripFilter} {selectedTripFilter === 1 ? 'trip' : 'trips'} today ({displayedMovements.length} records):
+                </span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                  Full movement details shown in table below ↓
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(vehicleTripBreakdown.tripCategories.find(c => c.tripNumber === selectedTripFilter)?.vehicles || []).map((v) => (
+                  <span
+                    key={v.compact}
+                    className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-2xs"
+                  >
+                    <span>{v.plate}</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-sans font-semibold">
+                      {selectedTripFilter} {selectedTripFilter === 1 ? 'Trip' : 'Trips'}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* RECORD DISPLAY TABLE */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
@@ -1005,7 +1182,11 @@ export const StaffSimpleScreen = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center space-x-2">
                 <span className="text-slate-900 dark:text-white font-extrabold uppercase tracking-wider text-xs sm:text-sm">
-                  {selectedRecordsDate === todayIST
+                  {selectedTripFilter !== 'ALL'
+                    ? typeof selectedTripFilter === 'number'
+                      ? `${selectedTripFilter}${selectedTripFilter === 1 ? 'st' : selectedTripFilter === 2 ? 'nd' : selectedTripFilter === 3 ? 'rd' : 'th'} Trip Vehicle Details`
+                      : '2+ Trips Vehicle Details'
+                    : selectedRecordsDate === todayIST
                     ? "Today's Lorry Records"
                     : selectedRecordsDate === yesterdayIST
                     ? "Yesterday's Lorry Records"
