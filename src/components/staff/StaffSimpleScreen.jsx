@@ -13,7 +13,7 @@ import {
 } from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
-  FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, History,
+  FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
   Users, ArrowDownRight, ArrowUpRight
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
