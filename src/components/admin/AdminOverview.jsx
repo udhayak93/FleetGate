@@ -1,0 +1,570 @@
+// src/components/admin/AdminOverview.jsx
+import React, { useState, useMemo } from 'react';
+import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { 
+  Calendar, 
+  Clock, 
+  ArrowUpRight, 
+  ArrowDownLeft, 
+  RotateCcw, 
+  CheckCircle2, 
+  AlertTriangle, 
+  TrendingUp, 
+  BarChart3, 
+  Users, 
+  ShieldAlert,
+  ChevronRight,
+  Filter
+} from 'lucide-react';
+import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
+
+export const AdminOverview = ({ 
+  movements = [], 
+  teams = [],
+  onNavigateToMovements,
+  onSelectVehicleHistory
+}) => {
+  // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL)
+  const [dateRangePreset, setDateRangePreset] = useState('TODAY');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+
+  // Current IST Date string YYYY-MM-DD
+  const todayIST = useMemo(() => {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  }, []);
+
+  const yesterdayIST = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(d);
+  }, []);
+
+  // 1. OVERALL UNIQUE VEHICLES COUNT ACROSS ALL DATES (Must NEVER change with date filter)
+  const totalRegisteredVehiclesAllTime = useMemo(() => {
+    const uniquePlates = new Set();
+    movements.forEach(m => {
+      const plate = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (plate) uniquePlates.add(plate);
+    });
+    return uniquePlates.size;
+  }, [movements]);
+
+  // Helper to get movement IST date string
+  const getMovementISTDate = (m) => {
+    const time = m.entry_time || m.created_at;
+    if (!time) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(time));
+    } catch {
+      return '';
+    }
+  };
+
+  // Filter movements according to selected date range preset
+  const filteredMovements = useMemo(() => {
+    if (dateRangePreset === 'ALL') {
+      return movements;
+    }
+    if (dateRangePreset === 'TODAY') {
+      return movements.filter(m => getMovementISTDate(m) === todayIST);
+    }
+    if (dateRangePreset === 'YESTERDAY') {
+      return movements.filter(m => getMovementISTDate(m) === yesterdayIST);
+    }
+    if (dateRangePreset === '7_DAYS') {
+      const sevenDaysAgo = format(subDays(new Date(), 7), 'yyyy-MM-dd');
+      return movements.filter(m => {
+        const d = getMovementISTDate(m);
+        return d >= sevenDaysAgo && d <= todayIST;
+      });
+    }
+    if (dateRangePreset === '30_DAYS') {
+      const thirtyDaysAgo = format(subDays(new Date(), 30), 'yyyy-MM-dd');
+      return movements.filter(m => {
+        const d = getMovementISTDate(m);
+        return d >= thirtyDaysAgo && d <= todayIST;
+      });
+    }
+    if (dateRangePreset === 'THIS_MONTH') {
+      const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
+      return movements.filter(m => {
+        const d = getMovementISTDate(m);
+        return d >= monthStart && d <= todayIST;
+      });
+    }
+    if (dateRangePreset === 'CUSTOM' && customStartDate && customEndDate) {
+      return movements.filter(m => {
+        const d = getMovementISTDate(m);
+        return d >= customStartDate && d <= customEndDate;
+      });
+    }
+    return movements.filter(m => getMovementISTDate(m) === todayIST);
+  }, [movements, dateRangePreset, customStartDate, customEndDate, todayIST, yesterdayIST]);
+
+  // Compute Required KPI Statistics
+  const stats = useMemo(() => {
+    let inEntries = 0;
+    let outEntries = 0;
+    let insideNow = 0;
+    let pendingOut = 0;
+    let completedVisits = 0;
+    const vehicleTripsMap = {};
+
+    // Inside now is live state across all active lorries
+    movements.forEach(m => {
+      if (m.is_active_inside && m.status === 'IN') {
+        insideNow++;
+        pendingOut++;
+      }
+    });
+
+    // Date-filtered metrics
+    filteredMovements.forEach(m => {
+      if (m.entry_time) inEntries++;
+      if (m.exit_time || m.status === 'OUT') outEntries++;
+      if (m.entry_time && (m.exit_time || m.status === 'OUT')) completedVisits++;
+
+      const plate = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (plate) {
+        vehicleTripsMap[plate] = (vehicleTripsMap[plate] || 0) + 1;
+      }
+    });
+
+    // Multi-trip vehicles (vehicles with 2 or more trips in selected period)
+    const multiTripVehiclesCount = Object.values(vehicleTripsMap).filter(c => c >= 2).length;
+    const totalTrips = filteredMovements.length;
+
+    return {
+      totalRegisteredVehicles: totalRegisteredVehiclesAllTime,
+      inEntries,
+      outEntries,
+      insideNow,
+      pendingOut,
+      todayTrips: totalTrips,
+      multiTripVehiclesCount,
+      completedVisits
+    };
+  }, [movements, filteredMovements, totalRegisteredVehiclesAllTime]);
+
+  // Daily, Weekly, and Monthly Analytics: 7-Day Trend
+  const trend7Days = useMemo(() => {
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const targetDate = subDays(new Date(), i);
+      const dateStr = format(targetDate, 'yyyy-MM-dd');
+      const label = format(targetDate, 'EEE, d MMM');
+      const dayMovements = movements.filter(m => getMovementISTDate(m) === dateStr);
+      const trips = dayMovements.length;
+      const uniqueLorries = new Set(dayMovements.map(m => (m.plate_number || '').toUpperCase().replace(/\s+/g, ''))).size;
+      days.push({ dateStr, label, trips, uniqueLorries });
+    }
+    return days;
+  }, [movements]);
+
+  const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
+
+  // Peak Influx Hours (00:00 to 23:00)
+  const hourlyInflux = useMemo(() => {
+    const hours = Array(24).fill(0);
+    filteredMovements.forEach(m => {
+      if (m.entry_time) {
+        try {
+          const hour = new Date(m.entry_time).getHours();
+          if (hour >= 0 && hour < 24) hours[hour]++;
+        } catch (_) {}
+      }
+    });
+    return hours;
+  }, [filteredMovements]);
+
+  const maxHourlyCount = Math.max(...hourlyInflux, 1);
+
+  // Multi-Trip Distribution (1st Trip vs 2nd vs 3rd vs 4+)
+  const tripDistribution = useMemo(() => {
+    const counts = { 1: 0, 2: 0, 3: 0, '4+': 0 };
+    const plateCounts = {};
+    filteredMovements.forEach(m => {
+      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (p) plateCounts[p] = (plateCounts[p] || 0) + 1;
+    });
+
+    Object.values(plateCounts).forEach(c => {
+      if (c === 1) counts[1]++;
+      else if (c === 2) counts[2]++;
+      else if (c === 3) counts[3]++;
+      else if (c >= 4) counts['4+']++;
+    });
+
+    return counts;
+  }, [filteredMovements]);
+
+  // Team Performance Breakdown
+  const teamPerformance = useMemo(() => {
+    const map = {};
+    (teams || []).forEach(t => {
+      map[t.name] = { name: t.name, trips: 0, plates: new Set(), isActive: t.is_active };
+    });
+
+    filteredMovements.forEach(m => {
+      const teamName = m.team_name || m.team || 'Team 1';
+      if (!map[teamName]) {
+        map[teamName] = { name: teamName, trips: 0, plates: new Set(), isActive: true };
+      }
+      map[teamName].trips++;
+      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (p) map[teamName].plates.add(p);
+    });
+
+    return Object.values(map);
+  }, [filteredMovements, teams]);
+
+  // Operational Alert: Long Stay Lorries (>4h)
+  const overstayVehicles = useMemo(() => {
+    const now = Date.now();
+    return movements.filter(m => {
+      if (!m.is_active_inside || m.status !== 'IN' || !m.entry_time) return false;
+      const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
+      return hours >= 4;
+    });
+  }, [movements]);
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      
+      {/* ── TOP CONTROLS & FILTER BAR ── */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
+            <span>Executive Operations Dashboard</span>
+            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+              Live IST Sync
+            </span>
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Real-time yard analytics, gate throughput metrics, and trip distribution.
+          </p>
+        </div>
+
+        {/* Date Range Presets Toolbar */}
+        <div className="flex flex-wrap items-center gap-1.5 self-start lg:self-auto">
+          {[
+            { id: 'TODAY', label: 'Today' },
+            { id: 'YESTERDAY', label: 'Yesterday' },
+            { id: '7_DAYS', label: 'Last 7 Days' },
+            { id: '30_DAYS', label: 'Last 30 Days' },
+            { id: 'THIS_MONTH', label: 'This Month' },
+            { id: 'ALL', label: 'All Dates' }
+          ].map(preset => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setDateRangePreset(preset.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                dateRangePreset === preset.id
+                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── OPERATIONAL ALERT NOTICE IF LONG-STAY DETECTED ── */}
+      {overstayVehicles.length > 0 && (
+        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-pulse">
+          <div className="flex items-center space-x-3">
+            <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                Yard Alert: {overstayVehicles.length} Vehicle(s) Inside for Over 4 Hours
+              </h4>
+              <p className="text-[11px] text-rose-700/80 dark:text-rose-400 mt-0.5">
+                Plates: {overstayVehicles.map(m => m.plate_number).join(', ')} require checkout or inspection.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onNavigateToMovements}
+            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
+          >
+            Manage in Movements
+          </button>
+        </div>
+      )}
+
+      {/* ── 8 EXECUTIVE DASHBOARD KPI SUMMARY CARDS ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+        
+        {/* KPI 1: TOTAL REGISTERED VEHICLES (Always Overall Unique Count Across All Dates) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Total Vehicles
+            </span>
+            <TipperTruckIcon className="w-4 h-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+            {stats.totalRegisteredVehicles}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
+            <span>Overall unique count</span>
+            <span className="text-emerald-600 font-bold">All dates</span>
+          </div>
+        </div>
+
+        {/* KPI 2: TODAY'S / SELECTED PERIOD IN ENTRIES */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              IN Entries
+            </span>
+            <ArrowDownLeft className="w-4 h-4 text-blue-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-blue-600 dark:text-blue-400">
+            {stats.inEntries}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Gate arrivals recorded
+          </div>
+        </div>
+
+        {/* KPI 3: TODAY'S / SELECTED PERIOD OUT ENTRIES */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              OUT Entries
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-indigo-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-indigo-600 dark:text-indigo-400">
+            {stats.outEntries}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Gate departures cleared
+          </div>
+        </div>
+
+        {/* KPI 4: VEHICLES CURRENTLY INSIDE */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-400 dark:hover:border-emerald-600 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Inside Now
+            </span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+            {stats.insideNow}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Currently in facility yard
+          </div>
+        </div>
+
+        {/* KPI 5: TOTAL TRIPS IN PERIOD */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Total Trips
+            </span>
+            <Clock className="w-4 h-4 text-amber-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-amber-600 dark:text-amber-400">
+            {stats.todayTrips}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Total visit movements
+          </div>
+        </div>
+
+        {/* KPI 6: MULTIPLE-TRIP VEHICLES (2+ TRIPS) */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-purple-300 dark:hover:border-purple-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              2+ Trips Vehicles
+            </span>
+            <RotateCcw className="w-4 h-4 text-purple-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-purple-600 dark:text-purple-400">
+            {stats.multiTripVehiclesCount}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Vehicles on 2nd or more trip
+          </div>
+        </div>
+
+        {/* KPI 7: PENDING OUT ENTRIES */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Pending OUT
+            </span>
+            <AlertTriangle className="w-4 h-4 text-rose-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-rose-600 dark:text-rose-400">
+            {stats.pendingOut}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Awaiting exit clearance
+          </div>
+        </div>
+
+        {/* KPI 8: COMPLETED VISITS */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Completed Visits
+            </span>
+            <CheckCircle2 className="w-4 h-4 text-teal-500" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-teal-600 dark:text-teal-400">
+            {stats.completedVisits}
+          </div>
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
+            Full round-trip closed
+          </div>
+        </div>
+
+      </div>
+
+      {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        
+        {/* Analytics 1: 7-Day Gate Movement Trend */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+                <TrendingUp className="w-4 h-4 text-amber-500" />
+                <span>7-Day Throughput Trend</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Daily trip counts vs unique lorries over the last week.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-slate-500">
+              Total: {trend7Days.reduce((acc, d) => acc + d.trips, 0)} trips
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {trend7Days.map((d) => {
+              const pct = Math.round((d.trips / maxTripsInTrend) * 100);
+              return (
+                <div key={d.dateStr} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs font-medium">
+                    <span className="text-slate-700 dark:text-slate-300 font-semibold">{d.label}</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                      {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
+                    <div 
+                      className="bg-amber-500 h-full rounded-full transition-all duration-500" 
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+                  <BarChart3 className="w-4 h-4 text-purple-500" />
+                  <span>Trip Frequency Breakdown</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Categorization of vehicles by total trips completed in period.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
+              <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 text-center">
+                <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
+                <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
+                <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 text-center">
+                <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
+                <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
+                <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 text-center">
+                <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
+                <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
+                <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-center">
+                <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
+                <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
+                <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
+              </div>
+            </div>
+
+            {/* Shift Duty Team Breakdown */}
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center space-x-1.5">
+                <Users className="w-3.5 h-3.5 text-amber-500" />
+                <span>Shift Duty Performance ({filteredMovements.length} trips)</span>
+              </h4>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {teamPerformance.map(t => (
+                  <div key={t.name} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40">
+                    <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
+                    <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">{t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span></div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+            <span className="text-slate-500">Ready to inspect or export all movement rows?</span>
+            <button
+              type="button"
+              onClick={onNavigateToMovements}
+              className="font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center space-x-1 cursor-pointer"
+            >
+              <span>Go to Gate Movements</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  );
+};

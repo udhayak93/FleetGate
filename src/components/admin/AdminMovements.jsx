@@ -1,0 +1,1024 @@
+// src/components/admin/AdminMovements.jsx
+import React, { useState, useMemo } from 'react';
+import { format, isToday } from 'date-fns';
+import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicleFormatter';
+import { logAuditEvent } from '../../utils/auditLogger';
+import { exportMovementsToCSV } from '../../utils/csvExport';
+import { 
+  Search, 
+  Calendar, 
+  Clock, 
+  RotateCcw, 
+  Trash2, 
+  Edit3, 
+  Plus, 
+  Download, 
+  FileText, 
+  History, 
+  CheckCircle2, 
+  AlertTriangle, 
+  ArrowDownLeft, 
+  ArrowUpRight, 
+  ChevronLeft, 
+  ChevronRight, 
+  X,
+  Filter,
+  ShieldCheck,
+  Printer
+} from 'lucide-react';
+
+export const AdminMovements = ({
+  movements = [],
+  teams = [],
+  recordEntry,
+  recordExit,
+  updateMovement,
+  deleteMovement,
+  clearDailyData,
+  resetAllRecords,
+  onOpenGatePass,
+  onSelectVehicleHistory
+}) => {
+  // Filters State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'INSIDE' | 'COMPLETED' | 'MULTI' | 'LONG_STAY'
+  const [teamFilter, setTeamFilter] = useState('ALL');
+  const [dateFilterMode, setDateFilterMode] = useState('ALL'); // 'ALL' | 'TODAY' | 'CUSTOM'
+  const [customDate, setCustomDate] = useState('');
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+
+  // Modals
+  const [isManualInModalOpen, setIsManualInModalOpen] = useState(false);
+  const [manualInForm, setManualInForm] = useState({
+    plateNumber: '',
+    team: 'Team 1',
+    remarks: '',
+    entryTime: ''
+  });
+  const [manualInError, setManualInError] = useState(null);
+
+  const [editingMovement, setEditingMovement] = useState(null);
+  const [editForm, setEditForm] = useState({
+    plateNumber: '',
+    team: 'Team 1',
+    entryTime: '',
+    exitTime: '',
+    remarks: '',
+    status: 'IN'
+  });
+  const [editError, setEditError] = useState(null);
+
+  const [deletingId, setDeletingId] = useState(null);
+  const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
+  const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
+  const [resetConfirmationText, setResetConfirmationText] = useState('');
+
+  // IST Date String for Today
+  const todayIST = useMemo(() => {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  }, []);
+
+  const getMovementISTDate = (m) => {
+    const time = m.entry_time || m.created_at;
+    if (!time) return '';
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(time));
+    } catch {
+      return '';
+    }
+  };
+
+  // Multi-Trip Map for filtering
+  const vehicleTripsMap = useMemo(() => {
+    const map = {};
+    movements.forEach(m => {
+      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (p) map[p] = (map[p] || 0) + 1;
+    });
+    return map;
+  }, [movements]);
+
+  // Filtered Movements
+  const filteredMovements = useMemo(() => {
+    let list = movements;
+
+    // Date Filter
+    if (dateFilterMode === 'TODAY') {
+      list = list.filter(m => getMovementISTDate(m) === todayIST);
+    } else if (dateFilterMode === 'CUSTOM' && customDate) {
+      list = list.filter(m => getMovementISTDate(m) === customDate);
+    }
+
+    // Status Filter
+    if (statusFilter === 'INSIDE') {
+      list = list.filter(m => m.is_active_inside && m.status === 'IN');
+    } else if (statusFilter === 'COMPLETED') {
+      list = list.filter(m => m.status === 'OUT' || Boolean(m.exit_time));
+    } else if (statusFilter === 'MULTI') {
+      list = list.filter(m => {
+        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        return (vehicleTripsMap[p] || 0) >= 2;
+      });
+    } else if (statusFilter === 'LONG_STAY') {
+      const now = Date.now();
+      list = list.filter(m => {
+        if (!m.is_active_inside || m.status !== 'IN' || !m.entry_time) return false;
+        const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
+        return hours >= 4;
+      });
+    }
+
+    // Team Filter
+    if (teamFilter !== 'ALL') {
+      list = list.filter(m => (m.team_name || m.team) === teamFilter);
+    }
+
+    // Search Query
+    if (searchQuery.trim()) {
+      const q = searchQuery.toUpperCase().replace(/\s+/g, '');
+      list = list.filter(m => {
+        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const r = (m.remarks || m.entry_notes || '').toUpperCase();
+        return p.includes(q) || r.includes(searchQuery.toUpperCase());
+      });
+    }
+
+    return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
+  }, [movements, dateFilterMode, customDate, todayIST, statusFilter, teamFilter, searchQuery, vehicleTripsMap]);
+
+  // Pagination calculation
+  const totalPages = Math.ceil(filteredMovements.length / pageSize) || 1;
+  const paginatedMovements = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredMovements.slice(start, start + pageSize);
+  }, [filteredMovements, currentPage, pageSize]);
+
+  // Handle Quick Force OUT (1-click exit)
+  const handleQuickCheckout = async (mov) => {
+    if (!confirm(`Clock OUT vehicle ${mov.plate_number} now?`)) return;
+    const nowIso = new Date().toISOString();
+    
+    // Update movement record
+    const res = await updateMovement(mov.id, {
+      exit_time: nowIso,
+      status: 'OUT',
+      is_active_inside: false
+    });
+
+    if (res.success) {
+      logAuditEvent({
+        action: 'QUICK_OUT_EXECUTED',
+        target: mov.plate_number,
+        details: `Admin performed quick checkout for movement ID ${mov.id}. Exit: ${format(new Date(nowIso), 'hh:mm a')}`,
+        severity: 'success'
+      });
+    } else {
+      alert(res.error || 'Failed to checkout vehicle.');
+    }
+  };
+
+  // Handle Manual Entry
+  const handleManualInSubmit = async (e) => {
+    e.preventDefault();
+    setManualInError(null);
+
+    const norm = formatStrictLorryNumber(manualInForm.plateNumber);
+    if (!isValidLorryNumber(norm)) {
+      setManualInError('Strict format required: TN [2 Digits] [1-2 Letters] [4 Digits] (e.g. TN 20 BV 4231).');
+      return;
+    }
+
+    const entryTime = manualInForm.entryTime ? new Date(manualInForm.entryTime).toISOString() : new Date().toISOString();
+
+    const res = await recordEntry({
+      plateNumber: norm,
+      wheelType: '12 Wheel',
+      vehicleType: '12 Wheel',
+      remarks: manualInForm.remarks.trim(),
+      team: manualInForm.team,
+      team_name: manualInForm.team,
+      entryTime
+    });
+
+    if (res.success) {
+      logAuditEvent({
+        action: 'MANUAL_ENTRY_RECORDED',
+        target: norm,
+        details: `Admin recorded manual gate IN. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
+      });
+      setIsManualInModalOpen(false);
+      setManualInForm({ plateNumber: '', team: 'Team 1', remarks: '', entryTime: '' });
+    } else {
+      setManualInError(res.error || 'Failed to record entry.');
+    }
+  };
+
+  // Handle Edit Submit
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    setEditError(null);
+
+    const norm = formatStrictLorryNumber(editForm.plateNumber);
+    if (!isValidLorryNumber(norm)) {
+      setEditError('Invalid plate format (e.g. TN 20 BV 4231).');
+      return;
+    }
+
+    const updates = {
+      plate_number: norm,
+      team: editForm.team,
+      team_name: editForm.team,
+      remarks: editForm.remarks.trim(),
+      entry_notes: editForm.remarks.trim()
+    };
+
+    if (editForm.entryTime) {
+      updates.entry_time = new Date(editForm.entryTime).toISOString();
+    }
+
+    if (editForm.exitTime) {
+      updates.exit_time = new Date(editForm.exitTime).toISOString();
+      updates.status = 'OUT';
+      updates.is_active_inside = false;
+    } else if (editForm.status === 'IN') {
+      updates.exit_time = null;
+      updates.status = 'IN';
+      updates.is_active_inside = true;
+    }
+
+    const res = await updateMovement(editingMovement.id, updates);
+    if (res.success) {
+      logAuditEvent({
+        action: 'MOVEMENT_EDITED',
+        target: norm,
+        details: `Admin edited movement #${editingMovement.id}. Team: ${editForm.team}, Status: ${updates.status}`
+      });
+      setEditingMovement(null);
+    } else {
+      setEditError(res.error || 'Failed to update movement.');
+    }
+  };
+
+  // Handle Delete
+  const handleDeleteConfirm = async () => {
+    if (!deletingId) return;
+    const mov = movements.find(m => m.id === deletingId);
+    const targetPlate = mov ? mov.plate_number : deletingId;
+
+    const res = await deleteMovement(deletingId);
+    if (res.success) {
+      logAuditEvent({
+        action: 'MOVEMENT_DELETED',
+        target: targetPlate,
+        details: `Admin permanently deleted movement record #${deletingId}.`,
+        severity: 'danger'
+      });
+      setDeletingId(null);
+    } else {
+      alert(res.error || 'Failed to delete record.');
+    }
+  };
+
+  // Handle Clear Today's Data
+  const handleClearTodayConfirm = async () => {
+    const res = await clearDailyData();
+    if (res.success) {
+      logAuditEvent({
+        action: 'CLEAR_TODAY_EXECUTED',
+        target: `Today (${todayIST})`,
+        details: `Admin cleared today's gate entries strictly after 12:00 AM IST. Yesterday and earlier historical records preserved.`,
+        severity: 'warning'
+      });
+      setIsClearDailyModalOpen(false);
+    } else {
+      alert(res.error || 'Failed to clear daily data.');
+    }
+  };
+
+  // Handle Master Reset All
+  const handleResetAllConfirm = async () => {
+    if (resetConfirmationText !== 'DELETE ALL') {
+      alert('Confirmation phrase does not match. Please type DELETE ALL.');
+      return;
+    }
+    const res = await resetAllRecords();
+    if (res.success) {
+      logAuditEvent({
+        action: 'MASTER_RESET_EXECUTED',
+        target: 'Database',
+        details: 'Admin performed Master Reset. All movements wiped permanently.',
+        severity: 'danger'
+      });
+      setIsResetAllModalOpen(false);
+      setResetConfirmationText('');
+    } else {
+      alert(res.error || 'Failed to reset all records.');
+    }
+  };
+
+  return (
+    <div className="space-y-5 animate-fadeIn">
+      
+      {/* ── TOP ACTION BAR ── */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
+            <span>Gate Movements & Live Operations</span>
+            <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
+              {filteredMovements.length} Records
+            </span>
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Real-time movement monitoring, quick checkout, manual override, gate pass generation, and record management.
+          </p>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {/* Manual Entry Button */}
+          <button
+            type="button"
+            onClick={() => setIsManualInModalOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Manual IN</span>
+          </button>
+
+          {/* Export CSV Button */}
+          <button
+            type="button"
+            onClick={() => exportMovementsToCSV(filteredMovements)}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+
+          {/* Clear Today's Data Button */}
+          <button
+            type="button"
+            onClick={() => setIsClearDailyModalOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 rounded-xl font-bold text-xs border border-amber-300 dark:border-amber-700 transition cursor-pointer"
+            title="Clear only records created today after 12:00 AM IST"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
+            <span>Clear Today's Data</span>
+          </button>
+
+          {/* Reset All Button */}
+          <button
+            type="button"
+            onClick={() => setIsResetAllModalOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 rounded-xl font-bold text-xs border border-rose-300 dark:border-rose-800 transition cursor-pointer"
+            title="Permanently delete all records in the database"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+            <span>Reset All</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── ADVANCED SEARCH & MULTI-FILTER TOOLBAR ── */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+        
+        {/* Row 1: Search & Date Presets */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search by vehicle plate number, remarks, or load..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+            />
+          </div>
+
+          <div className="flex items-center space-x-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => { setDateFilterMode('ALL'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                dateFilterMode === 'ALL'
+                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              All Dates
+            </button>
+            <button
+              type="button"
+              onClick={() => { setDateFilterMode('TODAY'); setCurrentPage(1); }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                dateFilterMode === 'TODAY'
+                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              Today
+            </button>
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 mr-1" />
+              <input
+                type="date"
+                value={customDate}
+                onChange={(e) => {
+                  setCustomDate(e.target.value);
+                  setDateFilterMode('CUSTOM');
+                  setCurrentPage(1);
+                }}
+                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Status & Team Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+          {/* Status Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Status:</span>
+            {[
+              { id: 'ALL', label: 'All Records' },
+              { id: 'INSIDE', label: 'Inside Now' },
+              { id: 'COMPLETED', label: 'Completed (OUT)' },
+              { id: 'MULTI', label: '2+ Trips' },
+              { id: 'LONG_STAY', label: 'Long Stay (>4h)' }
+            ].map(s => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => { setStatusFilter(s.id); setCurrentPage(1); }}
+                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-[11px] ${
+                  statusFilter === s.id
+                    ? 'bg-amber-500 text-slate-950 font-black'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Team Filter Dropdown */}
+          <div className="flex items-center space-x-1.5">
+            <span className="text-[10px] uppercase font-bold text-slate-400">Duty Team:</span>
+            <select
+              value={teamFilter}
+              onChange={(e) => { setTeamFilter(e.target.value); setCurrentPage(1); }}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+            >
+              <option value="ALL">All Teams</option>
+              {teams.map(t => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+      </div>
+
+      {/* ── MOVEMENTS TABLE ── */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th className="py-3 px-4">Vehicle Plate</th>
+                <th className="py-3 px-4">Duty Team</th>
+                <th className="py-3 px-4">Trip #</th>
+                <th className="py-3 px-4">IN Time</th>
+                <th className="py-3 px-4">OUT Time</th>
+                <th className="py-3 px-4">Dwell</th>
+                <th className="py-3 px-4">Yard Status</th>
+                <th className="py-3 px-4">Remarks</th>
+                <th className="py-3 px-4 text-right">Admin Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+              {paginatedMovements.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
+                    No movement records matching selected filters.
+                  </td>
+                </tr>
+              ) : (
+                paginatedMovements.map((mov) => {
+                  const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
+                  const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
+                  const isInside = mov.status === 'IN' && mov.is_active_inside;
+                  const tripNum = mov.trip_number || mov.visit_number || 1;
+
+                  let dwell = '-';
+                  let isLongStay = false;
+                  if (mov.entry_time) {
+                    const s = new Date(mov.entry_time).getTime();
+                    const e = mov.exit_time ? new Date(mov.exit_time).getTime() : Date.now();
+                    const diffM = Math.floor((e - s) / (1000 * 60));
+                    dwell = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
+                    if (isInside && diffM >= 240) {
+                      isLongStay = true;
+                    }
+                  }
+
+                  return (
+                    <tr key={mov.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      
+                      {/* Plate */}
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => onSelectVehicleHistory(mov.plate_number)}
+                          className="hover:text-amber-500 hover:underline flex items-center space-x-1.5 cursor-pointer text-left"
+                          title="Click to view full visit history"
+                        >
+                          <TipperTruckIcon className="w-4 h-4 text-slate-400" />
+                          <span>{mov.plate_number}</span>
+                        </button>
+                      </td>
+
+                      {/* Team */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                          {mov.team_name || mov.team || 'Team 1'}
+                        </span>
+                      </td>
+
+                      {/* Trip # */}
+                      <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        #{tripNum}
+                      </td>
+
+                      {/* IN Time */}
+                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        {inTimeFormatted}
+                      </td>
+
+                      {/* OUT Time */}
+                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
+                        {mov.exit_time ? (
+                          <span className="text-slate-600 dark:text-slate-400">{outTimeFormatted}</span>
+                        ) : (
+                          <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center space-x-1">
+                            <Clock className="w-3 h-3 animate-spin" />
+                            <span>Pending OUT</span>
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Dwell */}
+                      <td className="py-3.5 px-4 text-xs font-mono font-semibold whitespace-nowrap">
+                        <span className={isLongStay ? 'text-rose-600 font-bold' : 'text-slate-700 dark:text-slate-300'}>
+                          {dwell}
+                        </span>
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        {isInside ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
+                            ● Inside Yard
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                            ✓ Cleared OUT
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Remarks */}
+                      <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
+                        {mov.remarks || mov.entry_notes || '-'}
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end space-x-1.5">
+                          {/* Quick Force OUT Button (Only if inside) */}
+                          {isInside && (
+                            <button
+                              type="button"
+                              onClick={() => handleQuickCheckout(mov)}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black transition cursor-pointer shadow-xs"
+                              title="Force OUT (Clock out now)"
+                            >
+                              Quick OUT
+                            </button>
+                          )}
+
+                          {/* Gate Pass Modal */}
+                          <button
+                            type="button"
+                            onClick={() => onOpenGatePass(mov)}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                            title="Generate Gate Pass Slip"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Edit Movement */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMovement(mov);
+                              setEditForm({
+                                plateNumber: mov.plate_number,
+                                team: mov.team_name || mov.team || 'Team 1',
+                                entryTime: mov.entry_time ? mov.entry_time.slice(0, 16) : '',
+                                exitTime: mov.exit_time ? mov.exit_time.slice(0, 16) : '',
+                                remarks: mov.remarks || mov.entry_notes || '',
+                                status: mov.status || 'IN'
+                              });
+                              setEditError(null);
+                            }}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+                            title="Edit Record"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Delete Movement */}
+                          <button
+                            type="button"
+                            onClick={() => setDeletingId(mov.id)}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            title="Delete Record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Toolbar */}
+        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+          <div>
+            Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredMovements.length)} of {filteredMovements.length} records
+          </div>
+
+          <div className="flex items-center space-x-3 self-end sm:self-auto">
+            <div className="flex items-center space-x-1.5">
+              <span>Per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </div>
+
+            <div className="flex items-center space-x-1">
+              <button
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-mono font-bold px-2 text-slate-800 dark:text-slate-200">
+                {currentPage} / {totalPages}
+              </span>
+              <button
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      {/* ── MANUAL IN MODAL ── */}
+      {isManualInModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-black flex items-center space-x-2">
+                <Plus className="w-4 h-4 text-emerald-500" />
+                <span>Admin Manual Gate IN Entry</span>
+              </h3>
+              <button onClick={() => setIsManualInModalOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {manualInError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900 text-xs font-bold text-rose-700 dark:text-rose-300">
+                {manualInError}
+              </div>
+            )}
+
+            <form onSubmit={handleManualInSubmit} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Vehicle Plate Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. TN 20 BV 4231"
+                  value={manualInForm.plateNumber}
+                  onChange={(e) => setManualInForm({ ...manualInForm, plateNumber: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Duty Team Assignment
+                </label>
+                <select
+                  value={manualInForm.team}
+                  onChange={(e) => setManualInForm({ ...manualInForm, team: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                >
+                  {teams.filter(t => t.is_active).map(t => (
+                    <option key={t.id} value={t.name}>{t.name} ({t.members || 'Active'})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Custom Entry Date & Time (Optional - defaults to Now)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={manualInForm.entryTime}
+                  onChange={(e) => setManualInForm({ ...manualInForm, entryTime: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                  Remarks / Load Purpose
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Unloading sand / Material transit"
+                  value={manualInForm.remarks}
+                  onChange={(e) => setManualInForm({ ...manualInForm, remarks: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsManualInModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl transition"
+                >
+                  Record Entry
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── EDIT MOVEMENT MODAL ── */}
+      {editingMovement && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-black flex items-center space-x-2">
+                <Edit3 className="w-4 h-4 text-amber-500" />
+                <span>Edit Movement Record</span>
+              </h3>
+              <button onClick={() => setEditingMovement(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-900 text-xs font-bold text-rose-700 dark:text-rose-300">
+                {editError}
+              </div>
+            )}
+
+            <form onSubmit={handleEditSubmit} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Vehicle Plate</label>
+                <input
+                  type="text"
+                  value={editForm.plateNumber}
+                  onChange={(e) => setEditForm({ ...editForm, plateNumber: e.target.value.toUpperCase() })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Duty Team</label>
+                <select
+                  value={editForm.team}
+                  onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                >
+                  {teams.map(t => (
+                    <option key={t.id} value={t.name}>{t.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">IN Time</label>
+                  <input
+                    type="datetime-local"
+                    value={editForm.entryTime}
+                    onChange={(e) => setEditForm({ ...editForm, entryTime: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium text-[11px]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">OUT Time</label>
+                  <input
+                    type="datetime-local"
+                    value={editForm.exitTime}
+                    onChange={(e) => setEditForm({ ...editForm, exitTime: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium text-[11px]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Remarks</label>
+                <input
+                  type="text"
+                  value={editForm.remarks}
+                  onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingMovement(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl transition"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── DELETE CONFIRMATION MODAL ── */}
+      {deletingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-center">Delete Movement Record?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">
+              This will permanently remove this gate transit record from the database.
+            </p>
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                onClick={() => setDeletingId(null)}
+                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteConfirm}
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-black transition"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── CLEAR TODAY'S DATA CONFIRMATION MODAL ── */}
+      {isClearDailyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto mb-4">
+              <RotateCcw className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-center">Clear Today's Data Only?</h3>
+            <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+              <div className="font-bold">Strict 12:00 AM IST Rule Active:</div>
+              <p>
+                This action deletes <strong>only records created after 12:00 AM IST today ({todayIST})</strong>.
+              </p>
+              <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+                ✓ Yesterday and all prior historical days are completely preserved.
+              </p>
+            </div>
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                onClick={() => setIsClearDailyModalOpen(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleClearTodayConfirm}
+                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black transition shadow-sm"
+              >
+                Confirm Clear Today
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── RESET ALL RECORDS MODAL ── */}
+      {isResetAllModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-center text-rose-600">MASTER DATABASE RESET</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">
+              CAUTION: This will permanently delete <strong>ALL movement records across all time</strong>. This operation cannot be undone.
+            </p>
+
+            <div className="mt-4">
+              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1 text-center">
+                Type <span className="font-mono text-rose-600">DELETE ALL</span> to confirm:
+              </label>
+              <input
+                type="text"
+                placeholder="DELETE ALL"
+                value={resetConfirmationText}
+                onChange={(e) => setResetConfirmationText(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-rose-300 dark:border-rose-900 bg-white dark:bg-slate-800 font-mono font-black text-center text-rose-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                onClick={() => { setIsResetAllModalOpen(false); setResetConfirmationText(''); }}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleResetAllConfirm}
+                disabled={resetConfirmationText !== 'DELETE ALL'}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white rounded-xl text-xs font-black transition shadow-sm"
+              >
+                Permanently Wipe All
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+};
