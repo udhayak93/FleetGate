@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from './context/AuthContext';
+import { StaffLoginView } from './components/auth/StaffLoginView';
 import { StaffSimpleScreen } from './components/staff/StaffSimpleScreen';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 
@@ -20,12 +21,18 @@ export const App = () => {
     );
   }
 
-  // If not logged in as Admin, directly show StaffSimpleScreen (the previous fast Staff access)
-  if (!isAuthenticated || !isAdmin) {
+  // 1. Mandatory Private Access Gate (NO LOGIN = NO ACCESS)
+  // Opening the URL displays the Login Page. Unauthenticated users cannot access any internal screen.
+  if (!isAuthenticated) {
+    return <StaffLoginView />;
+  }
+
+  // 2. Authenticated Staff: Directed to permitted Staff Vehicle Entry workspace
+  if (!isAdmin) {
     return <StaffSimpleScreen />;
   }
 
-  // If Admin user: Allow toggling between Admin Dashboard and Staff Screen
+  // 3. Authenticated Admin: Directed to complete Admin Console (with toggle to preview Staff screen)
   if (adminViewMode === 'staff') {
     return (
       <div className="relative">

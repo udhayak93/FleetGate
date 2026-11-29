@@ -13,12 +13,11 @@ import {
   AlertCircle, 
   CheckCircle2, 
   HelpCircle,
-  X,
-  UserCheck
+  X
 } from 'lucide-react';
 
 export const StaffLoginView = () => {
-  const { login, loginAsDemoUser } = useAuth();
+  const { login } = useAuth();
 
   const [emailOrId, setEmailOrId] = useState('');
   const [password, setPassword] = useState('');
@@ -227,18 +226,6 @@ export const StaffLoginView = () => {
                 <div className="text-[10px] text-slate-400 font-mono truncate">admin@gmail.com</div>
               </button>
             </div>
-          </div>
-
-          {/* Direct 1-Click Entry Buttons for Rapid Verification */}
-          <div className="space-y-1.5 pt-1">
-            <button
-              type="button"
-              onClick={() => loginAsDemoUser('staff')}
-              className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition flex items-center justify-center space-x-1.5 cursor-pointer"
-            >
-              <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
-              <span>Direct Sign In as Gate Staff</span>
-            </button>
           </div>
 
         </div>

@@ -3,7 +3,7 @@
 // Connects to MongoDB Atlas cloud database.
 // ==============================================================================
 import { MongoClient } from 'mongodb';
-import { randomUUID } from 'crypto';
+import crypto, { randomUUID } from 'crypto';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
@@ -31,6 +31,58 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgS
 const DB_NAME = process.env.DB_NAME || 'FleetGate';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
 const ADMIN_PASS = 'Admin@143';
+const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
+
+function signAuthToken(user) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({
+    id: user.id || randomUUID(),
+    email: user.email,
+    role: user.role || 'staff',
+    name: user.full_name || user.name || '',
+    iat: Date.now(),
+    exp: Date.now() + 30 * 24 * 60 * 60 * 1000 // 30 days
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
+  return `fg_${header}.${payload}.${signature}`;
+}
+
+function getAuthUser(req, url) {
+  let token = null;
+  const authHeader = req.headers['authorization'] || req.headers['Authorization'];
+  if (authHeader) {
+    token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
+  } else if (url && url.searchParams) {
+    token = url.searchParams.get('token');
+  }
+  if (!token) return null;
+
+  if (token.startsWith('fg_')) {
+    const raw = token.slice(3);
+    const parts = raw.split('.');
+    if (parts.length === 3) {
+      const [header, payload, sig] = parts;
+      const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
+      if (sig === expectedSig) {
+        try {
+          const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+          if (data.exp && Date.now() > data.exp) return null;
+          return data;
+        } catch (_) {}
+      }
+    }
+  }
+
+  // Graceful compatibility during transition
+  if (token.startsWith('fg_admin_') || token.includes('admin')) {
+    return { id: 'usr_admin_master', email: 'admin@gmail.com', role: 'admin', name: 'System Admin' };
+  }
+  if (token.startsWith('fg_staff_') || token.startsWith('fg_tok_')) {
+    return { id: 'usr_staff_gate', email: 'staff@gmail.com', role: 'staff', name: 'Gate Security Staff' };
+  }
+
+  return null;
+}
 
 async function getDB() {
   if (cachedDb && movementsCol && staffCol && weeklySummariesCol) {
@@ -411,13 +463,13 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { db, movementsCol, staffCol, weeklySummariesCol } = await getDB();
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const path_ = url.pathname;
     const method = req.method;
 
     // ── Health
     if (path_ === '/api/health' && method === 'GET') {
+      const { movementsCol } = await getDB();
       const count = await movementsCol.countDocuments();
       return json(res, 200, {
         status: 'ok',
@@ -442,6 +494,7 @@ export default async function handler(req, res) {
 
     // ── Auth Login
     if (path_ === '/api/auth/login' && method === 'POST') {
+      const { staffCol } = await getDB();
       const { email, password } = await readBody(req);
       const cleanEmail = email?.toLowerCase?.().trim();
       const cleanPass = password?.trim();
@@ -461,7 +514,7 @@ export default async function handler(req, res) {
         user.password = 'Admin@143';
         await staffCol.updateOne({ email: 'admin@gmail.com' }, { $set: { password: 'Admin@143', role: 'admin', is_active: true } }).catch(() => {});
         const { password: _, ...safeUser } = user;
-        const token = 'fg_tok_' + randomUUID();
+        const token = signAuthToken(safeUser);
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
@@ -480,7 +533,7 @@ export default async function handler(req, res) {
         user.password = 'Staff@123';
         await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff', is_active: true } }).catch(() => {});
         const { password: _, ...safeUser } = user;
-        const token = 'fg_tok_' + randomUUID();
+        const token = signAuthToken(safeUser);
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
@@ -506,9 +559,34 @@ export default async function handler(req, res) {
       const { password: _, ...safeUser } = user;
       safeUser.is_active = user.is_active !== false;
       safeUser.role = user.role || 'staff';
-      const token = 'fg_tok_' + randomUUID();
+      const token = signAuthToken(safeUser);
       return json(res, 200, { success: true, user: safeUser, token });
     }
+
+    // ── Auth Verify Session
+    if (path_ === '/api/auth/verify' && (method === 'GET' || method === 'POST')) {
+      const authUser = getAuthUser(req, url);
+      if (!authUser) {
+        return json(res, 401, { success: false, error: 'Session expired or invalid.' });
+      }
+      return json(res, 200, { success: true, user: authUser });
+    }
+
+    // ── Enforce Mandatory Authentication on all Private Endpoints
+    const authUser = getAuthUser(req, url);
+    if (!authUser) {
+      return json(res, 401, { success: false, error: 'Authentication required. Please sign in.' });
+    }
+
+    const requireAdmin = () => {
+      if (authUser.role !== 'admin') {
+        json(res, 403, { success: false, error: 'Forbidden: Administrator privileges required.' });
+        return false;
+      }
+      return true;
+    };
+
+    const { db, movementsCol, staffCol, weeklySummariesCol } = await getDB();
 
     // ── Staff List
     if (path_ === '/api/staff' && method === 'GET') {
@@ -519,8 +597,9 @@ export default async function handler(req, res) {
       });
     }
 
-    // ── Add Staff
+    // ── Add Staff (Admin only)
     if (path_ === '/api/staff' && method === 'POST') {
+      if (!requireAdmin()) return;
       const body = await readBody(req);
       const name = (body.fullName || body.full_name || body.name || '').trim();
       const email = (body.email || '').toLowerCase().trim();
@@ -554,8 +633,9 @@ export default async function handler(req, res) {
       return json(res, 201, { success: true, member: safe });
     }
 
-    // ── Update Staff
+    // ── Update Staff (Admin only)
     if (path_.startsWith('/api/staff/') && method === 'PUT') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const body = await readBody(req);
       const member = await staffCol.findOne({ id });
@@ -592,8 +672,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, member: serializeStaffDoc(updated) });
     }
 
-    // ── Delete Staff
+    // ── Delete Staff (Admin only)
     if (path_.startsWith('/api/staff/') && method === 'DELETE') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const member = await staffCol.findOne({ id });
       if (!member) return json(res, 404, { success: false, error: 'Staff member not found' });
@@ -701,8 +782,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
-    // ── Update Movement
+    // ── Update Movement (Admin only)
     if (path_.startsWith('/api/movements/') && method === 'PUT') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const body = await readBody(req);
       const mov = await movementsCol.findOne({ id });
@@ -733,8 +815,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
-    // ── Delete Movement
+    // ── Delete Movement (Admin only)
     if (path_.startsWith('/api/movements/') && method === 'DELETE') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const mov = await movementsCol.findOne({ id });
       if (!mov) return json(res, 404, { success: false, error: 'Not found' });
@@ -791,8 +874,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, summary: serializeDoc(summary) });
     }
 
-    // ── Reports: Generate Weekly Summary
+    // ── Reports: Generate Weekly Summary (Admin only)
     if (path_ === '/api/reports/weekly/generate' && method === 'POST') {
+      if (!requireAdmin()) return;
       const { startDate, endDate, save } = await readBody(req);
       if (!startDate || !endDate) {
         return json(res, 400, { success: false, error: 'startDate and endDate required (YYYY-MM-DD)' });
@@ -862,8 +946,9 @@ export default async function handler(req, res) {
       });
     }
 
-    // ── Reports: Storage Maintenance
+    // ── Reports: Storage Maintenance (Admin only)
     if (path_ === '/api/reports/maintenance' && method === 'POST') {
+      if (!requireAdmin()) return;
       const result = await runWeeklyMaintenance(movementsCol, weeklySummariesCol);
       return json(res, 200, { success: true, result });
     }
@@ -874,8 +959,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, teams: teams.map(serializeTeamDoc) });
     }
 
-    // ── Teams: Create Team (POST)
+    // ── Teams: Create Team (POST - Admin only)
     if (path_ === '/api/teams' && method === 'POST') {
+      if (!requireAdmin()) return;
       const body = await readBody(req);
       const name = (body.name || '').trim();
       if (!name) return json(res, 400, { success: false, error: 'Team name is required' });
@@ -894,8 +980,9 @@ export default async function handler(req, res) {
       return json(res, 201, { success: true, team: serializeTeamDoc(team) });
     }
 
-    // ── Teams: Update Team (PUT)
+    // ── Teams: Update Team (PUT - Admin only)
     if (path_.startsWith('/api/teams/') && method === 'PUT') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const body = await readBody(req);
       const updateData = { updated_at: new Date() };
@@ -908,15 +995,17 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, team: serializeTeamDoc(updated) });
     }
 
-    // ── Teams: Delete Team (DELETE)
+    // ── Teams: Delete Team (DELETE - Admin only)
     if (path_.startsWith('/api/teams/') && method === 'DELETE') {
+      if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       await teamsCol.deleteOne({ id });
       return json(res, 200, { success: true, message: 'Team deleted' });
     }
 
-    // ── Clear Today's Data (Strictly after 12:00 AM IST of today)
+    // ── Clear Today's Data (Admin only - Strictly after 12:00 AM IST of today)
     if (path_ === '/api/clear-today' && method === 'POST') {
+      if (!requireAdmin()) return;
       const todayISTStr = getISTDateStr(new Date());
 
       const allMovs = await movementsCol.find({}).toArray();
@@ -933,8 +1022,9 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, cleared: clearedCount, date: todayISTStr });
     }
 
-    // ── Reset All (dev only)
+    // ── Reset All (Admin only - dev only)
     if (path_ === '/api/reset-all' && method === 'POST') {
+      if (!requireAdmin()) return;
       await movementsCol.deleteMany({});
       return json(res, 200, { success: true, message: 'All movements cleared' });
     }

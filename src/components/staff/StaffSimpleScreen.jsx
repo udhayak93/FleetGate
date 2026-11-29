@@ -495,12 +495,12 @@ export const StaffSimpleScreen = () => {
               <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-1.5 mt-0.5 font-medium">
                 <span>Heavy Tipper Gate</span>
                 <span>•</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">No Login Needed</span>
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{profile?.full_name || 'Gate Staff'}</span>
               </p>
             </div>
           </div>
 
-          {/* Top Right: Theme Toggle + Admin Login / Status */}
+          {/* Top Right: Theme Toggle + Staff Profile / Logout */}
           <div className="flex items-center space-x-2">
             {/* Light / Dark Mode Toggle */}
             <ThemeToggle className="w-9 h-9" />
@@ -512,19 +512,25 @@ export const StaffSimpleScreen = () => {
                 </span>
                 <button
                   onClick={logout}
-                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition shadow-xs flex items-center"
+                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition shadow-xs flex items-center cursor-pointer"
+                  title="Sign Out"
                 >
                   Logout
                 </button>
               </div>
             ) : (
-              <button
-                onClick={() => setIsAdminModalOpen(true)}
-                className="h-9 flex items-center space-x-1.5 px-3.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-300 dark:border-amber-500/40 text-xs font-extrabold shadow-xs transition active:scale-95"
-              >
-                <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Admin Login</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <span className="text-xs text-blue-600 dark:text-blue-400 font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60">
+                  {profile?.full_name || 'Gate Staff'}
+                </span>
+                <button
+                  onClick={logout}
+                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition shadow-xs flex items-center cursor-pointer"
+                  title="Sign Out to Login Page"
+                >
+                  Logout
+                </button>
+              </div>
             )}
           </div>
         </div>

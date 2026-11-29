@@ -443,7 +443,7 @@ export const LorryDataProvider = ({ children }) => {
     }
 
     try {
-      const res = await fetch(`/api/movements/${movementId}`, {
+      const res = await apiFetch(`/api/movements/${movementId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -473,7 +473,7 @@ export const LorryDataProvider = ({ children }) => {
     }
 
     try {
-      const res = await fetch(`/api/movements/${movementId}`, {
+      const res = await apiFetch(`/api/movements/${movementId}`, {
         method: 'DELETE'
       });
       const result = await res.json();

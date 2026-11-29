@@ -25,5 +25,10 @@ export function apiUrl(path) {
 
 export function apiFetch(path, options = {}) {
   const url = apiUrl(path);
-  return fetch(url, options);
+  const headers = { ...(options.headers || {}) };
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('fleetgate_auth_token') : null;
+  if (token && !headers['Authorization'] && !headers['authorization']) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return fetch(url, { ...options, headers });
 }
