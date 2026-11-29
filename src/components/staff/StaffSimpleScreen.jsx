@@ -297,11 +297,16 @@ export const StaffSimpleScreen = () => {
   const displayedMovements = useMemo(() => {
     let list = staffDayMovements;
 
-    // Filter by specific Trip Count Category (1st Trip Vehicles, 2nd Trip Vehicles, 3rd Trip Vehicles, 2+ Trips)
+    // Filter by specific Trip Count Category (1st Trip Vehicles, 2nd Trip Vehicles, 3rd Trip Vehicles, 4+ Trips, 2+ Trips)
     if (selectedTripFilter === '2_PLUS' || activeFilter === 'MULTI_TRIP') {
       list = list.filter(m => {
         const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 2;
+      });
+    } else if (selectedTripFilter === '4_PLUS') {
+      list = list.filter(m => {
+        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 4;
       });
     } else if (typeof selectedTripFilter === 'number') {
       list = list.filter(m => {
@@ -652,31 +657,17 @@ export const StaffSimpleScreen = () => {
                 )}
               </div>
 
-              {/* Field 2: Team Selection Dropdown (Placed next to OUT section with live vehicle count) */}
+              {/* Field 2: Team Selection Dropdown (Clean, Corporate Design) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center space-x-1.5">
                     <Users className="w-3.5 h-3.5 text-blue-500" />
                     <span>Duty Team</span>
                   </label>
-                  {/* Live Team Vehicle Count Badges */}
-                  <div className="flex items-center space-x-1.5">
-                    {teams.filter(t => t.is_active).map(t => {
-                      const vCount = teamVehicleCounts[t.name]?.uniquePlates.size || 0;
-                      return (
-                        <span
-                          key={t.id}
-                          className={`text-[10px] font-black px-2 py-0.5 rounded-md border transition ${
-                            selectedTeamId === t.id
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                              : 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800'
-                          }`}
-                        >
-                          {t.name}: {vCount} Vehicles
-                        </span>
-                      );
-                    })}
-                  </div>
+                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center space-x-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Gate Shift</span>
+                  </span>
                 </div>
 
                 <select
@@ -688,27 +679,28 @@ export const StaffSimpleScreen = () => {
                   }}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl px-3.5 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 shadow-xs transition-colors cursor-pointer"
                 >
-                  {teams.map(t => {
-                    const vCount = teamVehicleCounts[t.name]?.uniquePlates.size || 0;
-                    return (
-                      <option
-                        key={t.id}
-                        value={t.id}
-                        disabled={!t.is_active}
-                        className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-slate-900 font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
-                      >
-                        {t.name} — {t.members} ({vCount} vehicles today) {!t.is_active ? '(Disabled)' : ''}
-                      </option>
-                    );
-                  })}
+                  {teams.map(t => (
+                    <option
+                      key={t.id}
+                      value={t.id}
+                      disabled={!t.is_active}
+                      className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-slate-900 font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
+                    >
+                      {t.name} — {t.members} {!t.is_active ? '(Disabled)' : ''}
+                    </option>
+                  ))}
                 </select>
 
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                   <span className="truncate">
-                    Staff: <strong className="text-slate-800 dark:text-slate-200">{activeTeam?.members || 'Unassigned'}</strong>
+                    Staff on Duty: <strong className="text-slate-800 dark:text-slate-200">{activeTeam?.members || 'Unassigned'}</strong>
                   </span>
-                  <span className="font-extrabold text-blue-600 dark:text-blue-400 font-mono">
-                    {activeTeam?.name}: <strong>{teamVehicleCounts[activeTeam?.name]?.uniquePlates.size || 0} Vehicles</strong> ({teamVehicleCounts[activeTeam?.name]?.trips || 0} Trips Today)
+                  <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    activeTeam?.is_active 
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400' 
+                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                  }`}>
+                    {activeTeam?.is_active ? 'Active' : 'Disabled'}
                   </span>
                 </div>
               </div>
@@ -1004,184 +996,18 @@ export const StaffSimpleScreen = () => {
           </button>
         </div>
 
-        {/* =========================================================================
-            TRIP-WISE VEHICLE COUNTS (CLICKABLE CATEGORIES)
-            Replaces old static "Vehicles with 2 or More Trips" section.
-            Clicking any trip count category displays the vehicles in that category.
-            ========================================================================= */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs transition-colors space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
-            <div>
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center space-x-2">
-                <span>Trip-Wise Vehicle Counts</span>
-                {selectedTripFilter !== 'ALL' && (
-                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 animate-pulse">
-                    Filter Active
-                  </span>
-                )}
-              </h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Click any trip count below to display vehicle details for that category.
-              </p>
-            </div>
 
-            {selectedTripFilter !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedTripFilter('ALL');
-                  setActiveFilter('ALL');
-                }}
-                className="self-start sm:self-auto text-xs font-bold px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-              >
-                ✕ Show All Vehicles ({vehicleTripBreakdown.totalUniqueVehicles})
-              </button>
-            )}
-          </div>
-
-          {/* Clickable Trip Count Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-            {/* All Vehicles Card */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedTripFilter('ALL');
-                setActiveFilter('ALL');
-              }}
-              className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
-                selectedTripFilter === 'ALL'
-                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 dark:border-emerald-500 ring-2 ring-emerald-500/30'
-                  : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-              }`}
-            >
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                All Vehicles
-              </div>
-              <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 my-1">
-                {vehicleTripBreakdown.totalUniqueVehicles}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                Total unique tippers
-              </div>
-            </button>
-
-            {/* Dynamic Trip Category Cards (1st Trip, 2nd Trip, 3rd Trip, etc.) */}
-            {vehicleTripBreakdown.tripCategories.map((cat) => {
-              const isSelected = selectedTripFilter === cat.tripNumber;
-              const colorClass = 
-                cat.tripNumber === 1 
-                  ? 'text-blue-600 dark:text-blue-400' 
-                  : cat.tripNumber === 2 
-                  ? 'text-purple-600 dark:text-purple-400' 
-                  : cat.tripNumber === 3 
-                  ? 'text-amber-600 dark:text-amber-400' 
-                  : 'text-indigo-600 dark:text-indigo-400';
-
-              const activeBorderColor = 
-                cat.tripNumber === 1 
-                  ? '#3b82f6' 
-                  : cat.tripNumber === 2 
-                  ? '#a855f7' 
-                  : cat.tripNumber === 3 
-                  ? '#f59e0b' 
-                  : '#6366f1';
-
-              return (
-                <button
-                  key={cat.tripNumber}
-                  type="button"
-                  onClick={() => {
-                    setSelectedTripFilter(isSelected ? 'ALL' : cat.tripNumber);
-                    setActiveFilter('ALL');
-                  }}
-                  className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
-                    isSelected
-                      ? 'bg-white dark:bg-slate-900 ring-2 ring-offset-1 dark:ring-offset-slate-900 shadow-sm'
-                      : 'bg-slate-50/80 dark:bg-slate-950/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
-                  style={isSelected ? { borderColor: activeBorderColor, boxShadow: `0 0 0 2px ${activeBorderColor}40` } : {}}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`text-[11px] font-bold uppercase tracking-wider ${colorClass}`}>
-                      {cat.label}
-                    </span>
-                    {isSelected && (
-                      <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
-                    )}
-                  </div>
-
-                  <div className={`text-2xl sm:text-3xl font-black font-mono my-1 ${colorClass}`}>
-                    {cat.count}
-                  </div>
-
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                    {cat.count === 1 ? '1 vehicle' : `${cat.count} vehicles`} ({cat.shortLabel})
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Quick list of vehicles in selected category with trip info */}
-          {selectedTripFilter !== 'ALL' && (
-            <div className="p-3 bg-slate-50 dark:bg-slate-950/80 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5 animate-fadeIn">
-              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
-                <span>
-                  Vehicles with exactly {selectedTripFilter} {selectedTripFilter === 1 ? 'trip' : 'trips'} today ({displayedMovements.length} records):
-                </span>
-                <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Full movement details shown in table below ↓
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {(vehicleTripBreakdown.tripCategories.find(c => c.tripNumber === selectedTripFilter)?.vehicles || []).map((v) => (
-                  <span
-                    key={v.compact}
-                    className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-2xs"
-                  >
-                    <span>{v.plate}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-sans font-semibold">
-                      {selectedTripFilter} {selectedTripFilter === 1 ? 'Trip' : 'Trips'}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* RECORD DISPLAY TABLE */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
           
-          {/* Table Header: Title, Date Navigation & Search */}
-          <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-            {/* Team Vehicle Counts Summary Bar */}
-            <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Team Vehicle Count:
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {teams.filter(t => t.is_active).map(t => {
-                  const vCount = teamVehicleCounts[t.name]?.uniquePlates.size || 0;
-                  const tCount = teamVehicleCounts[t.name]?.trips || 0;
-                  return (
-                    <span
-                      key={t.id}
-                      className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
-                    >
-                      <span>{t.name}:</span>
-                      <span className="font-mono text-blue-900 dark:text-blue-100">{vCount} vehicles</span>
-                      <span className="text-[10px] text-blue-500 dark:text-blue-400 font-normal">({tCount} trips)</span>
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Top Bar: Title & Date Selector */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          {/* Clean Unified Corporate Table Header */}
+          <div className="p-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3">
+            
+            {/* Row 1: Section Title, Active Filter Badge, and Date Controls */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-2">
-                <span className="text-slate-900 dark:text-white font-extrabold uppercase tracking-wider text-xs sm:text-sm">
+                <span className="text-slate-900 dark:text-white font-black uppercase tracking-wider text-xs sm:text-sm">
                   {selectedTripFilter !== 'ALL'
                     ? typeof selectedTripFilter === 'number'
                       ? `${selectedTripFilter}${selectedTripFilter === 1 ? 'st' : selectedTripFilter === 2 ? 'nd' : selectedTripFilter === 3 ? 'rd' : 'th'} Trip Vehicle Details`
@@ -1194,24 +1020,36 @@ export const StaffSimpleScreen = () => {
                     ? "All Lorry Records"
                     : `Lorry Records (${formatISTDisplayDate(selectedRecordsDate)})`}
                 </span>
-                <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700">
+                <span className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-300/80 dark:border-slate-700">
                   {displayedMovements.length} {displayedMovements.length === 1 ? 'record' : 'records'}
                 </span>
+                {selectedTripFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTripFilter('ALL');
+                      setActiveFilter('ALL');
+                    }}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 hover:bg-blue-200 transition cursor-pointer"
+                  >
+                    ✕ Reset Filter
+                  </button>
+                )}
               </div>
 
-              {/* Date Navigation Controls */}
+              {/* Date Navigation */}
               <div className="flex items-center space-x-1.5">
                 <button
                   type="button"
                   onClick={handlePrevRecordsDay}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                   title="Previous Day"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
 
                 <div className="flex items-center bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 mr-1.5 shrink-0" />
+                  <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 mr-1.5 shrink-0" />
                   <input
                     type="date"
                     value={selectedRecordsDate === 'ALL' ? todayIST : selectedRecordsDate}
@@ -1224,7 +1062,7 @@ export const StaffSimpleScreen = () => {
                   type="button"
                   onClick={handleNextRecordsDay}
                   disabled={selectedRecordsDate >= todayIST && selectedRecordsDate !== 'ALL'}
-                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   title="Next Day"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -1232,85 +1070,140 @@ export const StaffSimpleScreen = () => {
               </div>
             </div>
 
-            {/* Bottom Bar: Quick Filter Pills & Lorry Search */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1 border-t border-slate-200/60 dark:border-slate-800/60">
-              {/* Quick Date Pills */}
+            {/* Row 2: Clickable Trip-Wise Vehicle Counts & Search */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+              
+              {/* Clickable Trip Counts Filter Pills */}
               <div className="flex items-center space-x-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">
+                  Trip Count:
+                </span>
+
+                {/* All Vehicles */}
                 <button
                   type="button"
-                  onClick={() => setSelectedRecordsDate(todayIST)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-                    selectedRecordsDate === todayIST
-                      ? 'bg-emerald-600 text-white shadow-xs'
+                  onClick={() => {
+                    setSelectedTripFilter('ALL');
+                    setActiveFilter('ALL');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    selectedTripFilter === 'ALL'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-extrabold shadow-xs'
                       : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
-                  Today
+                  All ({vehicleTripBreakdown.totalUniqueVehicles})
                 </button>
 
-                {availableDates.length > 0 && availableDates[0] !== todayIST && (
+                {/* 1st Trip Vehicles */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTripFilter(selectedTripFilter === 1 ? 'ALL' : 1);
+                    setActiveFilter('ALL');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                    selectedTripFilter === 1
+                      ? 'bg-blue-600 text-white font-extrabold shadow-sm ring-2 ring-blue-400/50'
+                      : 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                  }`}
+                >
+                  <span>1st Trip</span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                    selectedTripFilter === 1 ? 'bg-blue-700 text-white' : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
+                  }`}>
+                    {vehicleTripBreakdown.tripBuckets[1]?.length || 0}
+                  </span>
+                </button>
+
+                {/* 2nd Trip Vehicles */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTripFilter(selectedTripFilter === 2 ? 'ALL' : 2);
+                    setActiveFilter('ALL');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                    selectedTripFilter === 2
+                      ? 'bg-purple-600 text-white font-extrabold shadow-sm ring-2 ring-purple-400/50'
+                      : 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-400 border border-purple-200 dark:border-purple-800/60 hover:bg-purple-50 dark:hover:bg-purple-950/40'
+                  }`}
+                >
+                  <span>2nd Trip</span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                    selectedTripFilter === 2 ? 'bg-purple-700 text-white' : 'bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300'
+                  }`}>
+                    {vehicleTripBreakdown.tripBuckets[2]?.length || 0}
+                  </span>
+                </button>
+
+                {/* 3rd Trip Vehicles */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTripFilter(selectedTripFilter === 3 ? 'ALL' : 3);
+                    setActiveFilter('ALL');
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                    selectedTripFilter === 3
+                      ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm ring-2 ring-amber-300/50'
+                      : 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  }`}
+                >
+                  <span>3rd Trip</span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                    selectedTripFilter === 3 ? 'bg-amber-600 text-slate-950' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                  }`}>
+                    {vehicleTripBreakdown.tripBuckets[3]?.length || 0}
+                  </span>
+                </button>
+
+                {/* 4+ Trips if any */}
+                {Object.keys(vehicleTripBreakdown.tripBuckets).some(k => Number(k) >= 4) && (
                   <button
                     type="button"
-                    onClick={() => setSelectedRecordsDate(availableDates[0])}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-                      selectedRecordsDate === availableDates[0]
-                        ? 'bg-amber-500 text-slate-950 shadow-xs'
-                        : 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                    onClick={() => {
+                      setSelectedTripFilter(selectedTripFilter === '4_PLUS' ? 'ALL' : '4_PLUS');
+                      setActiveFilter('ALL');
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                      selectedTripFilter === '4_PLUS'
+                        ? 'bg-rose-600 text-white font-extrabold shadow-sm ring-2 ring-rose-400/50'
+                        : 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
                     }`}
                   >
-                    Previous Day ({formatISTDisplayDate(availableDates[0])})
+                    <span>4+ Trips</span>
+                    <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300">
+                      {Object.entries(vehicleTripBreakdown.tripBuckets)
+                        .filter(([k]) => Number(k) >= 4)
+                        .reduce((sum, [_, arr]) => sum + arr.length, 0)}
+                    </span>
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedRecordsDate('ALL')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
-                    selectedRecordsDate === 'ALL'
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  All Dates ({movements.length})
-                </button>
-              </div>
-
-              {/* Team Filter Dropdown for Today's Records */}
-              <div className="flex items-center space-x-2 shrink-0">
-                <span className="text-[11px] font-bold uppercase text-slate-500 dark:text-slate-400">Team:</span>
-                <select
-                  value={teamFilter}
-                  onChange={(e) => setTeamFilter(e.target.value)}
-                  className="text-xs font-bold rounded-lg px-2 py-1 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer outline-none"
-                >
-                  <option value="ALL">All Teams</option>
-                  {teams.map(t => (
-                    <option key={t.id} value={t.name}>{t.name}</option>
-                  ))}
-                </select>
               </div>
 
               {/* Lorry Search Field */}
-              <div className="relative flex items-center w-full sm:w-60">
+              <div className="relative flex items-center w-full sm:w-60 shrink-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Search 4 digits (e.g. 5432)"
+                  placeholder="Search Lorry (e.g. 5432)"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
-                  className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-emerald-600 dark:focus:border-emerald-500 rounded-xl pl-8 pr-8 py-1 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/10 shadow-2xs transition-colors"
+                  className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 rounded-xl pl-8 pr-8 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 shadow-2xs transition-colors"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                    className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
                     title="Clear search"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
+
             </div>
           </div>
 
