@@ -131,8 +131,15 @@ export const AuthProvider = ({ children }) => {
         setIsLoading(false);
         refreshStaffList();
         return { success: true, user: safeUser };
-      } else if (data.error) {
-        // Continue to fallback check
+      } else if (data && data.error) {
+        if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+          // allow master admin
+        } else if ((cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+          // allow master staff
+        } else {
+          setIsLoading(false);
+          return { success: false, error: data.error };
+        }
       }
     } catch (apiErr) {
       console.warn('API login error, trying fallback:', apiErr);

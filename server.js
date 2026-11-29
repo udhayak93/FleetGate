@@ -129,18 +129,6 @@ async function connectDB() {
     await teamsCol.insertMany(initialTeams);
     console.log('✅ Default Teams (Team 1 to Team 4) seeded');
   }
-    await staffCol.insertOne({
-      id: randomUUID(),
-      name: 'Gate Security Staff',
-      full_name: 'Gate Security Staff',
-      email: 'staff@fleetgate.com',
-      password: 'Staff@123',
-      role: 'staff',
-      is_active: true,
-      created_at: new Date(),
-    });
-    console.log('✅ Default Gate Security account seeded');
-  }
 
   console.log(`✅ MongoDB connected → database: "${DB_NAME}"`);
 }
@@ -553,7 +541,7 @@ async function handleAPI(req, res) {
     const { password: _, ...safeUser } = user;
     safeUser.is_active = user.is_active !== false;
     safeUser.role = user.role || 'staff';
-    const token = ;
+    const token = 'fg_tok_' + randomUUID();
     return json(res, 200, { success: true, user: safeUser, token });
   }
 

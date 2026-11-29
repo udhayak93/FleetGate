@@ -450,7 +450,7 @@ export default async function handler(req, res) {
     const { password: _, ...safeUser } = user;
     safeUser.is_active = user.is_active !== false;
     safeUser.role = user.role || 'staff';
-    const token = ;
+    const token = 'fg_tok_' + randomUUID();
     return json(res, 200, { success: true, user: safeUser, token });
   }
 
