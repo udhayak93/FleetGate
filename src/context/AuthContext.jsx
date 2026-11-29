@@ -106,7 +106,6 @@ export const AuthProvider = ({ children }) => {
 
   // Shared Cloud Login: Authenticates against the shared database
   const login = async (email, password) => {
-    setIsLoading(true);
     const cleanEmail = (email || '').trim().toLowerCase();
     const cleanPass = (password || '').trim();
 
@@ -128,7 +127,6 @@ export const AuthProvider = ({ children }) => {
         };
         setProfile(safeUser);
         setAuthToken(data.token || `fg_auth_${Date.now()}`);
-        setIsLoading(false);
         refreshStaffList();
         return { success: true, user: safeUser };
       } else if (data && data.error) {
@@ -137,7 +135,6 @@ export const AuthProvider = ({ children }) => {
         } else if ((cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
           // allow master staff
         } else {
-          setIsLoading(false);
           return { success: false, error: data.error };
         }
       }
@@ -156,7 +153,6 @@ export const AuthProvider = ({ children }) => {
       };
       setProfile(adminUser);
       setAuthToken(`fg_admin_${Date.now()}`);
-      setIsLoading(false);
       return { success: true, user: adminUser };
     }
 
@@ -172,7 +168,6 @@ export const AuthProvider = ({ children }) => {
       };
       setProfile(staffUser);
       setAuthToken(`fg_staff_${Date.now()}`);
-      setIsLoading(false);
       return { success: true, user: staffUser };
     }
 
@@ -188,7 +183,6 @@ export const AuthProvider = ({ children }) => {
       };
       setProfile(matchedUser);
       setAuthToken(`fg_tok_${Date.now()}`);
-      setIsLoading(false);
       return { success: true, user: matchedUser };
     }
 
@@ -209,7 +203,6 @@ export const AuthProvider = ({ children }) => {
 
           if (profileData) {
             setProfile(profileData);
-            setIsLoading(false);
             return { success: true, user: profileData };
           }
         }
@@ -218,7 +211,6 @@ export const AuthProvider = ({ children }) => {
       }
     }
 
-    setIsLoading(false);
     return { success: false, error: 'Invalid Staff ID / Email or Password. Please check your credentials.' };
   };
 
