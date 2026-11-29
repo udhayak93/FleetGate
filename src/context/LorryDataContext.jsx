@@ -332,12 +332,17 @@ export const LorryDataProvider = ({ children }) => {
           plateNumber: normPlate,
           vehicle_number: normPlate,
           vehicleNumber: normPlate,
+          wheel_type: data.wheelType || data.wheel_type || '12 Wheel',
+          vehicle_type: data.vehicleType || data.vehicle_type || '12 Wheel',
+          driver_name: (data.driverName || data.driver_name || '').trim(),
+          driver_phone: (data.driverPhone || data.driver_phone || '').trim(),
+          staff_name: profile?.full_name || profile?.name || 'Gate Security Staff',
+          created_by: profile?.full_name || profile?.name || 'Gate Security Staff',
           remarks: (data.remarks || data.entryNotes || '').trim(),
           team: (data.team || data.team_name || '').trim(),
           team_name: (data.team_name || data.team || '').trim(),
           team_id: data.team_id || '',
           entryTime: data.entryTime,
-          created_by: profile?.full_name || 'Staff'
         })
       });
 
@@ -383,6 +388,7 @@ export const LorryDataProvider = ({ children }) => {
           plate_number: rawPlate,
           vehicle_number: rawPlate,
           exitTime: data.exitTime,
+          staff_name: profile?.full_name || profile?.name || 'Gate Security Staff',
           remarks: (data.exitRemarks || data.exitNotes || data.remarks || '').trim()
         })
       });
