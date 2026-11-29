@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { AdminOverview } from '../admin/AdminOverview';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 
@@ -458,8 +459,8 @@ export const StaffSimpleScreen = () => {
               <TipperTruckIcon className="w-5 h-5 text-emerald-300" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold tracking-wider text-slate-900 dark:text-white leading-none">
-                FLEET <span className="text-emerald-600 dark:text-emerald-400">GATE</span>
+              <h1 className="text-base font-extrabold tracking-wider leading-none">
+                <span className="text-slate-900 dark:text-white">FLEET</span> <span className="text-emerald-600 dark:text-emerald-400">GATE</span>
               </h1>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-1.5 mt-0.5 font-medium">
                 <span>Heavy Tipper Gate</span>
@@ -565,8 +566,40 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
+        {/* Quick Navigation Jump Pills */}
+        <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
+          <a
+            href="#lorry-entry-form"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <Truck className="w-3.5 h-3.5 text-emerald-500" />
+            <span>Lorry Entry Form</span>
+          </a>
+          <a
+            href="#staff-executive-dashboard"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
+            <span>Operations Dashboard</span>
+          </a>
+          <a
+            href="#lorry-records-section"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <FileText className="w-3.5 h-3.5 text-blue-500" />
+            <span>Lorry Records ({displayedMovements.length})</span>
+          </a>
+          <a
+            href="#staff-daily-reports"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 hover:border-purple-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 text-purple-500" />
+            <span>Daily Reports & PDF</span>
+          </a>
+        </div>
+
         {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors">
+        <div id="lorry-entry-form" className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors">
           <form onSubmit={handleRecordIn} className="space-y-4">
             
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
@@ -786,220 +819,56 @@ export const StaffSimpleScreen = () => {
         </div>
 
         {/* =========================================================================
-            1. DASHBOARD SUMMARY CARDS (All 7 Cards Together - Styled to Match Screenshot)
-            Arrangement:
-            Header: DATES: [ 26 Nov 2026 ]
-            Left Column:
-              1. Total Trips (Top)
-              Directly below: 2. 2+ Trips | 3. Inside Now (2 equal cards)
-            Right Column:
-              4. IN Entries (Top)
-              Directly below: 5. Total Vehicles | 6. OUT Entries (2 equal cards)
-            Bottom:
-              7. Pending OUT (Full-width spanning both columns)
+            EXECUTIVE OPERATIONS DASHBOARD (Identical to Admin Console Overview)
+            Features: Live IST Sync, Date Presets (Today, Yesterday, 7 Days, etc.),
+            8 KPI Metric Cards, 7-Day Throughput Trend, Trip Frequency Breakdown,
+            and Shift Duty Performance.
             ========================================================================= */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-3.5">
-          {/* Header: DATES pill matching screenshot */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800/80">
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-black tracking-wider uppercase text-slate-500 dark:text-slate-400">
-                DATES:
-              </span>
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1 shadow-inner">
-                <Calendar className="w-3.5 h-3.5 text-blue-500 mr-1.5 shrink-0" />
-                <span className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {formatISTDisplayDate(dailyReportDate === 'ALL' ? todayIST : dailyReportDate)}
-                </span>
-              </div>
-            </div>
-
-            {/* Quick Date Switcher: Prev, Today, Yesterday, Next */}
-            <div className="flex items-center space-x-1.5 overflow-x-auto">
-              <button
-                type="button"
-                onClick={handlePrevReportDay}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                title="Previous Day"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDailyReportDate(todayIST);
-                  setSelectedRecordsDate(todayIST);
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition cursor-pointer ${
-                  dailyReportDate === todayIST
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/80'
-                }`}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDailyReportDate(yesterdayIST);
-                  setSelectedRecordsDate(yesterdayIST);
-                }}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition cursor-pointer ${
-                  dailyReportDate === yesterdayIST
-                    ? 'bg-blue-600 text-white font-bold shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/80'
-                }`}
-              >
-                Yesterday
-              </button>
-              <button
-                type="button"
-                onClick={handleNextReportDay}
-                disabled={dailyReportDate >= todayIST}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Next Day"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Cards Grid: 2 Columns for Symmetrical Balance */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
-            
-            {/* LEFT COLUMN: Trips Metric Section */}
-            <div className="flex flex-col space-y-3">
-              {/* Card 1: Total Trips */}
-              <button
-                type="button"
-                onClick={() => setActiveFilter('ALL')}
-                className={`w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-xs transition hover:border-amber-400 dark:hover:border-amber-500 cursor-pointer ${
-                  activeFilter === 'ALL' ? 'ring-2 ring-amber-400/40' : ''
-                }`}
-              >
-                <div className="text-xs sm:text-sm font-bold tracking-wider uppercase text-amber-500 dark:text-amber-400">
-                  TOTAL TRIPS
-                </div>
-                <div className="text-3xl sm:text-4xl font-black font-mono text-amber-500 dark:text-amber-400 my-1">
-                  {staffDailyReport.totalTrips}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Total movements
-                </div>
-              </button>
-
-              {/* Directly Below Total Trips: Card 2 (2+ Trips) & Card 3 (Inside Now) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                {/* Card 2: 2+ Trips */}
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter(activeFilter === 'MULTI_TRIP' ? 'ALL' : 'MULTI_TRIP')}
-                  className={`w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between transition hover:border-purple-400 dark:hover:border-purple-500 cursor-pointer ${
-                    activeFilter === 'MULTI_TRIP' ? 'ring-2 ring-purple-500 bg-purple-50/80 dark:bg-purple-950/40' : ''
-                  }`}
-                >
-                  <div className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-purple-600 dark:text-purple-400">
-                    2+ TRIPS
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-purple-600 dark:text-purple-400 my-1">
-                    {staffDailyReport.multiTripVehiclesCount}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Vehicles with 2+ trips
-                  </div>
-                </button>
-
-                {/* Card 3: Inside Now */}
-                <button
-                  type="button"
-                  onClick={() => setActiveFilter(activeFilter === 'INSIDE' ? 'ALL' : 'INSIDE')}
-                  className={`w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between transition hover:border-emerald-400 dark:hover:border-emerald-500 cursor-pointer ${
-                    activeFilter === 'INSIDE' ? 'ring-2 ring-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/40' : ''
-                  }`}
-                >
-                  <div className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400">
-                    INSIDE NOW
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 my-1">
-                    {staffDailyReport.insideNowCount}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Currently inside facility
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* RIGHT COLUMN: Gate Influx & Fleet Breakdown */}
-            <div className="flex flex-col space-y-3">
-              {/* Card 4: IN Entries */}
-              <div className="w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-xs transition">
-                <div className="text-xs sm:text-sm font-bold tracking-wider uppercase text-emerald-600 dark:text-emerald-400">
-                  IN ENTRIES
-                </div>
-                <div className="text-3xl sm:text-4xl font-black font-mono text-emerald-600 dark:text-emerald-400 my-1">
-                  {staffDailyReport.totalIn}
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  Checked IN
-                </div>
-              </div>
-
-              {/* Directly Below IN Entries: Card 5 (Total Vehicles) & Card 6 (OUT Entries) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                {/* Card 5: Total Vehicles */}
-                <div className="w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between transition">
-                  <div className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-slate-700 dark:text-slate-200">
-                    TOTAL VEHICLES
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white my-1">
-                    {staffDailyReport.totalUniqueVehicles}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Unique tippers
-                  </div>
-                </div>
-
-                {/* Card 6: OUT Entries */}
-                <div className="w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between transition">
-                  <div className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-sky-600 dark:text-sky-400">
-                    OUT ENTRIES
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-sky-600 dark:text-sky-400 my-1">
-                    {staffDailyReport.totalOut}
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Completed exit
-                  </div>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Card 7: PENDING OUT (Full-width spanning both columns, matching user's screenshot) */}
-          <button
-            type="button"
-            onClick={() => setActiveFilter(activeFilter === 'INSIDE' ? 'ALL' : 'INSIDE')}
-            className={`w-full text-left bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-xs transition hover:border-rose-400 dark:hover:border-rose-500 cursor-pointer ${
-              activeFilter === 'INSIDE' ? 'ring-2 ring-rose-500 bg-rose-50/80 dark:bg-rose-950/40' : ''
-            }`}
-          >
-            <div className="text-xs sm:text-sm font-bold tracking-wider uppercase text-rose-500 dark:text-rose-400">
-              PENDING OUT
-            </div>
-            <div className="text-3xl sm:text-4xl font-black font-mono text-rose-500 dark:text-rose-400 my-1">
-              {staffDailyReport.pendingOut}
-            </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              Inside facility
-            </div>
-          </button>
+        <div id="staff-executive-dashboard">
+          <AdminOverview
+            movements={movements}
+            teams={teams}
+            onNavigateToMovements={() => {
+              const el = document.getElementById('lorry-records-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            onSelectFilter={(filter) => {
+              setActiveFilter(filter);
+              setSelectedTripFilter('ALL');
+              const el = document.getElementById('lorry-records-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            onSelectTripBucket={(bucket) => {
+              setSelectedTripFilter(bucket);
+              setActiveFilter('ALL');
+              const el = document.getElementById('lorry-records-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            onSelectTeam={(teamName) => {
+              setTeamFilter(teamName);
+              const el = document.getElementById('lorry-records-section');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }}
+            onDateRangeChange={(preset) => {
+              if (preset === 'TODAY') {
+                setSelectedRecordsDate(todayIST);
+                setDailyReportDate(todayIST);
+              } else if (preset === 'YESTERDAY') {
+                setSelectedRecordsDate(yesterdayIST);
+                setDailyReportDate(yesterdayIST);
+              } else if (preset === 'ALL') {
+                setSelectedRecordsDate('ALL');
+                setDailyReportDate('ALL');
+              }
+            }}
+            activeFilter={activeFilter}
+            selectedTripFilter={selectedTripFilter}
+            teamFilter={teamFilter}
+          />
         </div>
 
-
-
         {/* RECORD DISPLAY TABLE */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
+        <div id="lorry-records-section" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
           <div className="p-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3">
@@ -1375,7 +1244,7 @@ export const StaffSimpleScreen = () => {
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
             ========================================================================= */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
+        <div id="staff-daily-reports" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
           
           {/* Section Header: Title, Date Selector, Prev/Next, and PDF Download Button */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">

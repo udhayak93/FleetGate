@@ -22,7 +22,14 @@ export const AdminOverview = ({
   movements = [], 
   teams = [],
   onNavigateToMovements,
-  onSelectVehicleHistory
+  onSelectVehicleHistory,
+  onSelectFilter,
+  onSelectTripBucket,
+  onSelectTeam,
+  onDateRangeChange,
+  activeFilter,
+  selectedTripFilter,
+  teamFilter
 }) => {
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL)
   const [dateRangePreset, setDateRangePreset] = useState('TODAY');
@@ -274,7 +281,10 @@ export const AdminOverview = ({
             <button
               key={preset.id}
               type="button"
-              onClick={() => setDateRangePreset(preset.id)}
+              onClick={() => {
+                setDateRangePreset(preset.id);
+                onDateRangeChange?.(preset.id);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 dateRangePreset === preset.id
                   ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
@@ -317,7 +327,13 @@ export const AdminOverview = ({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         
         {/* KPI 1: TOTAL REGISTERED VEHICLES (Always Overall Unique Count Across All Dates) */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition">
+        <div 
+          onClick={() => {
+            onSelectFilter?.('ALL');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Total Vehicles
@@ -334,7 +350,10 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 2: TODAY'S / SELECTED PERIOD IN ENTRIES */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition">
+        <div 
+          onClick={() => onNavigateToMovements?.()}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               IN Entries
@@ -350,7 +369,10 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 3: TODAY'S / SELECTED PERIOD OUT ENTRIES */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition">
+        <div 
+          onClick={() => onNavigateToMovements?.()}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               OUT Entries
@@ -366,7 +388,17 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 4: VEHICLES CURRENTLY INSIDE */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-400 dark:hover:border-emerald-600 transition">
+        <div 
+          onClick={() => {
+            onSelectFilter?.('INSIDE');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition ${
+            activeFilter === 'INSIDE' 
+              ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20' 
+              : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600'
+          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Inside Now
@@ -382,7 +414,13 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 5: TOTAL TRIPS IN PERIOD */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition">
+        <div 
+          onClick={() => {
+            onSelectFilter?.('ALL');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Total Trips
@@ -398,7 +436,17 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 6: MULTIPLE-TRIP VEHICLES (2+ TRIPS) */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-purple-300 dark:hover:border-purple-700 transition">
+        <div 
+          onClick={() => {
+            onSelectFilter?.('MULTI_TRIP');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition ${
+            activeFilter === 'MULTI_TRIP' 
+              ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-50/20 dark:bg-purple-950/20' 
+              : 'border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700'
+          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               2+ Trips Vehicles
@@ -414,7 +462,13 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 7: PENDING OUT ENTRIES */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition">
+        <div 
+          onClick={() => {
+            onSelectFilter?.('INSIDE');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Pending OUT
@@ -430,7 +484,10 @@ export const AdminOverview = ({
         </div>
 
         {/* KPI 8: COMPLETED VISITS */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition">
+        <div 
+          onClick={() => onNavigateToMovements?.()}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Completed Visits
@@ -506,25 +563,65 @@ export const AdminOverview = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-              <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 text-center">
+              <div 
+                onClick={() => {
+                  onSelectTripBucket?.(1);
+                  onNavigateToMovements?.();
+                }}
+                className={`p-3 rounded-xl border text-center transition ${
+                  selectedTripFilter === 1
+                    ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-100 dark:bg-blue-900/40'
+                    : 'border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/40 hover:border-blue-400'
+                } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+              >
                 <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
                 <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
                 <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
               </div>
 
-              <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/50 text-center">
+              <div 
+                onClick={() => {
+                  onSelectTripBucket?.(2);
+                  onNavigateToMovements?.();
+                }}
+                className={`p-3 rounded-xl border text-center transition ${
+                  selectedTripFilter === 2
+                    ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-100 dark:bg-purple-900/40'
+                    : 'border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/40 hover:border-purple-400'
+                } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+              >
                 <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
                 <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
                 <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
               </div>
 
-              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 text-center">
+              <div 
+                onClick={() => {
+                  onSelectTripBucket?.(3);
+                  onNavigateToMovements?.();
+                }}
+                className={`p-3 rounded-xl border text-center transition ${
+                  selectedTripFilter === 3
+                    ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-100 dark:bg-emerald-900/40'
+                    : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-400'
+                } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+              >
                 <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
                 <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
                 <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
               </div>
 
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-center">
+              <div 
+                onClick={() => {
+                  onSelectTripBucket?.('4_PLUS');
+                  onNavigateToMovements?.();
+                }}
+                className={`p-3 rounded-xl border text-center transition ${
+                  selectedTripFilter === '4_PLUS'
+                    ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-900/40'
+                    : 'border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 hover:border-amber-400'
+                } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+              >
                 <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
                 <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
                 <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
@@ -540,7 +637,18 @@ export const AdminOverview = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {teamPerformance.map(t => (
-                  <div key={t.name} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40">
+                  <div 
+                    key={t.name}
+                    onClick={() => {
+                      onSelectTeam?.(t.name);
+                      onNavigateToMovements?.();
+                    }}
+                    className={`p-2.5 rounded-xl border transition ${
+                      teamFilter === t.name 
+                        ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/20 dark:bg-amber-950/20' 
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                    } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                  >
                     <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
                     <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">{t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span></div>
                     <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
