@@ -51,12 +51,12 @@ export const StaffLoginView = () => {
 
   const handleQuickDemoFill = (role) => {
     if (role === 'staff') {
-      setEmailOrId('staff@fleetgate.com');
-      setPassword('StaffPass@123');
+      setEmailOrId('staff@gmail.com');
+      setPassword('Staff@123');
       setErrorMessage(null);
     } else if (role === 'admin') {
       setEmailOrId('admin@gmail.com');
-      setPassword('Admin@123');
+      setPassword('Admin@143');
       setErrorMessage(null);
     }
   };
@@ -124,7 +124,7 @@ export const StaffLoginView = () => {
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="e.g. staff@fleetgate.com"
+                  placeholder="e.g. staff@gmail.com"
                   value={emailOrId}
                   onChange={(e) => setEmailOrId(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition"
@@ -212,7 +212,7 @@ export const StaffLoginView = () => {
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   <span>Gate Staff</span>
                 </div>
-                <div className="text-[10px] text-slate-400 font-mono truncate">staff@fleetgate.com</div>
+                <div className="text-[10px] text-slate-400 font-mono truncate">staff@gmail.com</div>
               </button>
 
               <button

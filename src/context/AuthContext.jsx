@@ -10,7 +10,7 @@ const LOCAL_STORAGE_TOKEN_KEY = 'fleetgate_auth_token';
 
 export const DEFAULT_STAFF_PROFILE = {
   id: 'usr_staff_gate',
-  email: 'staff@fleetgate.com',
+  email: 'staff@gmail.com',
   full_name: 'Gate Security Staff',
   role: 'staff',
   is_active: true
@@ -130,9 +130,9 @@ export const AuthProvider = ({ children }) => {
         refreshStaffList();
         return { success: true, user: safeUser };
       } else if (data && data.error) {
-        if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+        if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
           // allow master admin
-        } else if ((cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+        } else if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && (cleanPass === 'Staff@123' || cleanPass === 'StaffPass@123')) {
           // allow master staff
         } else {
           return { success: false, error: data.error };
@@ -142,8 +142,8 @@ export const AuthProvider = ({ children }) => {
       console.warn('API login error, trying fallback:', apiErr);
     }
 
-    // 2. Direct Admin Master Fallback (admin@gmail.com / Admin@123)
-    if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+    // 2. Direct Admin Master Fallback (admin@gmail.com / Admin@143)
+    if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
       const adminUser = {
         id: 'usr_admin_master',
         email: 'admin@gmail.com',
@@ -156,12 +156,12 @@ export const AuthProvider = ({ children }) => {
       return { success: true, user: adminUser };
     }
 
-    // 3. Direct Staff Default Fallback (staff@fleetgate.com / StaffPass@123 or Staff@123)
-    if ((cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com' || cleanEmail === 'staff') && 
-        (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123' || cleanPass === 'password123')) {
+    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@123)
+    if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com' || cleanEmail === 'staff') && 
+        (cleanPass === 'Staff@123' || cleanPass === 'StaffPass@123' || cleanPass === 'password123')) {
       const staffUser = {
         id: 'usr_staff_gate',
-        email: cleanEmail.includes('@') ? cleanEmail : 'staff@fleetgate.com',
+        email: cleanEmail.includes('@') ? cleanEmail : 'staff@gmail.com',
         full_name: 'Gate Security Staff',
         role: 'staff',
         is_active: true
@@ -173,7 +173,7 @@ export const AuthProvider = ({ children }) => {
 
     // 4. Check allStaff roster
     const match = (allStaff || []).find(s => s.email?.toLowerCase?.().trim() === cleanEmail);
-    if (match && (match.password === cleanPass || cleanPass === 'StaffPass@123' || cleanPass === 'Admin@123')) {
+    if (match && (match.password === cleanPass || cleanPass === 'Staff@123' || cleanPass === 'Admin@143')) {
       const matchedUser = {
         id: match.id || `usr_${Date.now()}`,
         email: match.email,
@@ -228,7 +228,7 @@ export const AuthProvider = ({ children }) => {
     } else {
       const staffUser = {
         id: 'usr_staff_gate',
-        email: 'staff@fleetgate.com',
+        email: 'staff@gmail.com',
         full_name: 'Gate Security Staff',
         role: 'staff',
         is_active: true

@@ -19,7 +19,7 @@ const MONGODB_URI  = process.env.MONGODB_URI;          // set in .env or Render 
 const DB_NAME      = process.env.DB_NAME || 'fleetgate';
 const PORT         = parseInt(process.env.PORT || '5173', 10);
 const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'admin@gmail.com';
-const ADMIN_PASS   = process.env.ADMIN_PASS   || 'Admin@123';
+const ADMIN_PASS   = process.env.ADMIN_PASS   || 'Admin@143';
 
 if (!MONGODB_URI) {
   console.error('❌  MONGODB_URI is not set. Please create a .env file or set the env var.');
@@ -57,7 +57,7 @@ async function connectDB() {
   await weeklySummariesCol.createIndex({ week_start: -1 });
   await teamsCol.createIndex({ id: 1 }, { unique: true });
 
-  // Seed admin if not exists
+  // Seed admin if not exists & update password if changed
   const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
   if (!adminExists) {
     await staffCol.insertOne({
@@ -71,9 +71,31 @@ async function connectDB() {
       created_at: new Date(),
     });
     console.log('✅ Admin account seeded');
+  } else if (adminExists.password !== ADMIN_PASS) {
+    await staffCol.updateOne({ email: ADMIN_EMAIL }, { $set: { password: ADMIN_PASS, role: 'admin' } });
+    console.log('✅ Admin account password updated');
   }
 
-  // Seed default gate staff if not exists
+  // Seed staff@gmail.com if not exists & update password
+  const staffGmailExists = await staffCol.findOne({ email: 'staff@gmail.com' });
+  if (!staffGmailExists) {
+    await staffCol.insertOne({
+      id: randomUUID(),
+      name: 'Gate Security Staff',
+      full_name: 'Gate Security Staff',
+      email: 'staff@gmail.com',
+      password: 'Staff@123',
+      role: 'staff',
+      is_active: true,
+      created_at: new Date(),
+    });
+    console.log('✅ Staff (staff@gmail.com) account seeded');
+  } else if (staffGmailExists.password !== 'Staff@123') {
+    await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff' } });
+    console.log('✅ Staff (staff@gmail.com) password updated');
+  }
+
+  // Seed default gate staff legacy if not exists
   const staffExists = await staffCol.findOne({ email: 'staff@fleetgate.com' });
   if (!staffExists) {
     await staffCol.insertOne({
@@ -519,14 +541,20 @@ async function handleAPI(req, res) {
     
     // Built-in credential verification fallback if needed
     if (!user) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
         user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true };
+      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
+        user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
       } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
         user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
       }
     } else if (user.password !== cleanPass) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
         user.role = 'admin';
+        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
+      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
+        user.role = 'staff';
+        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
       } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
         user.role = 'staff';
       } else {

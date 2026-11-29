@@ -5,7 +5,7 @@
     {
       "id": "usr_admin_master",
       "email": "admin@gmail.com",
-      "password": "Admin@123",
+      "password": "Admin@143",
       "full_name": "System Administrator",
       "role": "admin",
       "is_active": true,
@@ -13,7 +13,7 @@
     },
     {
       "id": "usr_staff_gate",
-      "email": "staff@fleetgate.com",
+      "email": "staff@gmail.com",
       "password": "Staff@123",
       "full_name": "Gate Security Staff",
       "role": "staff",

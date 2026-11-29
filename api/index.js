@@ -30,7 +30,7 @@ function serializeTeamDoc(doc) {
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
 const DB_NAME = process.env.DB_NAME || 'FleetGate';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@123';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
 
 async function getDB() {
   if (cachedDb && movementsCol && staffCol && weeklySummariesCol) {
@@ -64,7 +64,7 @@ async function getDB() {
     }
   } catch (_) {}
 
-  // Ensure Admin account exists
+  // Ensure Admin account exists & password is up to date
   try {
     const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
     if (!adminExists) {
@@ -78,7 +78,28 @@ async function getDB() {
         is_active: true,
         created_at: new Date(),
       });
+    } else if (adminExists.password !== ADMIN_PASS) {
+      await staffCol.updateOne({ email: ADMIN_EMAIL }, { $set: { password: ADMIN_PASS, role: 'admin' } });
     }
+
+    // Ensure staff@gmail.com account exists & password is up to date
+    const staffGmailExists = await staffCol.findOne({ email: 'staff@gmail.com' });
+    if (!staffGmailExists) {
+      await staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Gate Security Staff',
+        full_name: 'Gate Security Staff',
+        email: 'staff@gmail.com',
+        password: 'Staff@123',
+        role: 'staff',
+        is_active: true,
+        created_at: new Date(),
+      });
+    } else if (staffGmailExists.password !== 'Staff@123') {
+      await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff' } });
+    }
+
+    // Legacy fallback seed
     const staffExists = await staffCol.findOne({ email: 'staff@fleetgate.com' });
     if (!staffExists) {
       await staffCol.insertOne({
@@ -86,7 +107,7 @@ async function getDB() {
         name: 'Gate Security Staff',
         full_name: 'Gate Security Staff',
         email: 'staff@fleetgate.com',
-        password: 'StaffPass@123',
+        password: 'Staff@123',
         role: 'staff',
         is_active: true,
         created_at: new Date(),
@@ -428,14 +449,20 @@ export default async function handler(req, res) {
     
     // Built-in credential verification fallback if needed
     if (!user) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
         user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true };
+      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
+        user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
       } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
         user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
       }
     } else if (user.password !== cleanPass) {
-      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@123') {
+      if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
         user.role = 'admin';
+        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
+      } else if (cleanEmail === 'staff@gmail.com' && cleanPass === 'Staff@123') {
+        user.role = 'staff';
+        await staffCol.updateOne({ email: cleanEmail }, { $set: { password: cleanPass } }).catch(() => {});
       } else if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
         user.role = 'staff';
       } else {
