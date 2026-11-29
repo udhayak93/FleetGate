@@ -30,7 +30,7 @@ function serializeTeamDoc(doc) {
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
 const DB_NAME = process.env.DB_NAME || 'FleetGate';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
-const ADMIN_PASS = 'Admin@143';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
 const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
 
 function signAuthToken(user) {

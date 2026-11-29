@@ -12,6 +12,6 @@ services:
       - key: ADMIN_EMAIL
         value: admin@gmail.com
       - key: ADMIN_PASS
-        value: Admin@123
+        value: Admin@143
       - key: NODE_ENV
         value: production
