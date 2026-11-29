@@ -662,21 +662,25 @@ export const StaffSimpleScreen = () => {
                     : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-500/10'
                 }`}>
                   {/* State Dropdown Selector (Default TN, AP, etc.) */}
-                  <div className="relative flex items-center bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-2 sm:px-3 shrink-0">
+                  <div className="relative flex items-center bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-3 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800 transition">
                     <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 mr-1.5 hidden sm:inline">STATE</span>
+                    <span className="text-sm sm:text-base font-mono font-black text-blue-700 dark:text-blue-400 mr-4">
+                      {selectedState}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute right-2 pointer-events-none" />
+                    
                     <select
                       value={selectedState}
                       onChange={(e) => handleStateChange(e.target.value)}
-                      className="bg-transparent text-sm sm:text-base font-mono font-black text-blue-700 dark:text-blue-400 outline-none cursor-pointer pr-4 appearance-none"
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
                       title="Select Registration State (Default: TN)"
                     >
                       {activeStates.map(s => (
                         <option key={s.code} value={s.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium">
-                          {s.code} ({s.name}){s.is_default ? ' • Default' : ''}
+                          {s.code} - {s.name}{s.is_default ? ' (Default)' : ''}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 absolute right-1 sm:right-2 pointer-events-none" />
                   </div>
 
                   {/* Lorry Number Input Box */}
