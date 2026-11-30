@@ -535,14 +535,12 @@ export const StaffSimpleScreen = () => {
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   <span className="text-slate-900 dark:text-white">FLEET</span><span className="text-emerald-500">GATE</span>
                 </h1>
-                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                   Gate Security
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-1.5 mt-0.5 font-medium">
-                <span className="hidden md:inline">Intelligent Gate Logistics & Fleet Transit Control</span>
-                <span className="hidden md:inline">•</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{profile?.full_name || 'Gate Staff'}</span>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
+                Intelligent Gate Logistics & Fleet Transit Control
               </p>
             </div>
           </div>
