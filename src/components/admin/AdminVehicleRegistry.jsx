@@ -23,7 +23,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ChevronDown
 } from 'lucide-react';
 
 export const AdminVehicleRegistry = ({ 
@@ -511,32 +512,38 @@ export const AdminVehicleRegistry = ({
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     Vehicle Type
                   </label>
-                  <select
-                    value={formData.vehicle_type}
-                    onChange={(e) => setFormData({ ...formData, vehicle_type: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                  >
-                    <option value="12-Wheeler">12-Wheeler</option>
-                    <option value="10-Wheeler">10-Wheeler</option>
-                    <option value="14-Wheeler">14-Wheeler</option>
-                    <option value="16-Wheeler">16-Wheeler</option>
-                    <option value="6-Wheeler">6-Wheeler</option>
-                    <option value="Other">Other</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={formData.vehicle_type}
+                      onChange={(e) => setFormData({ ...formData, vehicle_type: e.target.value })}
+                      className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium cursor-pointer"
+                    >
+                      <option value="12-Wheeler">12-Wheeler</option>
+                      <option value="10-Wheeler">10-Wheeler</option>
+                      <option value="14-Wheeler">14-Wheeler</option>
+                      <option value="16-Wheeler">16-Wheeler</option>
+                      <option value="6-Wheeler">6-Wheeler</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
 
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
                     Registry Status
                   </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                  >
-                    <option value="ACTIVE">ACTIVE (Authorized)</option>
-                    <option value="FLAGGED">FLAGGED (Review Required)</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={formData.status}
+                      onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                      className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium cursor-pointer"
+                    >
+                      <option value="ACTIVE">ACTIVE (Authorized)</option>
+                      <option value="FLAGGED">FLAGGED (Review Required)</option>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
               </div>
 

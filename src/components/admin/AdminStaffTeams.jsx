@@ -15,7 +15,8 @@ import {
   Mail, 
   AlertTriangle,
   ToggleLeft,
-  ToggleRight
+  ToggleRight,
+  ChevronDown
 } from 'lucide-react';
 
 export const AdminStaffTeams = ({
@@ -570,26 +571,32 @@ export const AdminStaffTeams = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Role</label>
-                  <select
-                    value={staffForm.role}
-                    onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
-                  >
-                    <option value="staff">Gate Staff</option>
-                    <option value="admin">System Admin</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={staffForm.role}
+                      onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })}
+                      className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold cursor-pointer"
+                    >
+                      <option value="staff">Gate Staff</option>
+                      <option value="admin">System Admin</option>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
 
                 <div>
                   <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Status</label>
-                  <select
-                    value={staffForm.is_active ? 'true' : 'false'}
-                    onChange={(e) => setStaffForm({ ...staffForm, is_active: e.target.value === 'true' })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
-                  >
-                    <option value="true">Active</option>
-                    <option value="false">Suspended</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={staffForm.is_active ? 'true' : 'false'}
+                      onChange={(e) => setStaffForm({ ...staffForm, is_active: e.target.value === 'true' })}
+                      className="w-full appearance-none pl-3 pr-8 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold cursor-pointer"
+                    >
+                      <option value="true">Active</option>
+                      <option value="false">Suspended</option>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
               </div>
 

@@ -10,7 +10,8 @@ import {
   CheckCircle2,
   Building,
   User,
-  ShieldAlert
+  ShieldAlert,
+  ChevronDown
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -76,16 +77,19 @@ export const ActiveLorriesView = () => {
             />
           </div>
 
-          <select
-            value={selectedGate}
-            onChange={(e) => setSelectedGate(e.target.value)}
-            className="w-full sm:w-auto bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="all">All Gates ({activeLorries.length})</option>
-            {gates.map(g => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
+          <div className="relative w-full sm:w-auto">
+            <select
+              value={selectedGate}
+              onChange={(e) => setSelectedGate(e.target.value)}
+              className="w-full sm:w-auto appearance-none bg-slate-950 border border-slate-800 rounded-xl pl-3 pr-8 py-2 text-xs sm:text-sm text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            >
+              <option value="all">All Gates ({activeLorries.length})</option>
+              {gates.map(g => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         </div>
       </div>
 

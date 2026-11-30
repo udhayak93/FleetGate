@@ -22,7 +22,8 @@ import {
   ChevronRight, 
   Truck,
   Check,
-  X
+  X,
+  ChevronDown
 } from 'lucide-react';
 import { format } from 'date-fns';
 
@@ -450,29 +451,35 @@ export const StaffEntryScreen = () => {
                     Wheel & Vehicle Classification
                   </label>
                   <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={wheelType}
-                      onChange={(e) => setWheelType(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200"
-                    >
-                      <option value="12 Wheel">12 Wheel</option>
-                      <option value="10 Wheel">10 Wheel</option>
-                      <option value="14 Wheel">14 Wheel</option>
-                      <option value="16 Wheel">16 Wheel</option>
-                      <option value="6 Wheel">6 Wheel</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={wheelType}
+                        onChange={(e) => setWheelType(e.target.value)}
+                        className="w-full appearance-none pl-3 pr-7 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                      >
+                        <option value="12 Wheel">12 Wheel</option>
+                        <option value="10 Wheel">10 Wheel</option>
+                        <option value="14 Wheel">14 Wheel</option>
+                        <option value="16 Wheel">16 Wheel</option>
+                        <option value="6 Wheel">6 Wheel</option>
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
 
-                    <select
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200"
-                    >
-                      <option value="12 Wheel Tipper">12 Wheel Tipper</option>
-                      <option value="10 Wheel Tipper">10 Wheel Tipper</option>
-                      <option value="Heavy Trailer">Heavy Trailer</option>
-                      <option value="Container Carrier">Container Carrier</option>
-                      <option value="General Carrier">General Carrier</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={vehicleType}
+                        onChange={(e) => setVehicleType(e.target.value)}
+                        className="w-full appearance-none pl-3 pr-7 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                      >
+                        <option value="12 Wheel Tipper">12 Wheel Tipper</option>
+                        <option value="10 Wheel Tipper">10 Wheel Tipper</option>
+                        <option value="Heavy Trailer">Heavy Trailer</option>
+                        <option value="Container Carrier">Container Carrier</option>
+                        <option value="General Carrier">General Carrier</option>
+                      </select>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
                   </div>
                 </div>
 
@@ -481,17 +488,20 @@ export const StaffEntryScreen = () => {
                   <label className="font-bold text-slate-700 dark:text-slate-300 block uppercase text-[11px] tracking-wider">
                     Shift Duty Team
                   </label>
-                  <select
-                    value={selectedTeamId}
-                    onChange={(e) => setSelectedTeamId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200"
-                  >
-                    {teams.filter(t => t.is_active).map(t => (
-                      <option key={t.id} value={t.id}>
-                        {t.name} &bull; {t.members || 'Active Shift'}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={selectedTeamId}
+                      onChange={(e) => setSelectedTeamId(e.target.value)}
+                      className="w-full appearance-none pl-3.5 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                    >
+                      {teams.filter(t => t.is_active).map(t => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} &bull; {t.members || 'Active Shift'}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                   <span className="text-[10px] text-slate-400 block">Assigned inspection team for this transit</span>
                 </div>
 

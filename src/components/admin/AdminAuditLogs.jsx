@@ -15,7 +15,8 @@ import {
   CheckCircle2, 
   Info,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ChevronDown
 } from 'lucide-react';
 
 export const AdminAuditLogs = () => {
@@ -143,29 +144,35 @@ export const AdminAuditLogs = () => {
 
         <div className="flex items-center space-x-2 self-start sm:self-auto">
           {/* Action Filter */}
-          <select
-            value={actionFilter}
-            onChange={(e) => { setActionFilter(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300"
-          >
-            <option value="ALL">All Event Types</option>
-            {uniqueActions.map(a => (
-              <option key={a} value={a}>{a}</option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              value={actionFilter}
+              onChange={(e) => { setActionFilter(e.target.value); setCurrentPage(1); }}
+              className="appearance-none pl-2.5 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
+            >
+              <option value="ALL">All Event Types</option>
+              {uniqueActions.map(a => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
 
           {/* Severity Filter */}
-          <select
-            value={severityFilter}
-            onChange={(e) => { setSeverityFilter(e.target.value); setCurrentPage(1); }}
-            className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300"
-          >
-            <option value="ALL">All Severities</option>
-            <option value="info">Info</option>
-            <option value="success">Success</option>
-            <option value="warning">Warning</option>
-            <option value="danger">Critical / Danger</option>
-          </select>
+          <div className="relative">
+            <select
+              value={severityFilter}
+              onChange={(e) => { setSeverityFilter(e.target.value); setCurrentPage(1); }}
+              className="appearance-none pl-2.5 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
+            >
+              <option value="ALL">All Severities</option>
+              <option value="info">Info</option>
+              <option value="success">Success</option>
+              <option value="warning">Warning</option>
+              <option value="danger">Critical / Danger</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         </div>
       </div>
 

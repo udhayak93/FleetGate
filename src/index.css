@@ -95,45 +95,18 @@ html.light ::-webkit-scrollbar-thumb:hover {
 }
 
 /* =========================================================================
-   CLEAN, MODERN DROPDOWN ARROWS FOR ALL SELECT & DATE ELEMENTS
+   CLEAN DROPDOWN ARROW SUPPRESSION FOR NATIVE CONTROLS
    ========================================================================= */
 
-/* Dropdown Arrow: Light Mode */
-select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0) {
-  appearance: none !important;
+select {
   -webkit-appearance: none !important;
   -moz-appearance: none !important;
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
-  background-position: right 0.75rem center !important;
-  background-repeat: no-repeat !important;
-  background-size: 1.15em 1.15em !important;
-  padding-right: 2.25rem !important;
-  cursor: pointer;
-}
-
-/* Dropdown Arrow: Dark Mode */
-html.dark select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0) {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
-}
-
-/* Dropdown Arrow: Hover / Focus States */
-select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0):hover,
-select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0):focus {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%233b82f6' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
-}
-
-html.dark select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0):hover,
-html.dark select:not([multiple]):not([size]):not(.no-custom-arrow):not(.opacity-0):focus {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2360a5fa' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M6 8l4 4 4-4'/%3e%3c/svg%3e") !important;
-}
-
-/* Overlay selects with custom layout (e.g. State Picker with separate ChevronDown) */
-select.opacity-0 {
   appearance: none !important;
-  -webkit-appearance: none !important;
-  -moz-appearance: none !important;
   background-image: none !important;
-  padding-right: 0 !important;
+}
+
+select::-ms-expand {
+  display: none !important;
 }
 
 /* Date input calendar icon styling */
