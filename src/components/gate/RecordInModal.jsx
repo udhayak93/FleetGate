@@ -3,7 +3,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { VEHICLE_TYPES, MOVEMENT_PURPOSES, GATES } from '../../constants';
 import { X, ArrowDownRight, AlertTriangle, CheckCircle, User, FileText, Gauge, ChevronDown } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { formatLorryNumber } from '../../utils/vehicleFormatter';
+import { formatLorryNumber, extractTrailingDigits, findMatchingVehicleByLastDigits } from '../../utils/vehicleFormatter';
 import { CustomSelect } from '../common/CustomSelect';
 
 export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
@@ -42,6 +42,35 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
       if (!driverPhone && matched.default_driver_phone) setDriverPhone(matched.default_driver_phone);
     }
   }, [plateNumber, lorries]);
+
+  const knownVehicles = React.useMemo(() => {
+    return (lorries || []).map(l => ({
+      plate: l.plate_number,
+      digits: extractTrailingDigits(l.plate_number),
+      state: 'TN',
+      isToday: false,
+      lastSeen: l.updated_at || null,
+      ...l
+    }));
+  }, [lorries]);
+
+  const handlePlateChange = (val) => {
+    if (!val || val.trim() === '' || val.trim() === 'TN') {
+      setPlateNumber('TN ');
+      return;
+    }
+    const match = findMatchingVehicleByLastDigits(val, knownVehicles, 'TN');
+    if (match.is4DigitQuery && match.bestMatch) {
+      setPlateNumber(match.bestMatch.plate);
+      return;
+    }
+    let raw = val.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!raw.startsWith('TN')) {
+      raw = 'TN' + raw;
+    }
+    const formatted = formatLorryNumber(raw);
+    setPlateNumber(formatted === 'TN' ? 'TN ' : formatted);
+  };
 
   if (!isOpen) return null;
 
@@ -171,15 +200,7 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
                       e.target.setSelectionRange(3, 3);
                     }
                   }}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    let raw = val.toUpperCase().replace(/[^A-Z0-9]/g, '');
-                    if (!raw.startsWith('TN')) {
-                      raw = 'TN' + raw;
-                    }
-                    const formatted = formatLorryNumber(raw);
-                    setPlateNumber(formatted === 'TN' ? 'TN ' : formatted);
-                  }}
+                  onChange={(e) => handlePlateChange(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm font-mono font-bold uppercase tracking-wider text-emerald-300 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                 />
               </div>

@@ -379,3 +379,80 @@ export function getTripBadgeStyle(tripNumber) {
   const config = getTripColorConfig(tripNumber);
   return `px-2 py-0.5 rounded text-[10px] font-mono font-extrabold tracking-tight border ${config.badge}`;
 }
+
+/**
+ * Extracts the trailing 4 digits from any vehicle plate number.
+ * e.g. "TN 20 BV 4231" -> "4231"
+ */
+export function extractTrailingDigits(plate) {
+  if (!plate) return null;
+  const clean = plate.toUpperCase().replace(/\s+/g, '');
+  const m = clean.match(/(\d{4})$/);
+  return m ? m[1] : null;
+}
+
+/**
+ * Checks if the user is typing the trailing 4 digits of a vehicle number
+ * (e.g. typing "4231" or "TN 4231" without series letters).
+ * If a matching known vehicle is found, returns the match details.
+ */
+export function findMatchingVehicleByLastDigits(input, knownVehicles = [], preferredState = 'TN') {
+  if (!input) return { is4DigitQuery: false, matches: [] };
+  
+  // Strip optional 2-letter state prefix and whitespace
+  const withoutState = input.toUpperCase().replace(/^[A-Z]{2}\s*/, '').trim();
+  
+  // If the user has typed letters after the state, they are typing a full plate manually
+  if (/[A-Z]/.test(withoutState)) {
+    return { is4DigitQuery: false, matches: [] };
+  }
+  
+  // Extract strictly the digits entered
+  const digits = withoutState.replace(/[^0-9]/g, '');
+  
+  // If exactly 4 digits entered without letters, this is a 4-digit vehicle lookup!
+  if (digits.length === 4) {
+    const matches = (knownVehicles || []).filter(v => v.digits === digits);
+    
+    // Sort matches:
+    // 1. Same preferredState + active today
+    // 2. Active today
+    // 3. Same preferredState
+    // 4. Most recently seen
+    const sorted = [...matches].sort((a, b) => {
+      const aToday = a.isToday ? 1 : 0;
+      const bToday = b.isToday ? 1 : 0;
+      if (aToday !== bToday) return bToday - aToday;
+
+      const aPref = a.state === preferredState ? 1 : 0;
+      const bPref = b.state === preferredState ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+
+      const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
+      const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
+      return tB - tA;
+    });
+
+    return {
+      is4DigitQuery: true,
+      digits,
+      bestMatch: sorted[0] || null,
+      allMatches: sorted
+    };
+  }
+  
+  // If 3 digits entered, provide partial suggestions
+  if (digits.length === 3) {
+    const partials = (knownVehicles || []).filter(v => 
+      v.digits && (v.digits.endsWith(digits) || v.digits.startsWith(digits))
+    );
+    return {
+      is4DigitQuery: false,
+      isPartialQuery: true,
+      digits,
+      matches: partials.slice(0, 4)
+    };
+  }
+
+  return { is4DigitQuery: false, matches: [] };
+}

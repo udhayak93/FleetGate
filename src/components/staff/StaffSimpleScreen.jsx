@@ -11,12 +11,14 @@ import {
   replaceStateInPlate,
   extractStateFromPlate,
   getTripColorConfig,
-  getTripOrdinal
+  getTripOrdinal,
+  extractTrailingDigits,
+  findMatchingVehicleByLastDigits
 } from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
-  Users, ArrowDownRight, ArrowUpRight
+  Users, ArrowDownRight, ArrowUpRight, Zap
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -24,6 +26,7 @@ import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
+import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 
 export const StaffSimpleScreen = () => {
   const { 
@@ -112,6 +115,157 @@ export const StaffSimpleScreen = () => {
     d.setDate(d.getDate() - 1);
     return getISTDateString(d);
   }, []);
+
+  // 4-Digit Smart Return Matcher state (Enter last 4 digits on Trip 2 onwards)
+  const [autoMatchedNotice, setAutoMatchedNotice] = useState(null);
+  const [matchingSuggestions, setMatchingSuggestions] = useState([]);
+  const [partialSuggestions, setPartialSuggestions] = useState([]);
+
+  // Comprehensive vehicle registry & movement history for smart lookup
+  const knownVehicles = useMemo(() => {
+    const map = new Map();
+
+    // 1. Vehicles from registry
+    try {
+      const regList = getRegisteredVehicles();
+      (regList || []).forEach(v => {
+        const plate = v.plate_number;
+        if (!plate) return;
+        const compact = plate.toUpperCase().replace(/\s+/g, '');
+        const digits = extractTrailingDigits(plate);
+        if (compact && digits) {
+          const state = extractStateFromPlate(plate, 'TN');
+          map.set(compact, {
+            plate,
+            compact,
+            digits,
+            state,
+            isToday: false,
+            totalTripsToday: 0,
+            lastSeen: v.registered_at || null,
+            transporter: v.transporter || ''
+          });
+        }
+      });
+    } catch (_) {}
+
+    // 2. Vehicles from movements (active or historical)
+    (movements || []).forEach(m => {
+      const plate = m.plate_number || m.vehicle_number;
+      if (!plate) return;
+      const compact = plate.toUpperCase().replace(/\s+/g, '');
+      const digits = extractTrailingDigits(plate);
+      if (!compact || !digits) return;
+
+      const state = extractStateFromPlate(plate, 'TN');
+      const entryTime = m.entry_time || m.in_time || m.created_at;
+      const entryDate = getISTDateString(entryTime);
+      const isTodayMov = entryDate === todayIST;
+
+      const existing = map.get(compact) || {
+        plate,
+        compact,
+        digits,
+        state,
+        isToday: false,
+        totalTripsToday: 0,
+        lastSeen: entryTime,
+        transporter: m.transporter || ''
+      };
+
+      if (isTodayMov) {
+        existing.isToday = true;
+        existing.totalTripsToday = (existing.totalTripsToday || 0) + 1;
+      }
+      if (entryTime && (!existing.lastSeen || new Date(entryTime) > new Date(existing.lastSeen))) {
+        existing.lastSeen = entryTime;
+      }
+      existing.plate = plate;
+      existing.state = state;
+
+      map.set(compact, existing);
+    });
+
+    return Array.from(map.values());
+  }, [movements, todayIST]);
+
+  const handleSelectSuggestedVehicle = (match) => {
+    if (!match) return;
+    setLorryNumber(match.plate);
+    if (match.state && activeStates.some(s => s.code === match.state)) {
+      setSelectedState(match.state);
+    }
+    setAutoMatchedNotice({
+      plate: match.plate,
+      digits: match.digits || extractTrailingDigits(match.plate),
+      bestMatch: match,
+      allMatches: matchingSuggestions.length > 0 ? matchingSuggestions : [match]
+    });
+    setPartialSuggestions([]);
+  };
+
+  const handleClearAutoMatch = () => {
+    setAutoMatchedNotice(null);
+    setMatchingSuggestions([]);
+    setPartialSuggestions([]);
+    setLorryNumber(`${selectedState} `);
+  };
+
+  const handleLorryNumberChange = (val) => {
+    if (!val || val.trim() === '' || val.trim() === selectedState) {
+      setLorryNumber(`${selectedState} `);
+      setAutoMatchedNotice(null);
+      setMatchingSuggestions([]);
+      setPartialSuggestions([]);
+      return;
+    }
+
+    // Check if user is typing last 4 digits for a returning lorry
+    const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState);
+
+    if (matchResult.is4DigitQuery) {
+      if (matchResult.bestMatch) {
+        const best = matchResult.bestMatch;
+        setLorryNumber(best.plate);
+        if (best.state && activeStates.some(s => s.code === best.state)) {
+          setSelectedState(best.state);
+        }
+        setAutoMatchedNotice({
+          plate: best.plate,
+          digits: matchResult.digits,
+          bestMatch: best,
+          allMatches: matchResult.allMatches
+        });
+        setMatchingSuggestions(matchResult.allMatches || []);
+        setPartialSuggestions([]);
+        return;
+      } else {
+        setAutoMatchedNotice(null);
+        setMatchingSuggestions([]);
+        setPartialSuggestions([]);
+        setLorryNumber(`${selectedState} ${matchResult.digits}`);
+        return;
+      }
+    }
+
+    if (matchResult.isPartialQuery) {
+      setPartialSuggestions(matchResult.matches || []);
+      setAutoMatchedNotice(null);
+      setMatchingSuggestions([]);
+    } else {
+      setPartialSuggestions([]);
+      setAutoMatchedNotice(null);
+      setMatchingSuggestions([]);
+    }
+
+    // Normal full plate entry for 1st trip or manual editing
+    const formatted = formatStrictLorryNumber(val, selectedState);
+    const detectedState = extractStateFromPlate(formatted, selectedState);
+    if (detectedState !== selectedState && activeStates.some(s => s.code === detectedState)) {
+      setSelectedState(detectedState);
+    }
+    setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
+  };
 
   // Lorry Records Date Filter State (Defaults to today, but staff can view yesterday, any past date, or all records)
   const [selectedRecordsDate, setSelectedRecordsDate] = useState(todayIST);
@@ -472,6 +626,9 @@ export const StaffSimpleScreen = () => {
       });
       setLorryNumber(`${selectedState} `);
       setRemarks('');
+      setAutoMatchedNotice(null);
+      setMatchingSuggestions([]);
+      setPartialSuggestions([]);
     }
   };
 
@@ -692,6 +849,9 @@ export const StaffSimpleScreen = () => {
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                       Lorry Number
                     </label>
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                      ⚡ 2nd Trip+: Type last 4 digits
+                    </span>
                   </div>
 
                   {/* Trip Indicator Badge beside the label */}
@@ -746,19 +906,7 @@ export const StaffSimpleScreen = () => {
                         e.target.setSelectionRange(3, 3);
                       }
                     }}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (!val || val.trim() === '' || val.trim() === selectedState) {
-                        setLorryNumber(`${selectedState} `);
-                        return;
-                      }
-                      const formatted = formatStrictLorryNumber(val, selectedState);
-                      const detectedState = extractStateFromPlate(formatted, selectedState);
-                      if (detectedState !== selectedState && activeStates.some(s => s.code === detectedState)) {
-                        setSelectedState(detectedState);
-                      }
-                      setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
-                    }}
+                    onChange={(e) => handleLorryNumberChange(e.target.value)}
                     className="w-full bg-white dark:bg-slate-950 px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
                   />
                 </div>
@@ -779,6 +927,95 @@ export const StaffSimpleScreen = () => {
                     e.g. {selectedState} 20 BV 4231
                   </span>
                 </div>
+
+                {/* 4-DIGIT SMART AUTO-FILLED RETURNING VEHICLE BANNER */}
+                {autoMatchedNotice && (
+                  <div className="mt-2.5 bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-teal-500/15 dark:from-emerald-950/80 dark:to-teal-950/60 border border-emerald-500/40 dark:border-emerald-500/50 rounded-xl px-3 py-2.5 flex items-center justify-between text-xs shadow-xs animate-in fade-in duration-150">
+                    <div className="flex items-center space-x-2.5 min-w-0">
+                      <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center space-x-1.5 flex-wrap">
+                          <span className="font-bold text-slate-900 dark:text-white">
+                            Auto-filled Returning Lorry:
+                          </span>
+                          <span className="font-mono font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded border border-emerald-400/40">
+                            {autoMatchedNotice.plate}
+                          </span>
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/80 px-1.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
+                            Matched by "{autoMatchedNotice.digits}"
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {tripInfo.isReturning ? `Ready to record ${getTripLabel(tripInfo.nextTripNumber)}` : 'Recognized from vehicle records'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearAutoMatch}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition text-[11px] font-bold flex items-center space-x-1 shrink-0 ml-2"
+                      title="Clear and enter another lorry"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Clear</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* MULTIPLE MATCHING VEHICLES CHIPS */}
+                {matchingSuggestions.length > 1 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
+                      <Truck className="w-3 h-3 text-slate-400" />
+                      <span>Matching Lorries:</span>
+                    </span>
+                    {matchingSuggestions.map(m => {
+                      const isSelected = lorryNumber === m.plate;
+                      return (
+                        <button
+                          key={m.plate}
+                          type="button"
+                          onClick={() => handleSelectSuggestedVehicle(m)}
+                          className={`px-2 py-0.5 rounded-lg font-mono text-xs font-bold transition flex items-center space-x-1.5 border ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400'
+                          }`}
+                        >
+                          <span>{m.plate}</span>
+                          {m.isToday && (
+                            <span className={`text-[9px] px-1 py-0.2 rounded font-sans font-semibold ${
+                              isSelected ? 'bg-emerald-700 text-emerald-100' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            }`}>
+                              Today ({m.totalTripsToday} {m.totalTripsToday === 1 ? 'trip' : 'trips'})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 3-DIGIT PARTIAL QUICK PICK */}
+                {partialSuggestions.length > 0 && !autoMatchedNotice && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs animate-in fade-in duration-150">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Quick Pick:
+                    </span>
+                    {partialSuggestions.map(m => (
+                      <button
+                        key={m.plate}
+                        type="button"
+                        onClick={() => handleSelectSuggestedVehicle(m)}
+                        className="px-2 py-0.5 rounded-lg font-mono text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition"
+                      >
+                        {m.plate}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* INTIMATION BANNER FOR 2nd TRIP / RETURNING LORRY */}
                 {isValidPlate && tripInfo.isReturning && !duplicateCheck.isInside && (
