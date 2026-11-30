@@ -897,6 +897,7 @@ export const StaffSimpleScreen = () => {
           <AdminOverview
             movements={movements}
             teams={teams}
+            selectedDate={selectedRecordsDate}
             onNavigateToMovements={() => {
               const el = document.getElementById('lorry-records-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
@@ -918,7 +919,7 @@ export const StaffSimpleScreen = () => {
               const el = document.getElementById('lorry-records-section');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
             }}
-            onDateRangeChange={(preset) => {
+            onDateRangeChange={(preset, particularDateVal) => {
               if (preset === 'TODAY') {
                 setSelectedRecordsDate(todayIST);
                 setDailyReportDate(todayIST);
@@ -928,6 +929,9 @@ export const StaffSimpleScreen = () => {
               } else if (preset === 'ALL') {
                 setSelectedRecordsDate('ALL');
                 setDailyReportDate('ALL');
+              } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
+                setSelectedRecordsDate(particularDateVal);
+                setDailyReportDate(particularDateVal);
               }
             }}
             activeFilter={activeFilter}

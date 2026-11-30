@@ -1,5 +1,5 @@
 // src/components/admin/AdminOverview.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { 
   Calendar, 
@@ -17,6 +17,7 @@ import {
   Filter
 } from 'lucide-react';
 import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
+import { formatISTDisplayDate } from '../../utils/reportCalculator';
 
 export const AdminOverview = ({ 
   movements = [], 
@@ -32,13 +33,9 @@ export const AdminOverview = ({
   teamFilter,
   hideThroughputTrend = false,
   hideTripFrequency = false,
-  hideShiftDuty = false
+  hideShiftDuty = false,
+  selectedDate = null
 }) => {
-  // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL)
-  const [dateRangePreset, setDateRangePreset] = useState('TODAY');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-
   // Current IST Date string YYYY-MM-DD
   const todayIST = useMemo(() => {
     return new Intl.DateTimeFormat('en-CA', {
@@ -59,6 +56,40 @@ export const AdminOverview = ({
       day: '2-digit'
     }).format(d);
   }, []);
+
+  // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL, PARTICULAR_DATE)
+  const [dateRangePreset, setDateRangePreset] = useState(() => {
+    if (selectedDate && selectedDate !== 'ALL' && selectedDate !== todayIST && selectedDate !== yesterdayIST) {
+      return 'PARTICULAR_DATE';
+    }
+    if (selectedDate === 'YESTERDAY') return 'YESTERDAY';
+    if (selectedDate === 'ALL') return 'ALL';
+    return 'TODAY';
+  });
+  const [particularDate, setParticularDate] = useState(() => {
+    if (selectedDate && selectedDate !== 'ALL') return selectedDate;
+    return todayIST;
+  });
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+
+  // Sync with selectedDate prop if provided from parent (e.g. StaffSimpleScreen)
+  useEffect(() => {
+    if (selectedDate) {
+      if (selectedDate === 'ALL') {
+        setDateRangePreset('ALL');
+      } else if (selectedDate === todayIST) {
+        setDateRangePreset('TODAY');
+        setParticularDate(todayIST);
+      } else if (selectedDate === yesterdayIST) {
+        setDateRangePreset('YESTERDAY');
+        setParticularDate(yesterdayIST);
+      } else {
+        setDateRangePreset('PARTICULAR_DATE');
+        setParticularDate(selectedDate);
+      }
+    }
+  }, [selectedDate, todayIST, yesterdayIST]);
 
   // 1. OVERALL UNIQUE VEHICLES COUNT ACROSS ALL DATES (Must NEVER change with date filter)
   const totalRegisteredVehiclesAllTime = useMemo(() => {
@@ -97,6 +128,9 @@ export const AdminOverview = ({
     if (dateRangePreset === 'YESTERDAY') {
       return movements.filter(m => getMovementISTDate(m) === yesterdayIST);
     }
+    if (dateRangePreset === 'PARTICULAR_DATE' && particularDate) {
+      return movements.filter(m => getMovementISTDate(m) === particularDate);
+    }
     if (dateRangePreset === '7_DAYS') {
       const sevenDaysAgo = format(subDays(new Date(), 7), 'yyyy-MM-dd');
       return movements.filter(m => {
@@ -125,7 +159,7 @@ export const AdminOverview = ({
       });
     }
     return movements.filter(m => getMovementISTDate(m) === todayIST);
-  }, [movements, dateRangePreset, customStartDate, customEndDate, todayIST, yesterdayIST]);
+  }, [movements, dateRangePreset, particularDate, customStartDate, customEndDate, todayIST, yesterdayIST]);
 
   // Compute Required KPI Statistics
   const stats = useMemo(() => {
@@ -299,6 +333,42 @@ export const AdminOverview = ({
               {preset.label}
             </button>
           ))}
+
+          {/* Particular Date Selector */}
+          <div 
+            className={`flex items-center rounded-xl px-2.5 py-1 transition border ${
+              dateRangePreset === 'PARTICULAR_DATE'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-sm ring-2 ring-emerald-500/20'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Calendar className={`w-3.5 h-3.5 mr-1.5 shrink-0 ${
+              dateRangePreset === 'PARTICULAR_DATE'
+                ? 'text-emerald-400 dark:text-emerald-600'
+                : 'text-slate-500 dark:text-slate-400'
+            }`} />
+            <span className="text-[11px] font-bold mr-1.5 whitespace-nowrap">
+              Particular Date:
+            </span>
+            <input
+              type="date"
+              value={particularDate || todayIST}
+              max={todayIST}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) return;
+                setParticularDate(val);
+                setDateRangePreset('PARTICULAR_DATE');
+                onDateRangeChange?.('PARTICULAR_DATE', val);
+              }}
+              className={`bg-transparent text-xs font-bold outline-none cursor-pointer ${
+                dateRangePreset === 'PARTICULAR_DATE'
+                  ? 'text-white dark:text-slate-900 font-black'
+                  : 'text-slate-700 dark:text-slate-200'
+              }`}
+              title="Select particular date for Executive Operations Dashboard"
+            />
+          </div>
         </div>
       </div>
 
@@ -355,6 +425,8 @@ export const AdminOverview = ({
                 ? 'Today'
                 : dateRangePreset === 'YESTERDAY'
                 ? 'Yesterday'
+                : dateRangePreset === 'PARTICULAR_DATE'
+                ? formatISTDisplayDate(particularDate)
                 : dateRangePreset === '7_DAYS'
                 ? 'Last 7 Days'
                 : dateRangePreset === '30_DAYS'
