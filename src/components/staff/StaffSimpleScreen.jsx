@@ -1444,10 +1444,10 @@ export const StaffSimpleScreen = () => {
               <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs shadow-xs">
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] sm:text-xs tracking-wider">
                   <th className="py-3 px-3 sm:px-4">Lorry Number</th>
-                  <th className="py-3 px-3 sm:px-4">Duty Team</th>
-                  <th className="py-3 px-3 sm:px-4">Remarks</th>
+                  <th className="py-3 px-3 sm:px-4 text-center">Duty Team</th>
                   <th className="py-3 px-3 sm:px-4">IN Time</th>
                   <th className="py-3 px-3 sm:px-4">OUT Time</th>
+                  <th className="py-3 px-3 sm:px-4">Remarks</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
@@ -1529,37 +1529,21 @@ export const StaffSimpleScreen = () => {
                           </div>
                         </td>
 
-                        {/* Duty Team — Simple clean mention (Team 1, Team 2, etc.) */}
-                        <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono">
+                        {/* Duty Team — Clean compact number only (1, 2, 3) */}
+                        <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap text-center">
+                          <span 
+                            className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
+                            title={mov.team || mov.team_name || 'Team 1'}
+                          >
                             {(() => {
-                              let t = mov.team || mov.team_name;
-                              if (t && t.includes(':')) {
+                              let t = mov.team || mov.team_name || 'Team 1';
+                              if (t.includes(':')) {
                                 t = t.split(':')[0].trim();
                               }
-                              return t || 'Team 1';
+                              const match = t.match(/\d+/);
+                              return match ? match[0] : t.replace(/team/i, '').trim() || '1';
                             })()}
                           </span>
-                        </td>
-
-                        {/* Remarks (Entry & Exit Notes) */}
-                        <td className="py-3.5 px-3 sm:px-4 text-xs">
-                          {mov.remarks || mov.entry_notes || mov.exit_remarks || mov.exit_notes ? (
-                            <div className="space-y-0.5 max-w-[220px]">
-                              {(mov.remarks || mov.entry_notes) && (
-                                <span className="block truncate text-slate-700 dark:text-slate-200 font-medium">
-                                  {mov.remarks || mov.entry_notes}
-                                </span>
-                              )}
-                              {(mov.exit_remarks || mov.exit_notes) && (
-                                <span className="block truncate text-[11px] text-amber-700 dark:text-amber-300/80 font-mono">
-                                  OUT: {mov.exit_remarks || mov.exit_notes}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 dark:text-slate-600 font-mono text-xs">-</span>
-                          )}
                         </td>
 
                         {/* IN Time */}
@@ -1586,6 +1570,26 @@ export const StaffSimpleScreen = () => {
                             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
                               {outTimeStr || 'Pending'}
                             </span>
+                          )}
+                        </td>
+
+                        {/* Remarks (Entry & Exit Notes) — positioned next to OUT Time */}
+                        <td className="py-3.5 px-3 sm:px-4 text-xs">
+                          {mov.remarks || mov.entry_notes || mov.exit_remarks || mov.exit_notes ? (
+                            <div className="space-y-0.5 max-w-[220px]">
+                              {(mov.remarks || mov.entry_notes) && (
+                                <span className="block truncate text-slate-700 dark:text-slate-200 font-medium">
+                                  {mov.remarks || mov.entry_notes}
+                                </span>
+                              )}
+                              {(mov.exit_remarks || mov.exit_notes) && (
+                                <span className="block truncate text-[11px] text-amber-700 dark:text-amber-300/80 font-mono">
+                                  OUT: {mov.exit_remarks || mov.exit_notes}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-600 font-mono text-xs">-</span>
                           )}
                         </td>
                       </tr>

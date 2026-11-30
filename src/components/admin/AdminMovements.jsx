@@ -807,9 +807,19 @@ export const AdminMovements = ({
                       </td>
 
                       {/* Team */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                          {mov.team_name || mov.team || 'Team 1'}
+                      <td className="py-3.5 px-4 whitespace-nowrap text-center">
+                        <span 
+                          className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
+                          title={mov.team_name || mov.team || 'Team 1'}
+                        >
+                          {(() => {
+                            let t = mov.team_name || mov.team || 'Team 1';
+                            if (t.includes(':')) {
+                              t = t.split(':')[0].trim();
+                            }
+                            const match = t.match(/\d+/);
+                            return match ? match[0] : t.replace(/team/i, '').trim() || '1';
+                          })()}
                         </span>
                       </td>
 
