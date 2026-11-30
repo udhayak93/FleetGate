@@ -1,18 +1,29 @@
 // src/components/admin/AdminDashboard.jsx
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
 import { AdminHeader } from './AdminHeader';
 import { AdminOverview } from './AdminOverview';
-import { AdminMovements } from './AdminMovements';
-import { AdminVehicleRegistry } from './AdminVehicleRegistry';
-import { AdminReports } from './AdminReports';
-import { AdminStaffTeams } from './AdminStaffTeams';
-import { AdminStates } from './AdminStates';
-import { AdminTripTiers } from './AdminTripTiers';
-import { AdminAuditLogs } from './AdminAuditLogs';
-import { AdminGatePassModal } from './AdminGatePassModal';
-import { AdminVehicleHistoryDrawer } from './AdminVehicleHistoryDrawer';
+
+// Code-split tabs and heavy drawers for lightning-fast initial load
+const AdminMovements = lazy(() => import('./AdminMovements').then(m => ({ default: m.AdminMovements })));
+const AdminVehicleRegistry = lazy(() => import('./AdminVehicleRegistry').then(m => ({ default: m.AdminVehicleRegistry })));
+const AdminReports = lazy(() => import('./AdminReports').then(m => ({ default: m.AdminReports })));
+const AdminStaffTeams = lazy(() => import('./AdminStaffTeams').then(m => ({ default: m.AdminStaffTeams })));
+const AdminStates = lazy(() => import('./AdminStates').then(m => ({ default: m.AdminStates })));
+const AdminTripTiers = lazy(() => import('./AdminTripTiers').then(m => ({ default: m.AdminTripTiers })));
+const AdminAuditLogs = lazy(() => import('./AdminAuditLogs').then(m => ({ default: m.AdminAuditLogs })));
+const AdminGatePassModal = lazy(() => import('./AdminGatePassModal').then(m => ({ default: m.AdminGatePassModal })));
+const AdminVehicleHistoryDrawer = lazy(() => import('./AdminVehicleHistoryDrawer').then(m => ({ default: m.AdminVehicleHistoryDrawer })));
+
+const TabLoadingFallback = () => (
+  <div className="py-20 flex flex-col items-center justify-center space-y-3">
+    <div className="w-8 h-8 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center animate-pulse">
+      <span className="w-2.5 h-2.5 bg-blue-500 rounded-full" />
+    </div>
+    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Loading module...</span>
+  </div>
+);
 
 export const AdminDashboard = ({ onOpenStaffView }) => {
   const { profile } = useAuth();
@@ -68,111 +79,115 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
       {/* ── MAIN TABBED WORKSPACE ── */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
-        
-        {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
-        {activeTab === 'overview' && (
-          <AdminOverview
-            movements={movements}
-            teams={teams}
-            onNavigateToMovements={() => setActiveTab('movements')}
-            onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
-          />
-        )}
+        <Suspense fallback={<TabLoadingFallback />}>
+          {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
+          {activeTab === 'overview' && (
+            <AdminOverview
+              movements={movements}
+              teams={teams}
+              onNavigateToMovements={() => setActiveTab('movements')}
+              onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+            />
+          )}
 
-        {/* TAB 2: GATE MOVEMENTS & LIVE YARD OPERATIONS */}
-        {activeTab === 'movements' && (
-          <AdminMovements
-            movements={movements}
-            teams={teams}
-            recordEntry={recordEntry}
-            recordExit={recordExit}
-            updateMovement={updateMovement}
-            deleteMovement={deleteMovement}
-            deleteMultipleMovements={deleteMultipleMovements}
-            clearDailyData={clearDailyData}
-            resetAllRecords={resetAllRecords}
-            undoSnapshot={undoSnapshot}
-            restoreMovements={restoreMovements}
-            dismissUndoSnapshot={dismissUndoSnapshot}
-            onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
-            onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
-          />
-        )}
+          {/* TAB 2: GATE MOVEMENTS & LIVE YARD OPERATIONS */}
+          {activeTab === 'movements' && (
+            <AdminMovements
+              movements={movements}
+              teams={teams}
+              recordEntry={recordEntry}
+              recordExit={recordExit}
+              updateMovement={updateMovement}
+              deleteMovement={deleteMovement}
+              deleteMultipleMovements={deleteMultipleMovements}
+              clearDailyData={clearDailyData}
+              resetAllRecords={resetAllRecords}
+              undoSnapshot={undoSnapshot}
+              restoreMovements={restoreMovements}
+              dismissUndoSnapshot={dismissUndoSnapshot}
+              onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
+              onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+            />
+          )}
 
-        {/* TAB 3: CENTRALISED VEHICLE REGISTRY */}
-        {activeTab === 'vehicles' && (
-          <AdminVehicleRegistry
-            movements={movements}
-            onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
-          />
-        )}
+          {/* TAB 3: CENTRALISED VEHICLE REGISTRY */}
+          {activeTab === 'vehicles' && (
+            <AdminVehicleRegistry
+              movements={movements}
+              onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+            />
+          )}
 
-        {/* TAB 4: REPORTS, ANALYTICS & EXPORTS */}
-        {activeTab === 'reports' && (
-          <AdminReports
-            movements={movements}
-            teams={teams}
-          />
-        )}
+          {/* TAB 4: REPORTS, ANALYTICS & EXPORTS */}
+          {activeTab === 'reports' && (
+            <AdminReports
+              movements={movements}
+              teams={teams}
+            />
+          )}
 
-        {/* TAB 5: VEHICLE STATES & TRANSIT JURISDICTIONS */}
-        {activeTab === 'states' && (
-          <AdminStates
-            states={states}
-            movements={movements}
-            addState={addState}
-            updateState={updateState}
-            deleteState={deleteState}
-            setDefaultState={setDefaultState}
-            toggleStateStatus={toggleStateStatus}
-          />
-        )}
+          {/* TAB 5: VEHICLE STATES & TRANSIT JURISDICTIONS */}
+          {activeTab === 'states' && (
+            <AdminStates
+              states={states}
+              movements={movements}
+              addState={addState}
+              updateState={updateState}
+              deleteState={deleteState}
+              setDefaultState={setDefaultState}
+              toggleStateStatus={toggleStateStatus}
+            />
+          )}
 
-        {/* TAB 6: TRIP TIERS & FREQUENCY CONFIGURATION */}
-        {activeTab === 'trip_tiers' && (
-          <AdminTripTiers
-            tripTiers={tripTiers}
-            addTripTier={addTripTier}
-            deleteTripTier={deleteTripTier}
-            resetTripTiers={resetTripTiers}
-            movements={movements}
-          />
-        )}
+          {/* TAB 6: TRIP TIERS & FREQUENCY CONFIGURATION */}
+          {activeTab === 'trip_tiers' && (
+            <AdminTripTiers
+              tripTiers={tripTiers}
+              addTripTier={addTripTier}
+              deleteTripTier={deleteTripTier}
+              resetTripTiers={resetTripTiers}
+              movements={movements}
+            />
+          )}
 
-        {/* TAB 7: STAFF & DUTY TEAMS MANAGEMENT */}
-        {activeTab === 'staff_teams' && (
-          <AdminStaffTeams
-            teams={teams}
-            addTeam={addTeam}
-            updateTeam={updateTeam}
-            deleteTeam={deleteTeam}
-            toggleTeamStatus={toggleTeamStatus}
-          />
-        )}
+          {/* TAB 7: STAFF & DUTY TEAMS MANAGEMENT */}
+          {activeTab === 'staff_teams' && (
+            <AdminStaffTeams
+              teams={teams}
+              addTeam={addTeam}
+              updateTeam={updateTeam}
+              deleteTeam={deleteTeam}
+              toggleTeamStatus={toggleTeamStatus}
+            />
+          )}
 
-        {/* TAB 6: SECURITY AUDIT TRAIL & LOGS */}
-        {activeTab === 'audit' && (
-          <AdminAuditLogs />
-        )}
-
+          {/* TAB 6: SECURITY AUDIT TRAIL & LOGS */}
+          {activeTab === 'audit' && (
+            <AdminAuditLogs />
+          )}
+        </Suspense>
       </main>
 
       {/* ── MODAL 1: OFFICIAL GATE PASS & RECEIPT ── */}
       {selectedGatePassMovement && (
-        <AdminGatePassModal
-          movement={selectedGatePassMovement}
-          onClose={() => setSelectedGatePassMovement(null)}
-        />
+        <Suspense fallback={null}>
+          <AdminGatePassModal
+            movement={selectedGatePassMovement}
+            onClose={() => setSelectedGatePassMovement(null)}
+          />
+        </Suspense>
       )}
 
       {/* ── DRAWER 2: VEHICLE LIFETIME HISTORY ── */}
       {selectedVehicleHistoryPlate && (
-        <AdminVehicleHistoryDrawer
-          plateNumber={selectedVehicleHistoryPlate}
-          movements={movements}
-          onClose={() => setSelectedVehicleHistoryPlate(null)}
-          onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
-        />
+        <Suspense fallback={null}>
+          <AdminVehicleHistoryDrawer
+            plateNumber={selectedVehicleHistoryPlate}
+            movements={movements}
+            onClose={() => setSelectedVehicleHistoryPlate(null)}
+            onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
+          />
+        </Suspense>
       )}
 
       {/* Footer */}

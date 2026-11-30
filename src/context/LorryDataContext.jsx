@@ -170,10 +170,14 @@ export const LorryDataProvider = ({ children }) => {
     setIsSyncing(true);
 
     try {
-      // 1. Fetch from shared backend API (synchronized across all devices)
-      const res = await apiFetch('/api/movements');
-      if (res.ok) {
-        const data = await res.json();
+      // Fetch movements & teams concurrently in a single network round-trip
+      const [resMovements, resTeams] = await Promise.all([
+        apiFetch('/api/movements').catch(err => ({ ok: false, err })),
+        apiFetch('/api/teams').catch(err => ({ ok: false, err }))
+      ]);
+
+      if (resMovements && resMovements.ok) {
+        const data = await resMovements.json();
         if (data.success && Array.isArray(data.movements)) {
           // Normalize server fields to match UI expectations
           const normalized = data.movements.map(m => {
@@ -204,16 +208,14 @@ export const LorryDataProvider = ({ children }) => {
           setSyncStatus('live');
           setLastSyncTime(new Date());
 
-          // Fetch shared teams
-          try {
-            const resTeams = await apiFetch('/api/teams');
-            if (resTeams.ok) {
+          if (resTeams && resTeams.ok) {
+            try {
               const dTeams = await resTeams.json();
               if (dTeams.success && Array.isArray(dTeams.teams) && dTeams.teams.length > 0) {
                 setTeams(dTeams.teams);
               }
-            }
-          } catch (_) {}
+            } catch (_) {}
+          }
 
           setIsSyncing(false);
           return;
