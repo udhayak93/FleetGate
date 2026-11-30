@@ -334,7 +334,7 @@ export const AdminOverview = ({
             </button>
           ))}
 
-          {/* Particular Date Selector */}
+          {/* Calendar Date Selector */}
           <div 
             className={`flex items-center rounded-xl px-2.5 py-1 transition border ${
               dateRangePreset === 'PARTICULAR_DATE'
@@ -348,7 +348,7 @@ export const AdminOverview = ({
                 : 'text-slate-500 dark:text-slate-400'
             }`} />
             <span className="text-[11px] font-bold mr-1.5 whitespace-nowrap">
-              Particular Date:
+              Calendar:
             </span>
             <input
               type="date"
@@ -366,7 +366,7 @@ export const AdminOverview = ({
                   ? 'text-white dark:text-slate-900 font-black'
                   : 'text-slate-700 dark:text-slate-200'
               }`}
-              title="Select particular date for Executive Operations Dashboard"
+              title="Select date via calendar for Executive Operations Dashboard"
             />
           </div>
         </div>
