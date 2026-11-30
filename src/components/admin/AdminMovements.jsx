@@ -1,5 +1,5 @@
 // src/components/admin/AdminMovements.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { format, isToday } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicleFormatter';
@@ -42,12 +42,26 @@ export const AdminMovements = ({
   onOpenGatePass,
   onSelectVehicleHistory
 }) => {
+  // Status filter definitions with Select All capability
+  const STATUS_OPTIONS = [
+    { id: 'INSIDE', label: 'Inside Now' },
+    { id: 'COMPLETED', label: 'Completed (OUT)' },
+    { id: 'MULTI', label: '2+ Trips' },
+    { id: 'LONG_STAY', label: 'Long Stay (>4h)' }
+  ];
+  const ALL_STATUS_IDS = ['INSIDE', 'COMPLETED', 'MULTI', 'LONG_STAY'];
+
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'INSIDE' | 'COMPLETED' | 'MULTI' | 'LONG_STAY'
+  const [isSelectAll, setIsSelectAll] = useState(true);
+  const [selectedStatuses, setSelectedStatuses] = useState(ALL_STATUS_IDS);
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [dateFilterMode, setDateFilterMode] = useState('ALL'); // 'ALL' | 'TODAY' | 'CUSTOM'
   const [customDate, setCustomDate] = useState('');
+
+  // Row Selection State for Movements Table
+  const [selectedRowIds, setSelectedRowIds] = useState(new Set());
+  const selectAllCheckboxRef = useRef(null);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -125,23 +139,31 @@ export const AdminMovements = ({
       list = list.filter(m => getMovementISTDate(m) === customDate);
     }
 
-    // Status Filter
-    if (statusFilter === 'INSIDE') {
-      list = list.filter(m => m.is_active_inside && m.status === 'IN');
-    } else if (statusFilter === 'COMPLETED') {
-      list = list.filter(m => m.status === 'OUT' || Boolean(m.exit_time));
-    } else if (statusFilter === 'MULTI') {
-      list = list.filter(m => {
-        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return (vehicleTripsMap[p] || 0) >= 2;
-      });
-    } else if (statusFilter === 'LONG_STAY') {
-      const now = Date.now();
-      list = list.filter(m => {
-        if (!m.is_active_inside || m.status !== 'IN' || !m.entry_time) return false;
-        const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
-        return hours >= 4;
-      });
+    // Status Filter (Multi-select checkbox supported with Select All)
+    if (!isSelectAll) {
+      if (selectedStatuses.length === 0) {
+        list = [];
+      } else {
+        const now = Date.now();
+        list = list.filter(m => {
+          const isInside = m.is_active_inside && m.status === 'IN';
+          const isCompleted = m.status === 'OUT' || Boolean(m.exit_time);
+          const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+          const isMulti = (vehicleTripsMap[p] || 0) >= 2;
+          let isLongStay = false;
+          if (m.is_active_inside && m.status === 'IN' && m.entry_time) {
+            const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
+            isLongStay = hours >= 4;
+          }
+
+          return (
+            (selectedStatuses.includes('INSIDE') && isInside) ||
+            (selectedStatuses.includes('COMPLETED') && isCompleted) ||
+            (selectedStatuses.includes('MULTI') && isMulti) ||
+            (selectedStatuses.includes('LONG_STAY') && isLongStay)
+          );
+        });
+      }
     }
 
     // Team Filter
@@ -160,7 +182,7 @@ export const AdminMovements = ({
     }
 
     return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
-  }, [movements, dateFilterMode, customDate, todayIST, statusFilter, teamFilter, searchQuery, vehicleTripsMap]);
+  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, selectedStatuses, teamFilter, searchQuery, vehicleTripsMap]);
 
   // Pagination calculation
   const totalPages = Math.ceil(filteredMovements.length / pageSize) || 1;
@@ -168,6 +190,83 @@ export const AdminMovements = ({
     const start = (currentPage - 1) * pageSize;
     return filteredMovements.slice(start, start + pageSize);
   }, [filteredMovements, currentPage, pageSize]);
+
+  // Selected Movements for bulk export/action
+  const selectedMovements = useMemo(() => {
+    return filteredMovements.filter(m => selectedRowIds.has(m.id));
+  }, [filteredMovements, selectedRowIds]);
+
+  const isAllRowsSelected = useMemo(() => {
+    if (paginatedMovements.length === 0) return false;
+    return paginatedMovements.every(m => selectedRowIds.has(m.id));
+  }, [paginatedMovements, selectedRowIds]);
+
+  const isSomeRowsSelected = useMemo(() => {
+    return selectedRowIds.size > 0 && !isAllRowsSelected;
+  }, [selectedRowIds, isAllRowsSelected]);
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = isSomeRowsSelected;
+    }
+  }, [isSomeRowsSelected]);
+
+  const handleToggleSelectAllRows = () => {
+    if (isAllRowsSelected) {
+      setSelectedRowIds(prev => {
+        const next = new Set(prev);
+        paginatedMovements.forEach(m => next.delete(m.id));
+        return next;
+      });
+    } else {
+      setSelectedRowIds(prev => {
+        const next = new Set(prev);
+        paginatedMovements.forEach(m => next.add(m.id));
+        return next;
+      });
+    }
+  };
+
+  const handleToggleRow = (id) => {
+    setSelectedRowIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAll = (e) => {
+    const nextVal = e.target.checked;
+    setIsSelectAll(nextVal);
+    if (nextVal) {
+      setSelectedStatuses(ALL_STATUS_IDS);
+    } else {
+      setSelectedStatuses([]);
+    }
+    setCurrentPage(1);
+  };
+
+  const handleToggleStatus = (statusId) => {
+    let next;
+    if (isSelectAll) {
+      next = ALL_STATUS_IDS.filter(id => id !== statusId);
+      setIsSelectAll(false);
+    } else if (selectedStatuses.includes(statusId)) {
+      next = selectedStatuses.filter(id => id !== statusId);
+      setIsSelectAll(false);
+    } else {
+      next = [...selectedStatuses, statusId];
+      if (next.length === ALL_STATUS_IDS.length) {
+        setIsSelectAll(true);
+      }
+    }
+    setSelectedStatuses(next);
+    setCurrentPage(1);
+  };
 
   // Handle Quick Force OUT (1-click exit)
   const handleQuickCheckout = async (mov) => {
@@ -364,11 +463,12 @@ export const AdminMovements = ({
           {/* Export CSV Button */}
           <button
             type="button"
-            onClick={() => exportMovementsToCSV(filteredMovements)}
+            onClick={() => exportMovementsToCSV(selectedRowIds.size > 0 ? selectedMovements : filteredMovements)}
             className="flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+            title={selectedRowIds.size > 0 ? `Export ${selectedRowIds.size} selected records` : 'Export all filtered movements'}
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>{selectedRowIds.size > 0 ? `Export Selected (${selectedRowIds.size})` : 'Export CSV'}</span>
           </button>
 
           {/* Clear Today's Data Button */}
@@ -453,31 +553,54 @@ export const AdminMovements = ({
           </div>
         </div>
 
-        {/* Row 2: Status & Team Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-          {/* Status Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Status:</span>
-            {[
-              { id: 'ALL', label: 'All Records' },
-              { id: 'INSIDE', label: 'Inside Now' },
-              { id: 'COMPLETED', label: 'Completed (OUT)' },
-              { id: 'MULTI', label: '2+ Trips' },
-              { id: 'LONG_STAY', label: 'Long Stay (>4h)' }
-            ].map(s => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => { setStatusFilter(s.id); setCurrentPage(1); }}
-                className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-[11px] ${
-                  statusFilter === s.id
-                    ? 'bg-amber-500 text-slate-950 font-black'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
+        {/* Row 2: Status Checkboxes with "Select All" & Team Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+          {/* Status Checkbox Filter Group with "Select All" */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="text-[10px] uppercase font-bold text-slate-400 mr-0.5 flex items-center space-x-1">
+              <Filter className="w-3 h-3 text-slate-400" />
+              <span>Status Filter:</span>
+            </span>
+
+            {/* Select All Checkbox in Movement Filter Option */}
+            <label className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
+              isSelectAll
+                ? 'bg-amber-500 text-slate-950 border-amber-500 font-black shadow-xs ring-2 ring-amber-500/20'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+            }`}>
+              <input
+                type="checkbox"
+                checked={isSelectAll}
+                onChange={handleToggleSelectAll}
+                className="w-3.5 h-3.5 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+              />
+              <span>Select All</span>
+            </label>
+
+            {/* Individual Status Filter Checkboxes */}
+            {STATUS_OPTIONS.map(s => {
+              const isChecked = isSelectAll || selectedStatuses.includes(s.id);
+              return (
+                <label
+                  key={s.id}
+                  className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
+                    isChecked && !isSelectAll
+                      ? 'bg-amber-500/15 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-400/50 dark:border-amber-500/40 shadow-xs'
+                      : isChecked && isSelectAll
+                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                      : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:border-slate-300 opacity-60'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => handleToggleStatus(s.id)}
+                    className="w-3.5 h-3.5 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                  />
+                  <span>{s.label}</span>
+                </label>
+              );
+            })}
           </div>
 
           {/* Team Filter Dropdown */}
@@ -499,12 +622,51 @@ export const AdminMovements = ({
 
       </div>
 
+      {/* Selected Rows Bulk Action Banner */}
+      {selectedRowIds.size > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs animate-in fade-in duration-150">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <span className="font-bold text-amber-900 dark:text-amber-200">
+              {selectedRowIds.size} of {filteredMovements.length} movements selected
+            </span>
+          </div>
+          <div className="flex items-center space-x-2">
+            <button
+              type="button"
+              onClick={() => exportMovementsToCSV(selectedMovements, `FleetGate_Selected_Movements_${selectedRowIds.size}`)}
+              className="flex items-center space-x-1.5 px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Selected ({selectedRowIds.size}) CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedRowIds(new Set())}
+              className="text-amber-700 dark:text-amber-300 hover:underline font-bold text-xs ml-2 cursor-pointer"
+            >
+              Deselect All
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── MOVEMENTS TABLE ── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm border-collapse">
             <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
+                <th className="py-3 px-3 w-10 text-center">
+                  <input
+                    ref={selectAllCheckboxRef}
+                    type="checkbox"
+                    title="Select All visible rows"
+                    checked={isAllRowsSelected}
+                    onChange={handleToggleSelectAllRows}
+                    className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                  />
+                </th>
                 <th className="py-3 px-4">Vehicle Plate</th>
                 <th className="py-3 px-4">Duty Team</th>
                 <th className="py-3 px-4">Trip #</th>
@@ -519,7 +681,7 @@ export const AdminMovements = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
                     No movement records matching selected filters.
                   </td>
                 </tr>
@@ -542,9 +704,21 @@ export const AdminMovements = ({
                     }
                   }
 
+                  const isRowSelected = selectedRowIds.has(mov.id);
+
                   return (
-                    <tr key={mov.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                    <tr key={mov.id} className={`transition ${isRowSelected ? 'bg-amber-500/10 dark:bg-amber-500/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
                       
+                      {/* Row Checkbox */}
+                      <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={isRowSelected}
+                          onChange={() => handleToggleRow(mov.id)}
+                          className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                        />
+                      </td>
+
                       {/* Plate */}
                       <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
                         <button
