@@ -10,6 +10,17 @@ const LorryDataContext = createContext(undefined);
 const LOCAL_CACHE_KEY = 'fleetgate_cached_movements';
 const LOCAL_TEAMS_KEY = 'fleetgate_cached_teams';
 const LOCAL_STATES_KEY = 'fleetgate_cached_states';
+const LOCAL_TRIP_TIERS_KEY = 'fleetgate_cached_trip_tiers';
+
+export const INITIAL_TRIP_TIERS = [
+  { tier: 1, label: '1st Trip', is_system: true, is_active: true },
+  { tier: 2, label: '2nd Trip', is_system: true, is_active: true },
+  { tier: 3, label: '3rd Trip', is_system: true, is_active: true },
+  { tier: 4, label: '4th Trip', is_system: true, is_active: true },
+  { tier: 5, label: '5th Trip', is_system: true, is_active: true },
+  { tier: 6, label: '6th Trip', is_system: true, is_active: true },
+  { tier: 7, label: '7th Trip', is_system: true, is_active: true }
+];
 
 export const INITIAL_STATES = [
   { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true, description: 'Default Operating State' },
@@ -84,6 +95,18 @@ export const LorryDataProvider = ({ children }) => {
     return INITIAL_STATES;
   });
 
+  // Configured Trip Tiers (1st through 7th default, customizable in Admin Panel)
+  const [tripTiers, setTripTiers] = useState(() => {
+    try {
+      const cached = localStorage.getItem(LOCAL_TRIP_TIERS_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length >= 7) return parsed;
+      }
+    } catch (_) {}
+    return INITIAL_TRIP_TIERS;
+  });
+
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('live'); // 'live' | 'syncing' | 'offline' | 'error'
@@ -107,6 +130,12 @@ export const LorryDataProvider = ({ children }) => {
       localStorage.setItem(LOCAL_STATES_KEY, JSON.stringify(states));
     } catch (_) {}
   }, [states]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_TRIP_TIERS_KEY, JSON.stringify(tripTiers));
+    } catch (_) {}
+  }, [tripTiers]);
 
   // ============================================================================
   // SHARED CLOUD FETCH & SYNC
@@ -731,6 +760,32 @@ export const LorryDataProvider = ({ children }) => {
     }));
   };
 
+  // Trip Tiers Management (Default 1-7, customizable extra tiers in Admin Panel)
+  const addTripTier = (customTier = null, customLabel = '') => {
+    setTripTiers(prev => {
+      const nextTierNum = customTier ? parseInt(customTier, 10) : Math.max(...prev.map(t => t.tier), 7) + 1;
+      if (prev.some(t => t.tier === nextTierNum)) {
+        throw new Error(`Trip Tier ${nextTierNum} already exists.`);
+      }
+      const label = customLabel || `${nextTierNum}${nextTierNum === 1 ? 'st' : nextTierNum === 2 ? 'nd' : nextTierNum === 3 ? 'rd' : 'th'} Trip`;
+      const newTiers = [...prev, { tier: nextTierNum, label, is_system: false, is_active: true }];
+      newTiers.sort((a, b) => a.tier - b.tier);
+      return newTiers;
+    });
+  };
+
+  const deleteTripTier = (tierNumber) => {
+    const num = parseInt(tierNumber, 10);
+    if (num <= 7) {
+      throw new Error('System standard tiers (1st to 7th trips) cannot be deleted.');
+    }
+    setTripTiers(prev => prev.filter(t => t.tier !== num));
+  };
+
+  const resetTripTiers = () => {
+    setTripTiers(INITIAL_TRIP_TIERS);
+  };
+
   // Lorries mock list for directory fallback
   const lorries = useMemo(() => {
     const map = new Map();
@@ -779,7 +834,11 @@ export const LorryDataProvider = ({ children }) => {
         updateState,
         deleteState,
         setDefaultState,
-        toggleStateStatus
+        toggleStateStatus,
+        tripTiers,
+        addTripTier,
+        deleteTripTier,
+        resetTripTiers
       }}
     >
       {children}

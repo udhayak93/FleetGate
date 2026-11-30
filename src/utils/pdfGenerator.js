@@ -99,43 +99,49 @@ export function generateDailyReportPDF(dailyReport) {
     doc.text(kpi.value, x + cardWidth / 2, kpiY + 12.5, { align: 'center' });
   });
 
-  // ── Section 2: Trip-Wise Vehicle Count Category Table (With Standard 5 Colors) ──
+  // ── Section 2: Trip-Wise Vehicle Count Category Table (Distinct Tiers 1-7+) ──
   const categoryY = kpiY + cardHeight + 4;
 
   const pct = (val) => totalUniqueVehicles > 0 ? `${Math.round((val / totalUniqueVehicles) * 100)}%` : '0%';
 
-  const categoryTableData = [
-    [
-      '1st Trip (Single Visit)',
-      `${tripCategories.trips1} vehicles`,
-      pct(tripCategories.trips1),
-      'Vehicles that completed exactly 1 trip today'
-    ],
-    [
-      '2nd Trip (Double Visit)',
-      `${tripCategories.trips2} vehicles`,
-      pct(tripCategories.trips2),
-      'Vehicles that completed exactly 2 trips today'
-    ],
-    [
-      '3rd Trip (Triple Visit)',
-      `${tripCategories.trips3} vehicles`,
-      pct(tripCategories.trips3),
-      'Vehicles that completed exactly 3 trips today'
-    ],
-    [
-      '4th Trip (Quad Visit)',
-      `${tripCategories.trips4} vehicles`,
-      pct(tripCategories.trips4),
-      'Vehicles that completed exactly 4 trips today'
-    ],
-    [
-      '5th Trip & Above (Frequent)',
-      `${tripCategories.trips5Plus} vehicles`,
-      pct(tripCategories.trips5Plus),
-      'Vehicles that completed 5 or more trips today'
-    ]
-  ];
+  const maxT = tripCategories?.maxTier || 7;
+  const categoryTableData = [];
+
+  for (let t = 1; t <= maxT; t++) {
+    const ordinal = t === 1 ? '1st' : t === 2 ? '2nd' : t === 3 ? '3rd' : `${t}th`;
+    const count = (tripCategories?.tierCounts?.[t] ?? (
+      t === 1 ? tripCategories?.trips1 :
+      t === 2 ? tripCategories?.trips2 :
+      t === 3 ? tripCategories?.trips3 :
+      t === 4 ? tripCategories?.trips4 :
+      t === 5 ? tripCategories?.trips5 :
+      t === 6 ? tripCategories?.trips6 :
+      t === 7 ? tripCategories?.trips7 : 0
+    )) || 0;
+    const desc = t === 1 ? 'Vehicles that completed exactly 1 trip today' :
+                 t === 2 ? 'Vehicles that completed exactly 2 trips today' :
+                 t === 3 ? 'Vehicles that completed exactly 3 trips today' :
+                 t === 4 ? 'Vehicles that completed exactly 4 trips today' :
+                 t === 5 ? 'Vehicles that completed exactly 5 trips today' :
+                 t === 6 ? 'Vehicles that completed exactly 6 trips today' :
+                 t === 7 ? 'Vehicles that completed exactly 7 trips today' :
+                 `Vehicles that completed exactly ${t} trips today`;
+    categoryTableData.push([
+      `${ordinal} Trip`,
+      `${count} vehicles`,
+      pct(count),
+      desc
+    ]);
+  }
+
+  if (tripCategories?.trips8Plus > 0) {
+    categoryTableData.push([
+      `${maxT + 1}+ Trips (Extended)`,
+      `${tripCategories.trips8Plus} vehicles`,
+      pct(tripCategories.trips8Plus),
+      `Vehicles that completed ${maxT + 1} or more trips today`
+    ]);
+  }
 
   autoTable(doc, {
     startY: categoryY,
@@ -164,13 +170,22 @@ export function generateDailyReportPDF(dailyReport) {
       3: { fontStyle: 'normal', textColor: [100, 116, 139] }
     },
     didParseCell: (data) => {
-      // Apply standard 5 distinct colors to category rows
+      // Apply distinct colors to category rows
       if (data.section === 'body' && data.column.index === 0) {
-        if (data.row.index === 0) data.cell.styles.textColor = [37, 99, 235]; // Blue
-        else if (data.row.index === 1) data.cell.styles.textColor = [16, 185, 129]; // Green
-        else if (data.row.index === 2) data.cell.styles.textColor = [147, 51, 234]; // Purple
-        else if (data.row.index === 3) data.cell.styles.textColor = [249, 115, 22]; // Orange
-        else if (data.row.index === 4) data.cell.styles.textColor = [20, 184, 166]; // Teal
+        const tierColors = [
+          [37, 99, 235],  // 1st Blue
+          [16, 185, 129], // 2nd Emerald
+          [147, 51, 234], // 3rd Purple
+          [249, 115, 22], // 4th Orange
+          [20, 184, 166], // 5th Teal
+          [6, 182, 212],  // 6th Cyan
+          [99, 102, 241], // 7th Indigo
+          [244, 63, 94],  // 8th Rose
+          [245, 158, 11], // 9th Amber
+          [217, 70, 239]  // 10th Fuchsia
+        ];
+        const clr = tierColors[data.row.index % tierColors.length];
+        if (clr) data.cell.styles.textColor = clr;
       }
     },
     alternateRowStyles: {

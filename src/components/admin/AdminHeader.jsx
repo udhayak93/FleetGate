@@ -17,7 +17,8 @@ import {
   Clock,
   CheckCircle2,
   X,
-  MapPin
+  MapPin,
+  TrendingUp
 } from 'lucide-react';
 
 export const AdminHeader = ({ 
@@ -60,6 +61,7 @@ export const AdminHeader = ({
     { id: 'vehicles', label: 'Vehicle Registry', icon: Database },
     { id: 'reports', label: 'Reports & Export', icon: FileSpreadsheet },
     { id: 'states', label: 'Vehicle States', icon: MapPin },
+    { id: 'trip_tiers', label: 'Trip Tiers', icon: TrendingUp },
     { id: 'staff_teams', label: 'Staff & Teams', icon: Users },
     { id: 'audit', label: 'Audit Trail', icon: ShieldCheck }
   ];

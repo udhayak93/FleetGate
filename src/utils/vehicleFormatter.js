@@ -220,6 +220,20 @@ export function formatLorryNumber(value) {
 }
 
 /**
+ * Helper to get English ordinal suffix for any number: 1 -> "st", 2 -> "nd", 3 -> "rd", etc.
+ */
+export function getTripOrdinal(tripNumber) {
+  const n = parseInt(tripNumber, 10);
+  if (!n) return 'th';
+  const j = n % 10;
+  const k = n % 100;
+  if (j === 1 && k !== 11) return 'st';
+  if (j === 2 && k !== 12) return 'nd';
+  if (j === 3 && k !== 13) return 'rd';
+  return 'th';
+}
+
+/**
  * Helper to get ordinal trip label: 1 -> "1st Trip", 2 -> "2nd Trip", 3 -> "3rd Trip", etc.
  */
 export function getTripLabel(tripNumber) {
@@ -284,13 +298,63 @@ export const TRIP_COLORS = {
   },
   5: {
     name: 'Teal',
-    label: '5+ Trips',
+    label: '5th Trip',
     badge: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/80',
     text: 'text-teal-600 dark:text-teal-400',
     border: 'border-teal-200 dark:border-teal-800/70',
     cardBg: 'bg-teal-50/50 dark:bg-teal-950/30',
     rgb: [20, 184, 166],
     textRgb: [15, 118, 110]
+  },
+  6: {
+    name: 'Cyan',
+    label: '6th Trip',
+    badge: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800/80',
+    text: 'text-cyan-600 dark:text-cyan-400',
+    border: 'border-cyan-200 dark:border-cyan-800/70',
+    cardBg: 'bg-cyan-50/50 dark:bg-cyan-950/30',
+    rgb: [6, 182, 212],
+    textRgb: [14, 116, 144]
+  },
+  7: {
+    name: 'Indigo',
+    label: '7th Trip',
+    badge: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/80',
+    text: 'text-indigo-600 dark:text-indigo-400',
+    border: 'border-indigo-200 dark:border-indigo-800/70',
+    cardBg: 'bg-indigo-50/50 dark:bg-indigo-950/30',
+    rgb: [99, 102, 241],
+    textRgb: [67, 56, 202]
+  },
+  8: {
+    name: 'Rose',
+    label: '8th Trip',
+    badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/80',
+    text: 'text-rose-600 dark:text-rose-400',
+    border: 'border-rose-200 dark:border-rose-800/70',
+    cardBg: 'bg-rose-50/50 dark:bg-rose-950/30',
+    rgb: [244, 63, 94],
+    textRgb: [190, 18, 60]
+  },
+  9: {
+    name: 'Amber',
+    label: '9th Trip',
+    badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/80',
+    text: 'text-amber-600 dark:text-amber-400',
+    border: 'border-amber-200 dark:border-amber-800/70',
+    cardBg: 'bg-amber-50/50 dark:bg-amber-950/30',
+    rgb: [245, 158, 11],
+    textRgb: [180, 83, 9]
+  },
+  10: {
+    name: 'Fuchsia',
+    label: '10th Trip',
+    badge: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-950/60 dark:text-fuchsia-300 dark:border-fuchsia-800/80',
+    text: 'text-fuchsia-600 dark:text-fuchsia-400',
+    border: 'border-fuchsia-200 dark:border-fuchsia-800/70',
+    cardBg: 'bg-fuchsia-50/50 dark:bg-fuchsia-950/30',
+    rgb: [217, 70, 239],
+    textRgb: [162, 28, 175]
   }
 };
 
@@ -300,10 +364,12 @@ export const TRIP_COLORS = {
 export function getTripColorConfig(tripNumber) {
   const n = parseInt(tripNumber, 10);
   if (!n || n <= 1) return TRIP_COLORS[1];
-  if (n === 2) return TRIP_COLORS[2];
-  if (n === 3) return TRIP_COLORS[3];
-  if (n === 4) return TRIP_COLORS[4];
-  return TRIP_COLORS[5];
+  if (TRIP_COLORS[n]) return TRIP_COLORS[n];
+  const cycle = ((n - 1) % 10) + 1;
+  return {
+    ...TRIP_COLORS[cycle],
+    label: `${n}th Trip`
+  };
 }
 
 /**

@@ -9,7 +9,9 @@ import {
   getTripLabel, 
   getTripBadgeStyle,
   replaceStateInPlate,
-  extractStateFromPlate
+  extractStateFromPlate,
+  getTripColorConfig,
+  getTripOrdinal
 } from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
@@ -28,6 +30,7 @@ export const StaffSimpleScreen = () => {
     activeLorries = [],
     teams = [],
     states = [],
+    tripTiers = [],
     checkLorryInsideStatus, 
     getLorryTripInfo, 
     recordEntry, 
@@ -161,8 +164,8 @@ export const StaffSimpleScreen = () => {
   };
 
   const staffDailyReport = useMemo(() => {
-    return calculateDailyReport(movements, dailyReportDate);
-  }, [movements, dailyReportDate]);
+    return calculateDailyReport(movements, dailyReportDate, tripTiers);
+  }, [movements, dailyReportDate, tripTiers]);
 
   const handleDownloadStaffDailyPDF = () => {
     try {
@@ -338,6 +341,12 @@ export const StaffSimpleScreen = () => {
       list = list.filter(m => {
         const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 4;
+      });
+    } else if (selectedTripFilter === 'OVERFLOW') {
+      const maxT = staffDailyReport?.tripCategories?.maxTier || 7;
+      list = list.filter(m => {
+        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) > maxT;
       });
     } else if (typeof selectedTripFilter === 'number') {
       list = list.filter(m => {
@@ -960,7 +969,9 @@ export const StaffSimpleScreen = () => {
                 <span className="text-slate-900 dark:text-white font-black uppercase tracking-wider text-xs sm:text-sm">
                   {selectedTripFilter !== 'ALL'
                     ? typeof selectedTripFilter === 'number'
-                      ? `${selectedTripFilter}${selectedTripFilter === 1 ? 'st' : selectedTripFilter === 2 ? 'nd' : selectedTripFilter === 3 ? 'rd' : 'th'} Trip Vehicle Details`
+                      ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip Vehicle Details`
+                      : selectedTripFilter === 'OVERFLOW'
+                      ? `${(staffDailyReport?.tripCategories?.maxTier || 7) + 1}+ Trips Vehicle Details`
                       : '2+ Trips Vehicle Details'
                     : selectedRecordsDate === todayIST
                     ? "Today's Lorry Records"
@@ -1057,87 +1068,57 @@ export const StaffSimpleScreen = () => {
                   All ({vehicleTripBreakdown.totalUniqueVehicles})
                 </button>
 
-                {/* 1st Trip Vehicles */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTripFilter(selectedTripFilter === 1 ? 'ALL' : 1);
-                    setActiveFilter('ALL');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
-                    selectedTripFilter === 1
-                      ? 'bg-blue-600 text-white font-extrabold shadow-sm ring-2 ring-blue-400/50'
-                      : 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-                  }`}
-                >
-                  <span>1st Trip</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
-                    selectedTripFilter === 1 ? 'bg-blue-700 text-white' : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300'
-                  }`}>
-                    {vehicleTripBreakdown.tripBuckets[1]?.length || 0}
-                  </span>
-                </button>
+                {/* Dynamic Trip Tier Filters (1st to 7th Trips, plus any custom admin tiers) */}
+                {tripTiers.map(tier => {
+                  const count = vehicleTripBreakdown.tripBuckets[tier.tier]?.length || 0;
+                  const isSelected = selectedTripFilter === tier.tier;
+                  const colorCfg = getTripColorConfig(tier.tier);
 
-                {/* 2nd Trip Vehicles */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTripFilter(selectedTripFilter === 2 ? 'ALL' : 2);
-                    setActiveFilter('ALL');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
-                    selectedTripFilter === 2
-                      ? 'bg-purple-600 text-white font-extrabold shadow-sm ring-2 ring-purple-400/50'
-                      : 'bg-white dark:bg-slate-800 text-purple-700 dark:text-purple-400 border border-purple-200 dark:border-purple-800/60 hover:bg-purple-50 dark:hover:bg-purple-950/40'
-                  }`}
-                >
-                  <span>2nd Trip</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
-                    selectedTripFilter === 2 ? 'bg-purple-700 text-white' : 'bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300'
-                  }`}>
-                    {vehicleTripBreakdown.tripBuckets[2]?.length || 0}
-                  </span>
-                </button>
+                  // Show tier button if tier <= 3 OR if there are vehicles in this bucket
+                  if (tier.tier > 3 && count === 0) return null;
 
-                {/* 3rd Trip Vehicles */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTripFilter(selectedTripFilter === 3 ? 'ALL' : 3);
-                    setActiveFilter('ALL');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
-                    selectedTripFilter === 3
-                      ? 'bg-amber-500 text-slate-950 font-extrabold shadow-sm ring-2 ring-amber-300/50'
-                      : 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/60 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                  }`}
-                >
-                  <span>3rd Trip</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
-                    selectedTripFilter === 3 ? 'bg-amber-600 text-slate-950' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
-                  }`}>
-                    {vehicleTripBreakdown.tripBuckets[3]?.length || 0}
-                  </span>
-                </button>
+                  return (
+                    <button
+                      key={tier.tier}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTripFilter(isSelected ? 'ALL' : tier.tier);
+                        setActiveFilter('ALL');
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                        isSelected
+                          ? `${colorCfg.badge} font-extrabold shadow-sm ring-2 ring-amber-400/50`
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/60'
+                      }`}
+                    >
+                      <span>{tier.tier}{getTripOrdinal(tier.tier)} Trip</span>
+                      <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                        isSelected ? 'bg-black/20 text-current' : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}>
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
 
-                {/* 4+ Trips if any */}
-                {Object.keys(vehicleTripBreakdown.tripBuckets).some(k => Number(k) >= 4) && (
+                {/* Overflow if any vehicles exceed maximum configured tier */}
+                {Object.keys(vehicleTripBreakdown.tripBuckets).some(k => Number(k) > Math.max(...tripTiers.map(t => t.tier), 7)) && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedTripFilter(selectedTripFilter === '4_PLUS' ? 'ALL' : '4_PLUS');
+                      setSelectedTripFilter(selectedTripFilter === 'OVERFLOW' ? 'ALL' : 'OVERFLOW');
                       setActiveFilter('ALL');
                     }}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
-                      selectedTripFilter === '4_PLUS'
+                      selectedTripFilter === 'OVERFLOW'
                         ? 'bg-rose-600 text-white font-extrabold shadow-sm ring-2 ring-rose-400/50'
                         : 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
                     }`}
                   >
-                    <span>4+ Trips</span>
+                    <span>{Math.max(...tripTiers.map(t => t.tier), 7) + 1}+ Trips</span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300">
                       {Object.entries(vehicleTripBreakdown.tripBuckets)
-                        .filter(([k]) => Number(k) >= 4)
+                        .filter(([k]) => Number(k) > Math.max(...tripTiers.map(t => t.tier), 7))
                         .reduce((sum, [_, arr]) => sum + arr.length, 0)}
                     </span>
                   </button>
@@ -1462,51 +1443,66 @@ export const StaffSimpleScreen = () => {
               <span className="text-[10px] text-slate-400 italic">Each vehicle counted once in final category</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5">
-              {/* Trip 1 - Blue */}
-              <div className="bg-blue-50/50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 rounded-xl p-2.5 text-center transition-colors">
-                <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">1st Trip</div>
-                <div className="text-lg sm:text-xl font-black text-blue-700 dark:text-blue-300 mt-0.5">
-                  {staffDailyReport.tripCategories.trips1}
-                </div>
-                <div className="text-[9px] text-blue-500/80 dark:text-blue-400/70">Vehicles (1 trip only)</div>
-              </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-2.5">
+              {tripTiers.map((tier) => {
+                const count = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
+                  tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
+                  tier.tier === 2 ? staffDailyReport?.tripCategories?.trips2 :
+                  tier.tier === 3 ? staffDailyReport?.tripCategories?.trips3 :
+                  tier.tier === 4 ? staffDailyReport?.tripCategories?.trips4 :
+                  tier.tier === 5 ? staffDailyReport?.tripCategories?.trips5 :
+                  tier.tier === 6 ? staffDailyReport?.tripCategories?.trips6 :
+                  tier.tier === 7 ? staffDailyReport?.tripCategories?.trips7 : 0
+                )) || 0;
+                const colorCfg = getTripColorConfig(tier.tier);
+                const isSelected = selectedTripFilter === tier.tier;
 
-              {/* Trip 2 - Green */}
-              <div className="bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl p-2.5 text-center transition-colors">
-                <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">2nd Trip</div>
-                <div className="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
-                  {staffDailyReport.tripCategories.trips2}
-                </div>
-                <div className="text-[9px] text-emerald-500/80 dark:text-emerald-400/70">Vehicles (2 trips only)</div>
-              </div>
+                return (
+                  <button
+                    key={tier.tier}
+                    type="button"
+                    onClick={() => {
+                      setSelectedTripFilter(isSelected ? 'ALL' : tier.tier);
+                      setActiveFilter('ALL');
+                    }}
+                    className={`rounded-xl p-2.5 text-center transition-all cursor-pointer border ${colorCfg.card} ${
+                      isSelected ? 'ring-2 ring-amber-400 shadow-md scale-[1.02]' : 'hover:scale-[1.01]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-wider">{tier.label}</div>
+                    <div className="text-lg sm:text-xl font-black mt-0.5">
+                      {count}
+                    </div>
+                    <div className="text-[9px] opacity-80">
+                      {count === 1 ? '1 vehicle' : `${count} vehicles`}
+                    </div>
+                  </button>
+                );
+              })}
 
-              {/* Trip 3 - Purple */}
-              <div className="bg-purple-50/50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/70 rounded-xl p-2.5 text-center transition-colors">
-                <div className="text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">3rd Trip</div>
-                <div className="text-lg sm:text-xl font-black text-purple-700 dark:text-purple-300 mt-0.5">
-                  {staffDailyReport.tripCategories.trips3}
-                </div>
-                <div className="text-[9px] text-purple-500/80 dark:text-purple-400/70">Vehicles (3 trips only)</div>
-              </div>
-
-              {/* Trip 4 - Orange */}
-              <div className="bg-orange-50/50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800/70 rounded-xl p-2.5 text-center transition-colors">
-                <div className="text-[10px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">4th Trip</div>
-                <div className="text-lg sm:text-xl font-black text-orange-700 dark:text-orange-300 mt-0.5">
-                  {staffDailyReport.tripCategories.trips4}
-                </div>
-                <div className="text-[9px] text-orange-500/80 dark:text-orange-400/70">Vehicles (4 trips only)</div>
-              </div>
-
-              {/* Trip 5+ - Teal */}
-              <div className="col-span-2 sm:col-span-1 bg-teal-50/50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/70 rounded-xl p-2.5 text-center transition-colors">
-                <div className="text-[10px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wider">5+ Trips</div>
-                <div className="text-lg sm:text-xl font-black text-teal-700 dark:text-teal-300 mt-0.5">
-                  {staffDailyReport.tripCategories.trips5Plus}
-                </div>
-                <div className="text-[9px] text-teal-500/80 dark:text-teal-400/70">5 or more trips</div>
-              </div>
+              {/* Overflow tier card if any vehicles exceed configured max tier */}
+              {staffDailyReport.tripCategories.trips8Plus > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTripFilter(selectedTripFilter === 'OVERFLOW' ? 'ALL' : 'OVERFLOW');
+                    setActiveFilter('ALL');
+                  }}
+                  className={`col-span-2 sm:col-span-1 rounded-xl p-2.5 text-center transition-all cursor-pointer border bg-rose-50/50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 ${
+                    selectedTripFilter === 'OVERFLOW' ? 'ring-2 ring-rose-400 shadow-md scale-[1.02]' : 'hover:scale-[1.01]'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-wider">
+                    {(staffDailyReport.tripCategories.maxTier || 7) + 1}+ Trips
+                  </div>
+                  <div className="text-lg sm:text-xl font-black mt-0.5">
+                    {staffDailyReport.tripCategories.trips8Plus}
+                  </div>
+                  <div className="text-[9px] opacity-80">
+                    Exceeding tiers
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>

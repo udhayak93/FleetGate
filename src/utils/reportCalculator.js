@@ -156,14 +156,31 @@ export function calculateDailyReport(movements, selectedDateStr) {
   let trips2 = 0; // exactly 2 trips
   let trips3 = 0; // exactly 3 trips
   let trips4 = 0; // exactly 4 trips
-  let trips5Plus = 0; // 5 or more trips
+  let trips5 = 0; // exactly 5 trips
+  let trips6 = 0; // exactly 6 trips
+  let trips7 = 0; // exactly 7 trips
+  let trips8Plus = 0; // 8 or more trips
+  let trips5Plus = 0; // 5 or more trips (backward compatibility)
+  const tierCounts = {};
+
+  const activeTiers = Array.isArray(customTripTiers) && customTripTiers.length > 0
+    ? customTripTiers
+    : [1, 2, 3, 4, 5, 6, 7];
+  const maxTier = Math.max(...activeTiers.map(t => typeof t === 'number' ? t : (t.tier || 1)), 7);
 
   vehicleWiseRows.forEach(v => {
-    if (v.total_trips === 1) trips1++;
-    else if (v.total_trips === 2) trips2++;
-    else if (v.total_trips === 3) trips3++;
-    else if (v.total_trips === 4) trips4++;
-    else if (v.total_trips >= 5) trips5Plus++;
+    const t = v.total_trips;
+    tierCounts[t] = (tierCounts[t] || 0) + 1;
+    if (t === 1) trips1++;
+    else if (t === 2) trips2++;
+    else if (t === 3) trips3++;
+    else if (t === 4) trips4++;
+    else if (t === 5) trips5++;
+    else if (t === 6) trips6++;
+    else if (t === 7) trips7++;
+    
+    if (t >= 5) trips5Plus++;
+    if (t > maxTier) trips8Plus++;
   });
 
   const totalUniqueVehicles = vehicleWiseRows.length;
@@ -184,7 +201,7 @@ export function calculateDailyReport(movements, selectedDateStr) {
   });
 
   // Calculate 2+ Trips and Inside Now for the selected date
-  const multiTripVehiclesCount = trips2 + trips3 + trips4 + trips5Plus;
+  const multiTripVehiclesCount = totalUniqueVehicles - trips1;
   const insideNowCount = pendingOut;
 
   // Build sorted individual lorry records with accurate visit trip numbers
@@ -245,7 +262,13 @@ export function calculateDailyReport(movements, selectedDateStr) {
       trips2,
       trips3,
       trips4,
-      trips5Plus
+      trips5,
+      trips6,
+      trips7,
+      trips8Plus,
+      trips5Plus,
+      tierCounts,
+      maxTier
     },
     vehicleWiseRows,
     individualRecords,
@@ -331,14 +354,26 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr) {
   let trips2 = 0;
   let trips3 = 0;
   let trips4 = 0;
+  let trips5 = 0;
+  let trips6 = 0;
+  let trips7 = 0;
+  let trips8Plus = 0;
   let trips5Plus = 0;
+  const tierCounts = {};
 
   vehicleSummaries.forEach(v => {
-    if (v.total_trips === 1) trips1++;
-    else if (v.total_trips === 2) trips2++;
-    else if (v.total_trips === 3) trips3++;
-    else if (v.total_trips === 4) trips4++;
-    else if (v.total_trips >= 5) trips5Plus++;
+    const t = v.total_trips;
+    tierCounts[t] = (tierCounts[t] || 0) + 1;
+    if (t === 1) trips1++;
+    else if (t === 2) trips2++;
+    else if (t === 3) trips3++;
+    else if (t === 4) trips4++;
+    else if (t === 5) trips5++;
+    else if (t === 6) trips6++;
+    else if (t === 7) trips7++;
+    
+    if (t >= 5) trips5Plus++;
+    if (t >= 8) trips8Plus++;
   });
 
   const totalUniqueVehicles = vehicleSummaries.length;
@@ -357,7 +392,13 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr) {
       trips2,
       trips3,
       trips4,
-      trips5Plus
+      trips5,
+      trips6,
+      trips7,
+      trips8Plus,
+      trips5Plus,
+      tierCounts,
+      maxTier: 7
     },
     vehicleSummaries
   };

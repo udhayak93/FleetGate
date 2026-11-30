@@ -29,8 +29,11 @@ import {
 import { generateDailyReportPDF, generateWeeklyReportPDF } from '../../utils/pdfGenerator';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { apiFetch } from '../../utils/api';
+import { useLorryData } from '../../context/LorryDataContext';
+import { getTripColorConfig } from '../../utils/vehicleFormatter';
 
 export const ReportsView = ({ movements = [], onRefresh }) => {
+  const { tripTiers = [] } = useLorryData();
   // ── States ──────────────────────────────────────────────────────────────────
   const todayIST = useMemo(() => getISTDateString(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(todayIST);
@@ -112,8 +115,8 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
 
   // ── Daily Report Calculations for Selected Date ─────────────────────────────
   const dailyReport = useMemo(() => {
-    return calculateDailyReport(movements, selectedDate);
-  }, [movements, selectedDate]);
+    return calculateDailyReport(movements, selectedDate, tripTiers);
+  }, [movements, selectedDate, tripTiers]);
 
   // ── Weekly Report Calculations ──────────────────────────────────────────────
   const activeWeeklyReport = useMemo(() => {
@@ -494,51 +497,47 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {/* 1st Trip - Blue */}
-            <div className="bg-blue-50/50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/70 rounded-xl p-3 text-center transition-colors">
-              <div className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">1st Trip</div>
-              <div className="text-xl sm:text-2xl font-black text-blue-700 dark:text-blue-300 mt-1">
-                {dailyReport.tripCategories.trips1}
-              </div>
-              <div className="text-[10px] text-blue-500/80 dark:text-blue-400/70 mt-0.5">Vehicles (1 trip only)</div>
-            </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
+            {tripTiers.map(tier => {
+              const count = dailyReport.tripCategories.tierCounts?.[tier.tier] ?? (
+                tier.tier === 1 ? dailyReport.tripCategories.trips1 :
+                tier.tier === 2 ? dailyReport.tripCategories.trips2 :
+                tier.tier === 3 ? dailyReport.tripCategories.trips3 :
+                tier.tier === 4 ? dailyReport.tripCategories.trips4 :
+                tier.tier === 5 ? dailyReport.tripCategories.trips5 :
+                tier.tier === 6 ? dailyReport.tripCategories.trips6 :
+                tier.tier === 7 ? dailyReport.tripCategories.trips7 : 0
+              );
+              const colorCfg = getTripColorConfig(tier.tier);
 
-            {/* 2nd Trip - Green */}
-            <div className="bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70 rounded-xl p-3 text-center transition-colors">
-              <div className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">2nd Trip</div>
-              <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-1">
-                {dailyReport.tripCategories.trips2}
-              </div>
-              <div className="text-[10px] text-emerald-500/80 dark:text-emerald-400/70 mt-0.5">Vehicles (2 trips only)</div>
-            </div>
+              return (
+                <div
+                  key={tier.tier}
+                  className={`rounded-xl p-3 text-center transition-colors border ${colorCfg.card}`}
+                >
+                  <div className="text-[11px] font-bold uppercase tracking-wider">{tier.label}</div>
+                  <div className="text-xl sm:text-2xl font-black mt-1">
+                    {count}
+                  </div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    {count === 1 ? '1 vehicle' : `${count} vehicles`}
+                  </div>
+                </div>
+              );
+            })}
 
-            {/* 3rd Trip - Purple */}
-            <div className="bg-purple-50/50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/70 rounded-xl p-3 text-center transition-colors">
-              <div className="text-[11px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">3rd Trip</div>
-              <div className="text-xl sm:text-2xl font-black text-purple-700 dark:text-purple-300 mt-1">
-                {dailyReport.tripCategories.trips3}
+            {/* Overflow Card if any vehicles exceed configured max tier */}
+            {dailyReport.tripCategories.trips8Plus > 0 && (
+              <div className="bg-rose-50/50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 rounded-xl p-3 text-center transition-colors">
+                <div className="text-[11px] font-bold uppercase tracking-wider">
+                  {(dailyReport.tripCategories.maxTier || 7) + 1}+ Trips
+                </div>
+                <div className="text-xl sm:text-2xl font-black mt-1">
+                  {dailyReport.tripCategories.trips8Plus}
+                </div>
+                <div className="text-[10px] opacity-80 mt-0.5">Exceeding tiers</div>
               </div>
-              <div className="text-[10px] text-purple-500/80 dark:text-purple-400/70 mt-0.5">Vehicles (3 trips only)</div>
-            </div>
-
-            {/* 4th Trip - Orange */}
-            <div className="bg-orange-50/50 dark:bg-orange-950/30 border border-orange-200 dark:border-orange-800/70 rounded-xl p-3 text-center transition-colors">
-              <div className="text-[11px] font-bold text-orange-600 dark:text-orange-400 uppercase tracking-wider">4th Trip</div>
-              <div className="text-xl sm:text-2xl font-black text-orange-700 dark:text-orange-300 mt-1">
-                {dailyReport.tripCategories.trips4}
-              </div>
-              <div className="text-[10px] text-orange-500/80 dark:text-orange-400/70 mt-0.5">Vehicles (4 trips only)</div>
-            </div>
-
-            {/* 5th Trip & Above - Teal */}
-            <div className="col-span-2 sm:col-span-1 bg-teal-50/50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/70 rounded-xl p-3 text-center transition-colors">
-              <div className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wider">5+ Trips</div>
-              <div className="text-xl sm:text-2xl font-black text-teal-700 dark:text-teal-300 mt-1">
-                {dailyReport.tripCategories.trips5Plus}
-              </div>
-              <div className="text-[10px] text-teal-500/80 dark:text-teal-400/70 mt-0.5">5 or more trips</div>
-            </div>
+            )}
           </div>
         </div>
       </section>

@@ -9,6 +9,7 @@ import { AdminVehicleRegistry } from './AdminVehicleRegistry';
 import { AdminReports } from './AdminReports';
 import { AdminStaffTeams } from './AdminStaffTeams';
 import { AdminStates } from './AdminStates';
+import { AdminTripTiers } from './AdminTripTiers';
 import { AdminAuditLogs } from './AdminAuditLogs';
 import { AdminGatePassModal } from './AdminGatePassModal';
 import { AdminVehicleHistoryDrawer } from './AdminVehicleHistoryDrawer';
@@ -35,7 +36,11 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     updateState,
     deleteState,
     setDefaultState,
-    toggleStateStatus
+    toggleStateStatus,
+    tripTiers,
+    addTripTier,
+    deleteTripTier,
+    resetTripTiers
   } = useLorryData();
 
   // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
@@ -115,7 +120,18 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           />
         )}
 
-        {/* TAB 6: STAFF & DUTY TEAMS MANAGEMENT */}
+        {/* TAB 6: TRIP TIERS & FREQUENCY CONFIGURATION */}
+        {activeTab === 'trip_tiers' && (
+          <AdminTripTiers
+            tripTiers={tripTiers}
+            addTripTier={addTripTier}
+            deleteTripTier={deleteTripTier}
+            resetTripTiers={resetTripTiers}
+            movements={movements}
+          />
+        )}
+
+        {/* TAB 7: STAFF & DUTY TEAMS MANAGEMENT */}
         {activeTab === 'staff_teams' && (
           <AdminStaffTeams
             teams={teams}
