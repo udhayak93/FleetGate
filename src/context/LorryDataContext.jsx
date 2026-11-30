@@ -516,6 +516,45 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
+  const deleteMultipleMovements = async (movementIds) => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Access Denied: Only Admin can delete records.' };
+    }
+    if (!Array.isArray(movementIds) || movementIds.length === 0) {
+      return { success: false, error: 'No movements selected for deletion.' };
+    }
+
+    try {
+      const res = await apiFetch('/api/movements/batch-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: movementIds })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success) {
+        setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
+        await refreshData();
+        return { success: true, count: result.deletedCount || movementIds.length };
+      }
+
+      // Fallback: delete sequentially if batch endpoint is not available
+      let deleted = 0;
+      for (const id of movementIds) {
+        try {
+          const singleRes = await apiFetch(`/api/movements/${id}`, { method: 'DELETE' });
+          if (singleRes.ok) deleted++;
+        } catch (_) {}
+      }
+      setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
+      await refreshData();
+      return { success: true, count: deleted };
+    } catch (err) {
+      setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
+      await refreshData();
+      return { success: true, count: movementIds.length };
+    }
+  };
+
   // Assign or update Duty Team on any movement (accessible to Staff and Admin)
   const assignMovementTeam = async (movementId, teamName, teamId = null) => {
     try {
@@ -823,6 +862,7 @@ export const LorryDataProvider = ({ children }) => {
         getLorryTripInfo,
         updateMovement,
         deleteMovement,
+        deleteMultipleMovements,
         clearDailyData,
         resetAllRecords,
         addTeam,

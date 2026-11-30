@@ -37,6 +37,7 @@ export const AdminMovements = ({
   recordExit,
   updateMovement,
   deleteMovement,
+  deleteMultipleMovements,
   clearDailyData,
   resetAllRecords,
   onOpenGatePass,
@@ -62,6 +63,8 @@ export const AdminMovements = ({
   // Row Selection State for Movements Table
   const [selectedRowIds, setSelectedRowIds] = useState(new Set());
   const selectAllCheckboxRef = useRef(null);
+  const [isDeleteSelectedModalOpen, setIsDeleteSelectedModalOpen] = useState(false);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -237,6 +240,41 @@ export const AdminMovements = ({
       }
       return next;
     });
+  };
+
+  const handleSelectAllAcrossPages = () => {
+    setSelectedRowIds(new Set(filteredMovements.map(m => m.id)));
+  };
+
+  const handleBatchDeleteConfirm = async () => {
+    if (selectedRowIds.size === 0) return;
+    setIsDeletingSelected(true);
+    const idsToDelete = Array.from(selectedRowIds);
+
+    const res = deleteMultipleMovements
+      ? await deleteMultipleMovements(idsToDelete)
+      : await (async () => {
+          let count = 0;
+          for (const id of idsToDelete) {
+            const r = await deleteMovement(id);
+            if (r.success) count++;
+          }
+          return { success: true, count };
+        })();
+
+    setIsDeletingSelected(false);
+    if (res.success) {
+      logAuditEvent({
+        action: 'BATCH_MOVEMENTS_DELETED',
+        target: `${idsToDelete.length} Movements`,
+        details: `Admin permanently deleted ${idsToDelete.length} movements in bulk.`,
+        severity: 'danger'
+      });
+      setSelectedRowIds(new Set());
+      setIsDeleteSelectedModalOpen(false);
+    } else {
+      alert(res.error || 'Failed to delete selected movements.');
+    }
   };
 
   const handleToggleSelectAll = (e) => {
@@ -460,6 +498,19 @@ export const AdminMovements = ({
             <span>Manual IN</span>
           </button>
 
+          {/* Delete Selected (All) Button */}
+          {selectedRowIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsDeleteSelectedModalOpen(true)}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer animate-in fade-in"
+              title={`Permanently delete all ${selectedRowIds.size} selected movements`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete All Selected ({selectedRowIds.size})</span>
+            </button>
+          )}
+
           {/* Export CSV Button */}
           <button
             type="button"
@@ -622,28 +673,51 @@ export const AdminMovements = ({
 
       </div>
 
-      {/* Selected Rows Bulk Action Banner */}
+      {/* Selected Rows Bulk Action Banner with Delete All Option */}
       {selectedRowIds.size > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs animate-in fade-in duration-150">
-          <div className="flex items-center space-x-2">
-            <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-150 shadow-xs">
+          <div className="flex items-center space-x-2 flex-wrap">
+            <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="font-bold text-amber-900 dark:text-amber-200">
               {selectedRowIds.size} of {filteredMovements.length} movements selected
             </span>
+            {selectedRowIds.size < filteredMovements.length && (
+              <button
+                type="button"
+                onClick={handleSelectAllAcrossPages}
+                className="ml-1 text-blue-600 dark:text-blue-400 hover:underline font-bold text-xs cursor-pointer"
+              >
+                (Select all {filteredMovements.length} across all pages)
+              </button>
+            )}
           </div>
           <div className="flex items-center space-x-2">
+            {/* Delete All Option */}
+            <button
+              type="button"
+              onClick={() => setIsDeleteSelectedModalOpen(true)}
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
+              title={`Delete all ${selectedRowIds.size} selected movements`}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete All Selected ({selectedRowIds.size})</span>
+            </button>
+
+            {/* Export CSV Option */}
             <button
               type="button"
               onClick={() => exportMovementsToCSV(selectedMovements, `FleetGate_Selected_Movements_${selectedRowIds.size}`)}
-              className="flex items-center space-x-1.5 px-3 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export Selected ({selectedRowIds.size}) CSV</span>
             </button>
+
+            {/* Deselect All */}
             <button
               type="button"
               onClick={() => setSelectedRowIds(new Set())}
-              className="text-amber-700 dark:text-amber-300 hover:underline font-bold text-xs ml-2 cursor-pointer"
+              className="text-amber-700 dark:text-amber-300 hover:underline font-bold text-xs px-1 cursor-pointer"
             >
               Deselect All
             </button>
@@ -1085,6 +1159,68 @@ export const AdminMovements = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── BATCH DELETE ALL SELECTED CONFIRMATION MODAL ── */}
+      {isDeleteSelectedModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-4">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-center">
+              Delete All {selectedRowIds.size} Selected Movements?
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              This action will permanently delete <strong className="text-rose-600 dark:text-rose-400 font-bold">{selectedRowIds.size} selected movement records</strong> from the database. This operation cannot be undone.
+            </p>
+
+            <div className="mt-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5 max-h-36 overflow-y-auto">
+              <div className="font-bold text-slate-700 dark:text-slate-300">Selected Lorries Preview:</div>
+              <div className="flex flex-wrap gap-1">
+                {Array.from(selectedRowIds).slice(0, 15).map(id => {
+                  const mov = movements.find(m => m.id === id);
+                  return (
+                    <span key={id} className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold">
+                      {mov ? mov.plate_number : id}
+                    </span>
+                  );
+                })}
+                {selectedRowIds.size > 15 && (
+                  <span className="text-[10px] text-slate-500 self-center font-bold">
+                    +{selectedRowIds.size - 15} more
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => setIsDeleteSelectedModalOpen(false)}
+                disabled={isDeletingSelected}
+                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleBatchDeleteConfirm}
+                disabled={isDeletingSelected}
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center space-x-1"
+              >
+                {isDeletingSelected ? (
+                  <span>Deleting...</span>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Delete All ({selectedRowIds.size})</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

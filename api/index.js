@@ -815,6 +815,18 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
+    // ── Batch Delete Movements (Admin only)
+    if (path_ === '/api/movements/batch-delete' && method === 'POST') {
+      if (!requireAdmin()) return;
+      const body = await readBody(req);
+      const { ids } = body || {};
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return json(res, 400, { success: false, error: 'Array of movement IDs required' });
+      }
+      const deleteRes = await movementsCol.deleteMany({ id: { $in: ids } });
+      return json(res, 200, { success: true, deletedCount: deleteRes.deletedCount });
+    }
+
     // ── Delete Movement (Admin only)
     if (path_.startsWith('/api/movements/') && method === 'DELETE') {
       if (!requireAdmin()) return;

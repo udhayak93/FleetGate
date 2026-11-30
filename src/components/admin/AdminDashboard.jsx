@@ -26,6 +26,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     recordExit,
     updateMovement,
     deleteMovement,
+    deleteMultipleMovements,
     clearDailyData,
     resetAllRecords,
     addTeam,
@@ -84,6 +85,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             recordExit={recordExit}
             updateMovement={updateMovement}
             deleteMovement={deleteMovement}
+            deleteMultipleMovements={deleteMultipleMovements}
             clearDailyData={clearDailyData}
             resetAllRecords={resetAllRecords}
             onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
