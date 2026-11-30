@@ -48,7 +48,7 @@ export function generateDailyReportPDF(dailyReport) {
   doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(52, 211, 153); // emerald-400
-  doc.text('HEAVY TIPPER GATE · DAILY AUDIT REPORT', 14, 20);
+  doc.text('INTELLIGENT GATE LOGISTICS · DAILY AUDIT REPORT', 14, 20);
 
   // Right-aligned Metadata (Date & Generation Time in IST)
   doc.setTextColor(255, 255, 255);
@@ -366,7 +366,7 @@ export function generateWeeklyReportPDF(weeklyReport) {
   doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(251, 191, 36); // amber-400
-  doc.text('HEAVY TIPPER GATE · 7-DAY WEEKLY CONSOLIDATED REPORT', 14, 20);
+  doc.text('INTELLIGENT GATE LOGISTICS · 7-DAY CONSOLIDATED REPORT', 14, 20);
 
   // Right-aligned Metadata (Week Range)
   doc.setTextColor(255, 255, 255);

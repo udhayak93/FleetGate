@@ -407,7 +407,7 @@ export const AdminOverview = ({
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -443,7 +443,7 @@ export const AdminOverview = ({
         {/* KPI 2: TODAY'S / SELECTED PERIOD IN ENTRIES */}
         <div 
           onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -462,7 +462,7 @@ export const AdminOverview = ({
         {/* KPI 3: TODAY'S / SELECTED PERIOD OUT ENTRIES */}
         <div 
           onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -484,7 +484,7 @@ export const AdminOverview = ({
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition ${
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
             activeFilter === 'INSIDE' 
               ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20' 
               : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600'
@@ -510,7 +510,7 @@ export const AdminOverview = ({
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -532,7 +532,7 @@ export const AdminOverview = ({
             onSelectFilter?.('MULTI_TRIP');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition ${
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
             activeFilter === 'MULTI_TRIP' 
               ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-50/20 dark:bg-purple-950/20' 
               : 'border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700'
@@ -558,7 +558,7 @@ export const AdminOverview = ({
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -577,7 +577,7 @@ export const AdminOverview = ({
         {/* KPI 8: COMPLETED VISITS */}
         <div 
           onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">

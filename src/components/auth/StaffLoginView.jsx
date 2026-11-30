@@ -62,20 +62,28 @@ export const StaffLoginView = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
       
+      {/* Ambient background glow */}
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-amber-500/10 via-emerald-500/10 to-blue-500/5 blur-3xl pointer-events-none rounded-full" />
+
       {/* Top Navbar */}
-      <div className="w-full max-w-5xl flex items-center justify-between pb-6">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/20">
+      <div className="w-full max-w-5xl flex items-center justify-between pb-6 relative z-10">
+        <div className="flex items-center space-x-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-lg shadow-amber-500/25 ring-2 ring-amber-500/20">
             <TipperTruckIcon className="w-6 h-6" />
           </div>
           <div>
-            <span className="text-lg font-black tracking-tight text-slate-900 dark:text-white">
-              FLEET<span className="text-amber-500">GATE</span>
-            </span>
-            <span className="block text-[10px] font-bold uppercase tracking-widest text-slate-500">
-              Enterprise Gate System
+            <div className="flex items-center space-x-2">
+              <span className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
+                FLEET<span className="text-amber-500">GATE</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                Secure
+              </span>
+            </div>
+            <span className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Intelligent Gate Logistics & Fleet Transit Control
             </span>
           </div>
         </div>
@@ -86,8 +94,8 @@ export const StaffLoginView = () => {
       </div>
 
       {/* Main Login Card */}
-      <div className="w-full max-w-md my-auto animate-fadeIn">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-none space-y-6">
+      <div className="w-full max-w-md my-auto animate-fadeIn relative z-10">
+        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-slate-950/80 space-y-6">
           
           {/* Card Header */}
           <div className="text-center space-y-1.5">
@@ -97,8 +105,8 @@ export const StaffLoginView = () => {
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
               Staff & Gate Sign In
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Enter your credentials to access vehicle IN / OUT operations.
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              Secure staff access for live vehicle entry, exit & trip tracking.
             </p>
           </div>
 
@@ -210,8 +218,8 @@ export const StaffLoginView = () => {
       </div>
 
       {/* Footer */}
-      <div className="w-full max-w-5xl text-center text-xs text-slate-400 pt-6">
-        <p>FLEETGATE Enterprise Fleet Management & Yard Operations &bull; v2.5</p>
+      <div className="w-full max-w-5xl text-center text-xs text-slate-400 dark:text-slate-500 pt-6 relative z-10">
+        <p className="font-medium">FLEETGATE Enterprise &bull; Intelligent Gate Logistics & Fleet Transit Control &bull; v2.5</p>
       </div>
 
       {/* Forgot Password Modal */}

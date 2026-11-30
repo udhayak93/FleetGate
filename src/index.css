@@ -123,3 +123,24 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 html.dark input[type="date"]::-webkit-calendar-picker-indicator {
   filter: invert(0.85);
 }
+
+/* =========================================================================
+   PREMIUM UI POLISH & ACCENTS
+   ========================================================================= */
+
+.glass-surface {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.subtle-ring:focus-within {
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+}
+
+.kpi-card-hover {
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kpi-card-hover:hover {
+  transform: translateY(-2px);
+}

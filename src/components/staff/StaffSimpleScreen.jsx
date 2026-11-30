@@ -527,16 +527,21 @@ export const StaffSimpleScreen = () => {
       <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 safe-top shadow-xs transition-colors">
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex items-center justify-between">
           <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-500/40 flex items-center justify-center text-white shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-500/40 flex items-center justify-center text-white shadow-md shadow-emerald-950/20">
               <TipperTruckIcon className="w-5 h-5 text-emerald-300" />
             </div>
             <div>
-              <h1 className="text-base font-extrabold tracking-wider leading-none">
-                <span className="text-slate-900 dark:text-white">FLEET</span> <span className="text-emerald-600 dark:text-emerald-400">GATE</span>
-              </h1>
+              <div className="flex items-center space-x-2">
+                <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
+                  <span className="text-slate-900 dark:text-white">FLEET</span><span className="text-emerald-500">GATE</span>
+                </h1>
+                <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  Gate Security
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-1.5 mt-0.5 font-medium">
-                <span>Heavy Tipper Gate</span>
-                <span>•</span>
+                <span className="hidden md:inline">Intelligent Gate Logistics & Fleet Transit Control</span>
+                <span className="hidden md:inline">•</span>
                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{profile?.full_name || 'Gate Staff'}</span>
               </p>
             </div>
@@ -582,13 +587,13 @@ export const StaffSimpleScreen = () => {
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
 
         {/* Real-Time Shared Cloud Sync Status Bar */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
+        <div className="bg-white/90 dark:bg-slate-900/90 glass-surface border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
           <div className="flex items-center space-x-2.5">
             <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse ring-4 ring-emerald-500/20' : syncStatus === 'syncing' ? 'bg-amber-500 animate-spin' : 'bg-rose-500'}`} />
             <span className="font-semibold text-xs">
               {syncStatus === 'live' ? (
                 <span className="text-slate-800 dark:text-emerald-400 font-bold flex items-center">
-                  Shared Cloud Database Active <span className="ml-1 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Auto-syncs all mobile devices)</span>
+                  Shared Cloud Database Active <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Auto-syncs all gate security devices in real time)</span>
                 </span>
               ) : syncStatus === 'syncing' ? (
                 <span className="text-amber-600 dark:text-amber-400 font-semibold">Syncing with Cloud...</span>
@@ -602,11 +607,11 @@ export const StaffSimpleScreen = () => {
             <button
               onClick={() => refreshData()}
               disabled={isSyncing}
-              className="flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200 dark:border-slate-700 text-[11px] transition active:scale-95 shadow-xs"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 text-[11px] transition active:scale-95 shadow-xs cursor-pointer"
               title="Sync now across all phones"
             >
               <RefreshCw className={`w-3 h-3 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? 'Syncing...' : 'Sync'}</span>
+              <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
             </button>
           </div>
         </div>
@@ -677,7 +682,7 @@ export const StaffSimpleScreen = () => {
         </div>
 
         {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
-        <div id="lorry-entry-form" className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors">
+        <div id="lorry-entry-form" className="bg-white/95 dark:bg-slate-900/95 glass-surface border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm shadow-slate-200/50 dark:shadow-none transition-all">
           <form onSubmit={handleRecordIn} className="space-y-4">
             
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">

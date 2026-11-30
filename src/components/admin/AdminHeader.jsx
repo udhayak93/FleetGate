@@ -75,20 +75,20 @@ export const AdminHeader = ({
           
           {/* Brand Logo & Tag */}
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/20">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/20 ring-2 ring-amber-500/20">
               <TipperTruckIcon className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <span className="text-base font-black tracking-tight text-slate-900 dark:text-white">
+                <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
                   FLEET<span className="text-amber-500">GATE</span>
                 </span>
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                   Admin Console
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:block">
-                Enterprise Gate Logistics & Yard Monitoring
+                Intelligent Gate Logistics & Fleet Transit Control
               </p>
             </div>
           </div>

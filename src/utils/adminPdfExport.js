@@ -5,7 +5,7 @@ import autoTable from 'jspdf-autotable';
 
 export function generateAdminCustomReportPDF({
   title = 'GATE OPERATIONS & VEHICLE MOVEMENT REPORT',
-  subtitle = 'Official Fleet Management & Movement Log',
+  subtitle = 'Intelligent Gate Logistics & Fleet Transit Control',
   dateRangeStr = 'Today',
   stats = {},
   movements = []
@@ -35,7 +35,7 @@ export function generateAdminCustomReportPDF({
   doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(251, 191, 36); // amber-400
-  doc.text('ADMIN CONSOLE — EXECUTIVE AUDIT REPORT', 14, 21);
+  doc.text('ADMIN CONSOLE — INTELLIGENT GATE LOGISTICS', 14, 21);
 
   // Report Title & Date Range (Right-Aligned)
   doc.setTextColor(255, 255, 255);
