@@ -167,7 +167,17 @@ export const AdminVehicleHistoryDrawer = ({ plateNumber, movements = [], onClose
                         Trip #{v.trip_number || v.visit_number || (vehicleVisits.length - index)}
                       </span>
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                        {v.team_name || v.team || 'Team 1'}
+                        {(() => {
+                          const isOut = v.status === 'OUT' || Boolean(v.exit_time);
+                          let t = v.team_name || v.team;
+                          if (t && t.includes(':')) {
+                            t = t.split(':')[0].trim();
+                          }
+                          if (isOut && (t === 'Team 1' || !t)) {
+                            return 'Trip Count Details';
+                          }
+                          return t || 'Team 1';
+                        })()}
                       </span>
                       {isInside && (
                         <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">

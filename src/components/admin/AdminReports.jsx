@@ -382,7 +382,21 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
                         {mov.plate_number}
                       </td>
                       <td className="py-3 px-4">
-                        {mov.team_name || mov.team || 'Team 1'}
+                        {(() => {
+                          const isOut = mov.exit_time || mov.status === 'OUT';
+                          let t = mov.team_name || mov.team;
+                          if (t && t.includes(':')) {
+                            t = t.split(':')[0].trim();
+                          }
+                          if (isOut && (t === 'Team 1' || !t)) {
+                            return (
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                Trip Count Details
+                              </span>
+                            );
+                          }
+                          return t || 'Team 1';
+                        })()}
                       </td>
                       <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
                         {inTimeFormatted}

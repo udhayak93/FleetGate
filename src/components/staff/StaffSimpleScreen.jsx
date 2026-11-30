@@ -1513,17 +1513,27 @@ export const StaffSimpleScreen = () => {
                           </div>
                         </td>
 
-                        {/* Duty Team — Simple clean mention (Team 1, Team 2, etc.) */}
+                        {/* Duty Team / Trip Details — For OUT records, displays Trip Count Details */}
                         <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono">
-                            {(() => {
-                              let t = mov.team || mov.team_name;
-                              if (t && t.includes(':')) {
-                                t = t.split(':')[0].trim();
-                              }
-                              return t || 'Team 1';
-                            })()}
-                          </span>
+                          {(() => {
+                            const isOut = !isPending;
+                            let t = mov.team || mov.team_name;
+                            if (t && t.includes(':')) {
+                              t = t.split(':')[0].trim();
+                            }
+                            if (isOut && (t === 'Team 1' || !t)) {
+                              return (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-sans shadow-2xs" title={`Trip ${tripNumber}: ${tripLabel}`}>
+                                  Trip Count Details
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono">
+                                {t || 'Team 1'}
+                              </span>
+                            );
+                          })()}
                         </td>
 
                         {/* Remarks (Entry & Exit Notes) */}

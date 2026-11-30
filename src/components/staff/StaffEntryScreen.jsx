@@ -914,7 +914,17 @@ export const StaffEntryScreen = () => {
                           {/* Duty Team */}
                           <td className="py-3 px-4 whitespace-nowrap">
                             <span className="text-slate-700 dark:text-slate-300 font-semibold">
-                              {mov.team_name || mov.team || 'Team 1'}
+                              {(() => {
+                                const isOut = mov.status === 'OUT' || Boolean(mov.exit_time);
+                                let t = mov.team_name || mov.team;
+                                if (t && t.includes(':')) {
+                                  t = t.split(':')[0].trim();
+                                }
+                                if (isOut && (t === 'Team 1' || !t)) {
+                                  return 'Trip Count Details';
+                                }
+                                return t || 'Team 1';
+                              })()}
                             </span>
                           </td>
 

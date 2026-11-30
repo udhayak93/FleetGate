@@ -806,11 +806,27 @@ export const AdminMovements = ({
                         </button>
                       </td>
 
-                      {/* Team */}
+                      {/* Team / Trip Count Details */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                          {mov.team_name || mov.team || 'Team 1'}
-                        </span>
+                        {(() => {
+                          const isOut = mov.status === 'OUT' || Boolean(mov.exit_time);
+                          let t = mov.team_name || mov.team;
+                          if (t && t.includes(':')) {
+                            t = t.split(':')[0].trim();
+                          }
+                          if (isOut && (t === 'Team 1' || !t)) {
+                            return (
+                              <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800" title={`Trip #${tripNum}`}>
+                                Trip Count Details
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                              {t || 'Team 1'}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Trip # */}

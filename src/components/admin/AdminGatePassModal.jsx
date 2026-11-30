@@ -129,9 +129,21 @@ export const AdminGatePassModal = ({ movement, onClose }) => {
             </div>
 
             <div className="p-2.5 rounded-lg bg-slate-100/70 dark:bg-slate-800/40">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Duty Team</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                {movement.status === 'OUT' || Boolean(movement.exit_time) ? 'Trip Count Details' : 'Duty Team'}
+              </span>
               <span className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block">
-                {movement.team_name || movement.team || 'Team 1'}
+                {(() => {
+                  const isOut = movement.status === 'OUT' || Boolean(movement.exit_time);
+                  let t = movement.team_name || movement.team;
+                  if (t && t.includes(':')) {
+                    t = t.split(':')[0].trim();
+                  }
+                  if (isOut && (t === 'Team 1' || !t)) {
+                    return 'Trip Count Details';
+                  }
+                  return t || 'Team 1';
+                })()}
               </span>
             </div>
 
