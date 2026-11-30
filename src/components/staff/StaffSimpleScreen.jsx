@@ -546,6 +546,10 @@ export const StaffSimpleScreen = () => {
       list = list.filter(m => m.is_active_inside && m.status === 'IN');
     }
 
+    if (activeFilter === 'COMPLETED') {
+      list = list.filter(m => m.status === 'OUT' || Boolean(m.exit_time));
+    }
+
     if (teamFilter !== 'ALL') {
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
@@ -1260,6 +1264,15 @@ export const StaffSimpleScreen = () => {
                 <span className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-300/80 dark:border-slate-700">
                   {displayedMovements.length} {displayedMovements.length === 1 ? 'record' : 'records'}
                 </span>
+                {activeFilter !== 'ALL' && selectedTripFilter === 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveFilter('ALL')}
+                    className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 transition cursor-pointer"
+                  >
+                    ✕ {activeFilter === 'INSIDE' ? 'Inside Now' : activeFilter === 'COMPLETED' ? 'Completed (OUT)' : '2+ Trips'}
+                  </button>
+                )}
                 {selectedTripFilter !== 'ALL' && (
                   <button
                     type="button"

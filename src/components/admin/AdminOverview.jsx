@@ -398,8 +398,8 @@ export const AdminOverview = ({
         </div>
       )}
 
-      {/* ── 8 EXECUTIVE DASHBOARD KPI SUMMARY CARDS ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      {/* ── 5 EXECUTIVE DASHBOARD KPI SUMMARY CARDS (Minimalistic & Non-Redundant) ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         
         {/* KPI 1: TOTAL VEHICLES (Daily Unique Count for the selected date/period) */}
         <div 
@@ -440,93 +440,29 @@ export const AdminOverview = ({
           </div>
         </div>
 
-        {/* KPI 2: TODAY'S / SELECTED PERIOD IN ENTRIES */}
-        <div 
-          onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              IN Entries
-            </span>
-            <ArrowDownLeft className="w-4 h-4 text-blue-500" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-blue-600 dark:text-blue-400">
-            {stats.inEntries}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Gate arrivals recorded
-          </div>
-        </div>
-
-        {/* KPI 3: TODAY'S / SELECTED PERIOD OUT ENTRIES */}
-        <div 
-          onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              OUT Entries
-            </span>
-            <ArrowUpRight className="w-4 h-4 text-indigo-500" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-indigo-600 dark:text-indigo-400">
-            {stats.outEntries}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Gate departures cleared
-          </div>
-        </div>
-
-        {/* KPI 4: VEHICLES CURRENTLY INSIDE */}
-        <div 
-          onClick={() => {
-            onSelectFilter?.('INSIDE');
-            onNavigateToMovements?.();
-          }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
-            activeFilter === 'INSIDE' 
-              ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20' 
-              : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600'
-          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Inside Now
-            </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-            {stats.insideNow}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Currently in facility yard
-          </div>
-        </div>
-
-        {/* KPI 5: TOTAL TRIPS IN PERIOD */}
+        {/* KPI 2: TOTAL TRIPS (All Gate Inward Movements Recorded) */}
         <div 
           onClick={() => {
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-amber-300 dark:hover:border-amber-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Total Trips
             </span>
-            <Clock className="w-4 h-4 text-amber-500" />
+            <Clock className="w-4 h-4 text-blue-500" />
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-amber-600 dark:text-amber-400">
+          <div className="text-2xl sm:text-3xl font-black font-mono text-blue-600 dark:text-blue-400">
             {stats.todayTrips}
           </div>
           <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Total visit movements
+            Total gate arrivals (IN)
           </div>
         </div>
 
-        {/* KPI 6: MULTIPLE-TRIP VEHICLES (2+ TRIPS) */}
+        {/* KPI 3: MULTIPLE-TRIP VEHICLES (2+ TRIPS) */}
         <div 
           onClick={() => {
             onSelectFilter?.('MULTI_TRIP');
@@ -552,32 +488,49 @@ export const AdminOverview = ({
           </div>
         </div>
 
-        {/* KPI 7: PENDING OUT ENTRIES */}
+        {/* KPI 4: VEHICLES CURRENTLY INSIDE (AWAITING EXIT / PENDING OUT) */}
         <div 
           onClick={() => {
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-rose-300 dark:hover:border-rose-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
+            activeFilter === 'INSIDE' 
+              ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20' 
+              : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600'
+          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Pending OUT
+              Inside Now
             </span>
-            <AlertTriangle className="w-4 h-4 text-rose-500" />
+            <span className="flex items-center space-x-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-rose-600 dark:text-rose-400">
-            {stats.pendingOut}
+          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+            {stats.insideNow}
           </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Awaiting exit clearance
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
+            <span>Awaiting exit</span>
+            {stats.insideNow > 0 && (
+              <span className="text-amber-500 font-bold font-mono">Pending OUT</span>
+            )}
           </div>
         </div>
 
-        {/* KPI 8: COMPLETED VISITS */}
+        {/* KPI 5: COMPLETED VISITS (GATE DEPARTURES CLEARED / OUT) */}
         <div 
-          onClick={() => onNavigateToMovements?.()}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-teal-300 dark:hover:border-teal-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          onClick={() => {
+            onSelectFilter?.('COMPLETED');
+            onNavigateToMovements?.();
+          }}
+          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
+            activeFilter === 'COMPLETED'
+              ? 'border-teal-500 ring-2 ring-teal-500/40 bg-teal-50/20 dark:bg-teal-950/20'
+              : 'border-slate-200 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-700'
+          } ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
           <div className="flex items-center justify-between mb-1">
             <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -588,8 +541,9 @@ export const AdminOverview = ({
           <div className="text-2xl sm:text-3xl font-black font-mono text-teal-600 dark:text-teal-400">
             {stats.completedVisits}
           </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Full round-trip closed
+          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
+            <span>Gate departures cleared</span>
+            <span className="text-teal-600 font-bold font-mono">OUT</span>
           </div>
         </div>
 
