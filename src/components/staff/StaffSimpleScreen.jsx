@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
@@ -813,29 +814,26 @@ export const StaffSimpleScreen = () => {
                   </span>
                 </div>
 
-                <div className="relative">
-                  <select
-                    value={selectedTeamId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedTeamId(val);
-                      try { localStorage.setItem('fleetgate_active_team', val); } catch {}
-                    }}
-                    className="w-full appearance-none bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl pl-3.5 pr-10 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 shadow-xs transition-colors cursor-pointer"
-                  >
-                    {teams.map(t => (
-                      <option
-                        key={t.id}
-                        value={t.id}
-                        disabled={!t.is_active}
-                        className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-slate-900 font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
-                      >
-                        {t.name} — {t.members} {!t.is_active ? '(Disabled)' : ''}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                <CustomSelect
+                  value={selectedTeamId}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedTeamId(val);
+                    try { localStorage.setItem('fleetgate_active_team', val); } catch {}
+                  }}
+                  className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl px-3.5 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 shadow-xs transition-colors"
+                >
+                  {teams.map(t => (
+                    <option
+                      key={t.id}
+                      value={t.id}
+                      disabled={!t.is_active}
+                      className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-slate-900 font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
+                    >
+                      {t.name} — {t.members} {!t.is_active ? '(Disabled)' : ''}
+                    </option>
+                  ))}
+                </CustomSelect>
 
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                   <span className="truncate">

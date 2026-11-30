@@ -28,6 +28,7 @@ import {
   calculateWeeklyReport 
 } from '../../utils/reportCalculator';
 import { generateDailyReportPDF, generateWeeklyReportPDF } from '../../utils/pdfGenerator';
+import { CustomSelect } from '../common/CustomSelect';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { apiFetch } from '../../utils/api';
 import { useLorryData } from '../../context/LorryDataContext';
@@ -647,21 +648,18 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
 
           {/* Week Selector Dropdown & Download Button */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <select
-                value={selectedWeekId}
-                onChange={(e) => setSelectedWeekId(e.target.value)}
-                className="appearance-none bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-9 py-2 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white outline-none cursor-pointer"
-              >
-                <option value="current">Current Week (Mon - Sun)</option>
-                {savedWeeklySummaries.map(w => (
-                  <option key={w.week_id} value={w.week_id}>
-                    {w.display_start || w.week_start} to {w.display_end || w.week_end} ({w.total_trips} trips)
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            <CustomSelect
+              value={selectedWeekId}
+              onChange={(e) => setSelectedWeekId(e.target.value)}
+              className="bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white"
+            >
+              <option value="current">Current Week (Mon - Sun)</option>
+              {savedWeeklySummaries.map(w => (
+                <option key={w.week_id} value={w.week_id}>
+                  {w.display_start || w.week_start} to {w.display_end || w.week_end} ({w.total_trips} trips)
+                </option>
+              ))}
+            </CustomSelect>
 
             <button
               onClick={handleDownloadWeeklyPDF}

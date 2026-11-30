@@ -4,6 +4,7 @@ import { GATES } from '../../constants';
 import { X, ArrowUpRight, CheckCircle, AlertTriangle, Clock, Gauge, ChevronDown } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { formatDistanceToNow } from 'date-fns';
+import { CustomSelect } from '../common/CustomSelect';
 
 export const RecordOutModal = ({
   isOpen,
@@ -118,20 +119,17 @@ export const RecordOutModal = ({
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
                   Select Active Inside Lorry <span className="text-sky-400">*</span>
                 </label>
-                <div className="relative">
-                  <select
-                    value={movementId}
-                    onChange={(e) => setMovementId(e.target.value)}
-                    className="w-full appearance-none bg-slate-950 border border-slate-700 rounded-xl pl-3 pr-9 py-2.5 text-sm font-mono font-bold text-sky-300 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
-                  >
-                    {activeLorries.map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.plate_number} — {m.driver_name} ({m.transporter_name || 'Direct'})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                <CustomSelect
+                  value={movementId}
+                  onChange={(e) => setMovementId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-sky-300"
+                >
+                  {activeLorries.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.plate_number} — {m.driver_name} ({m.transporter_name || 'Direct'})
+                    </option>
+                  ))}
+                </CustomSelect>
               </div>
 
               {/* Active Lorry Details Box */}
@@ -184,18 +182,15 @@ export const RecordOutModal = ({
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
                     Exit Gate
                   </label>
-                  <div className="relative">
-                    <select
-                      value={exitGate}
-                      onChange={(e) => setExitGate(e.target.value)}
-                      className="w-full appearance-none bg-slate-950 border border-slate-700 rounded-xl pl-3 pr-9 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500 cursor-pointer"
-                    >
-                      {GATES.map(g => (
-                        <option key={g} value={g}>{g}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <CustomSelect
+                    value={exitGate}
+                    onChange={(e) => setExitGate(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200"
+                  >
+                    {GATES.map(g => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </CustomSelect>
                 </div>
 
                 <div>

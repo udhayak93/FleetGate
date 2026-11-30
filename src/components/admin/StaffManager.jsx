@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { CustomSelect } from '../common/CustomSelect';
 import { 
   Users, 
   UserPlus, 
@@ -154,22 +155,20 @@ export const StaffManager = () => {
                 </div>
 
                 <div className="flex items-center space-x-3 self-end sm:self-auto">
-                  <div className="relative">
-                    <select
-                      value={staff.role}
-                      disabled={isSelf}
-                      onChange={(e) => updateStaffRole(staff.id, e.target.value)}
-                      className={`appearance-none text-xs font-bold rounded-lg pl-2.5 pr-7 py-1.5 border focus:outline-none ${
-                        staff.role === 'admin'
-                          ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                          : 'bg-slate-950 text-slate-300 border-slate-700'
-                      } ${isSelf ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'}`}
-                    >
-                      <option value="staff">STAFF (Gate Keeper)</option>
-                      <option value="admin">ADMIN (Full Access)</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <CustomSelect
+                    value={staff.role}
+                    disabled={isSelf}
+                    onChange={(e) => updateStaffRole(staff.id, e.target.value)}
+                    className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border ${
+                      staff.role === 'admin'
+                        ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                        : 'bg-slate-950 text-slate-300 border-slate-700'
+                    }`}
+                    iconClassName="w-3.5 h-3.5 text-slate-400"
+                  >
+                    <option value="staff">STAFF (Gate Keeper)</option>
+                    <option value="admin">ADMIN (Full Access)</option>
+                  </CustomSelect>
 
                   <button
                     disabled={isSelf}
@@ -266,17 +265,14 @@ export const StaffManager = () => {
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
                   Role Permission
                 </label>
-                <div className="relative">
-                  <select
-                    value={role}
-                    onChange={(e) => setRole(e.target.value)}
-                    className="w-full appearance-none bg-slate-950 border border-slate-700 rounded-xl pl-3 pr-9 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
-                  >
-                    <option value="staff">STAFF (Record IN/OUT, search permitted history)</option>
-                    <option value="admin">ADMIN (Full access, manage users, lorries, settings)</option>
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                <CustomSelect
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200"
+                >
+                  <option value="staff">STAFF (Record IN/OUT, search permitted history)</option>
+                  <option value="admin">ADMIN (Full access, manage users, lorries, settings)</option>
+                </CustomSelect>
               </div>
 
               <div>

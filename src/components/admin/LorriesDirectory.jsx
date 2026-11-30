@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { VEHICLE_TYPES } from '../../constants';
 import { formatLorryNumber } from '../../utils/vehicleFormatter';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { CustomSelect } from '../common/CustomSelect';
 import { 
   Search, 
   Plus, 
@@ -285,18 +286,15 @@ export const LorriesDirectory = () => {
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
                     Vehicle Type
                   </label>
-                  <div className="relative">
-                    <select
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value)}
-                      className="w-full appearance-none bg-slate-950 border border-slate-700 rounded-xl pl-3 pr-9 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                    >
-                      {VEHICLE_TYPES.map(vt => (
-                        <option key={vt} value={vt}>{vt}</option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <CustomSelect
+                    value={vehicleType}
+                    onChange={(e) => setVehicleType(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200"
+                  >
+                    {VEHICLE_TYPES.map(vt => (
+                      <option key={vt} value={vt}>{vt}</option>
+                    ))}
+                  </CustomSelect>
                 </div>
               </div>
 
