@@ -71,7 +71,7 @@ export function normalizePlate(plate) {
 /**
  * Calculate complete daily report from movements for a specific date (YYYY-MM-DD in IST)
  */
-export function calculateDailyReport(movements, selectedDateStr) {
+export function calculateDailyReport(movements, selectedDateStr, customTripTiers = null) {
   if (!selectedDateStr) {
     selectedDateStr = getISTDateString(new Date());
   }
@@ -279,7 +279,7 @@ export function calculateDailyReport(movements, selectedDateStr) {
 /**
  * Calculate weekly report from movements for a week range (weekStart to weekEnd YYYY-MM-DD in IST)
  */
-export function calculateWeeklyReport(movements, weekStartStr, weekEndStr) {
+export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, customTripTiers = null) {
   // If not provided, calculate current week Monday to Sunday in IST
   if (!weekStartStr || !weekEndStr) {
     const today = new Date();
@@ -311,7 +311,7 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr) {
     const dateStr = getISTDateString(cur);
     const dayName = cur.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' });
 
-    const dayReport = calculateDailyReport(weekMovements, dateStr);
+    const dayReport = calculateDailyReport(weekMovements, dateStr, customTripTiers);
     dailyBreakdown.push({
       date: dateStr,
       dayName,
