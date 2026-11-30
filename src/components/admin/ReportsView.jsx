@@ -30,7 +30,7 @@ import { generateDailyReportPDF, generateWeeklyReportPDF } from '../../utils/pdf
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { apiFetch } from '../../utils/api';
 import { useLorryData } from '../../context/LorryDataContext';
-import { getTripColorConfig } from '../../utils/vehicleFormatter';
+import { getTripColorConfig, getTripOrdinal } from '../../utils/vehicleFormatter';
 
 export const ReportsView = ({ movements = [], onRefresh }) => {
   const { tripTiers = [] } = useLorryData();
@@ -38,6 +38,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   const todayIST = useMemo(() => getISTDateString(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(todayIST);
   const [availableDates, setAvailableDates] = useState([todayIST]);
+  const [selectedTripTier, setSelectedTripTier] = useState(null);
 
   // Weekly States
   const [savedWeeklySummaries, setSavedWeeklySummaries] = useState([]);
@@ -117,6 +118,16 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   const dailyReport = useMemo(() => {
     return calculateDailyReport(movements, selectedDate, tripTiers);
   }, [movements, selectedDate, tripTiers]);
+
+  // Matching vehicles for clicked trip category in Date-Wise Report History
+  const selectedTierVehicles = useMemo(() => {
+    if (!selectedTripTier || !dailyReport?.vehicleWiseRows) return [];
+    if (selectedTripTier === 'OVERFLOW') {
+      const maxT = dailyReport?.tripCategories?.maxTier || 7;
+      return dailyReport.vehicleWiseRows.filter(v => v.total_trips > maxT);
+    }
+    return dailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripTier);
+  }, [selectedTripTier, dailyReport]);
 
   // ── Weekly Report Calculations ──────────────────────────────────────────────
   const activeWeeklyReport = useMemo(() => {
@@ -509,36 +520,108 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
                 tier.tier === 7 ? dailyReport.tripCategories.trips7 : 0
               );
               const colorCfg = getTripColorConfig(tier.tier);
+              const isSelected = selectedTripTier === tier.tier;
 
               return (
-                <div
+                <button
                   key={tier.tier}
-                  className={`rounded-xl p-3 text-center transition-colors border ${colorCfg.card}`}
+                  type="button"
+                  onClick={() => setSelectedTripTier(isSelected ? null : tier.tier)}
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer ${
+                    isSelected
+                      ? `${colorCfg.badge} ring-2 ring-offset-1 ring-amber-500 shadow-md scale-[1.03]`
+                      : `${colorCfg.card} hover:scale-[1.02] hover:shadow-xs active:scale-95`
+                  }`}
+                  title={`Click to filter vehicles on ${tier.label}`}
                 >
                   <div className="text-[11px] font-bold uppercase tracking-wider">{tier.label}</div>
-                  <div className="text-xl sm:text-2xl font-black mt-1">
+                  <div className="text-xl sm:text-2xl font-black font-mono mt-1">
                     {count}
                   </div>
                   <div className="text-[10px] opacity-80 mt-0.5">
                     {count === 1 ? '1 vehicle' : `${count} vehicles`}
                   </div>
-                </div>
+                </button>
               );
             })}
 
             {/* Overflow Card if any vehicles exceed configured max tier */}
             {dailyReport.tripCategories.trips8Plus > 0 && (
-              <div className="bg-rose-50/50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 rounded-xl p-3 text-center transition-colors">
+              <button
+                type="button"
+                onClick={() => setSelectedTripTier(selectedTripTier === 'OVERFLOW' ? null : 'OVERFLOW')}
+                className={`col-span-2 sm:col-span-1 p-3 rounded-xl border text-center transition-all cursor-pointer ${
+                  selectedTripTier === 'OVERFLOW'
+                    ? 'bg-rose-500 text-white border-rose-600 ring-2 ring-offset-1 ring-rose-400 shadow-md scale-[1.03]'
+                    : 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:scale-[1.02] active:scale-95'
+                }`}
+                title="Click to filter vehicles with extended trips"
+              >
                 <div className="text-[11px] font-bold uppercase tracking-wider">
                   {(dailyReport.tripCategories.maxTier || 7) + 1}+ Trips
                 </div>
-                <div className="text-xl sm:text-2xl font-black mt-1">
+                <div className="text-xl sm:text-2xl font-black font-mono mt-1">
                   {dailyReport.tripCategories.trips8Plus}
                 </div>
                 <div className="text-[10px] opacity-80 mt-0.5">Exceeding tiers</div>
-              </div>
+              </button>
             )}
           </div>
+
+          {/* Inline Filter Banner & Quick Plate Badges */}
+          {selectedTripTier && (
+            <div className="mt-3.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5 animate-fadeIn">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center space-x-2.5">
+                  <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
+                    <Truck className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center space-x-2">
+                      <span>
+                        {typeof selectedTripTier === 'number'
+                          ? `${selectedTripTier}${getTripOrdinal(selectedTripTier)} Trip Vehicles`
+                          : 'Extended Trips Vehicles'} ({selectedTierVehicles.length} {selectedTierVehicles.length === 1 ? 'vehicle' : 'vehicles'})
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                        {dailyReport.displayDate}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Audit ledger vehicles that completed this exact trip milestone on {dailyReport.displayDate}.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedTripTier(null)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition self-end sm:self-center"
+                >
+                  Clear Filter (✕)
+                </button>
+              </div>
+
+              {/* Quick Vehicle Plate Badges */}
+              {selectedTierVehicles.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Vehicles:</span>
+                  {selectedTierVehicles.map(v => (
+                    <span
+                      key={v.plate_number}
+                      className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
+                    >
+                      {v.plate_number}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400 italic pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                  No vehicles recorded on this exact trip milestone on {dailyReport.displayDate}.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
