@@ -564,13 +564,16 @@ export const StaffSimpleScreen = () => {
 
   // Helper to determine exact trip number for any row
   const getMovementTripNumber = (mov) => {
+    if (!mov) return 1;
     if (mov.trip_number) return mov.trip_number;
     if (mov.visit_number) return mov.visit_number;
     const compact = (mov.plate_number || '').toUpperCase().replace(/\s+/g, '');
-    const sameLorries = staffDayMovements.filter(
+    const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (movements || []);
+    const sameLorries = pool.filter(
       m => (m.plate_number || '').toUpperCase().replace(/\s+/g, '') === compact
     );
-    const sorted = [...sameLorries].sort((a, b) => new Date(a.entry_time) - new Date(b.entry_time));
+    if (sameLorries.length <= 1) return 1;
+    const sorted = [...sameLorries].sort((a, b) => new Date(a.entry_time || a.in_time || 0) - new Date(b.entry_time || b.in_time || 0));
     const idx = sorted.findIndex(m => m.id === mov.id);
     return idx >= 0 ? idx + 1 : 1;
   };
@@ -1912,9 +1915,9 @@ export const StaffSimpleScreen = () => {
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-2 mt-0.5">
                           <span>IN: {formatTime(mov.entry_time)}</span>
-                          {mov.team_name && (
-                            <span className="text-blue-600 dark:text-blue-400 font-semibold">• {mov.team_name}</span>
-                          )}
+                          <span className="text-blue-600 dark:text-blue-400 font-semibold font-mono">
+                            • Trip {getMovementTripNumber(mov)}
+                          </span>
                         </div>
                       </div>
                       <button
@@ -1958,6 +1961,10 @@ export const StaffSimpleScreen = () => {
               <div className="flex justify-between text-slate-600 dark:text-slate-400">
                 <span>IN Time:</span>
                 <span className="font-mono font-bold text-slate-900 dark:text-slate-200">{formatTime(exitModalMovement.entry_time)}</span>
+              </div>
+              <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                <span>Trip:</span>
+                <span className="font-bold text-blue-600 dark:text-blue-400 font-mono">Trip {getMovementTripNumber(exitModalMovement)}</span>
               </div>
               {(exitModalMovement.remarks || exitModalMovement.entry_notes) && (
                 <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-800">

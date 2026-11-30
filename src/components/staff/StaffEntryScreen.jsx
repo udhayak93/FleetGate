@@ -682,9 +682,9 @@ export const StaffEntryScreen = () => {
                     </div>
 
                     <div className="text-right">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Team</span>
-                      <span className="font-bold text-slate-700 dark:text-slate-300">
-                        {selectedInsideLorry.team_name || selectedInsideLorry.team || 'Team 1'}
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Trip Number</span>
+                      <span className="font-bold text-blue-600 dark:text-blue-400 font-mono">
+                        Trip {selectedInsideLorry.trip_number || selectedInsideLorry.visit_number || 1}
                       </span>
                     </div>
                   </div>
