@@ -11,6 +11,7 @@ const LOCAL_CACHE_KEY = 'fleetgate_cached_movements';
 const LOCAL_TEAMS_KEY = 'fleetgate_cached_teams';
 const LOCAL_STATES_KEY = 'fleetgate_cached_states';
 const LOCAL_TRIP_TIERS_KEY = 'fleetgate_cached_trip_tiers';
+const LOCAL_UNDO_SNAPSHOT_KEY = 'fleetgate_undo_snapshot';
 
 export const INITIAL_TRIP_TIERS = [
   { tier: 1, label: '1st Trip', is_system: true, is_active: true },
@@ -111,6 +112,31 @@ export const LorryDataProvider = ({ children }) => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState('live'); // 'live' | 'syncing' | 'offline' | 'error'
   const [lastSyncTime, setLastSyncTime] = useState(new Date());
+
+  // Undo Snapshot for recovery when Clear Today's Data or Reset All is triggered
+  const [undoSnapshot, setUndoSnapshot] = useState(() => {
+    try {
+      const cached = localStorage.getItem(LOCAL_UNDO_SNAPSHOT_KEY);
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const saveUndoSnapshot = (snapshot) => {
+    setUndoSnapshot(snapshot);
+    try {
+      if (snapshot) {
+        localStorage.setItem(LOCAL_UNDO_SNAPSHOT_KEY, JSON.stringify(snapshot));
+      } else {
+        localStorage.removeItem(LOCAL_UNDO_SNAPSHOT_KEY);
+      }
+    } catch (_) {}
+  };
+
+  const dismissUndoSnapshot = () => {
+    saveUndoSnapshot(null);
+  };
 
   // Cache locally as an offline fallback
   useEffect(() => {
@@ -597,6 +623,18 @@ export const LorryDataProvider = ({ children }) => {
     }
 
     const todayIST = getTodayISTStr();
+    const recordsToClear = movements.filter(m => getMovementISTDate(m) === todayIST);
+
+    // Save snapshot of cleared records for Undo recovery
+    if (recordsToClear.length > 0) {
+      saveUndoSnapshot({
+        action: 'CLEAR_TODAY',
+        label: "Today's Data",
+        timestamp: Date.now(),
+        records: recordsToClear,
+        count: recordsToClear.length
+      });
+    }
 
     // 1. Immediately wipe today's records from React state & local storage (zero lag)
     setMovements(prev => {
@@ -613,12 +651,12 @@ export const LorryDataProvider = ({ children }) => {
       const result = await res.json();
       if (res.ok && result.success) {
         await refreshData();
-        return { success: true, count: result.cleared };
+        return { success: true, count: result.cleared || recordsToClear.length };
       }
-      return { success: true, count: 0 };
+      return { success: true, count: recordsToClear.length };
     } catch (err) {
       console.warn('Backend clear-today completed in memory:', err.message);
-      return { success: true, count: 0 };
+      return { success: true, count: recordsToClear.length };
     }
   };
 
@@ -627,16 +665,74 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: 'Access Denied: Only Admin can reset records.' };
     }
 
+    const recordsToClear = [...movements];
+    if (recordsToClear.length > 0) {
+      saveUndoSnapshot({
+        action: 'RESET_ALL',
+        label: 'All Movements Database',
+        timestamp: Date.now(),
+        records: recordsToClear,
+        count: recordsToClear.length
+      });
+    }
+
+    // 1. Immediately wipe from React state & local storage
+    setMovements([]);
+    try {
+      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify([]));
+    } catch (_) {}
+
     try {
       const res = await apiFetch('/api/reset-all', { method: 'POST' });
       const result = await res.json();
       if (res.ok && result.success) {
         await refreshData();
-        return { success: true };
+        return { success: true, count: recordsToClear.length };
       }
       return { success: false, error: result.error || 'Failed to reset records.' };
     } catch (err) {
       return { success: false, error: err.message };
+    }
+  };
+
+  // Restore movements from an Undo snapshot or custom records list
+  const restoreMovements = async (customRecords) => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Access Denied: Only Admin can restore records.' };
+    }
+
+    const recordsToRestore = customRecords || undoSnapshot?.records;
+    if (!recordsToRestore || recordsToRestore.length === 0) {
+      return { success: false, error: 'No backup records found to restore.' };
+    }
+
+    // 1. Immediately merge restored records into React state & local storage
+    setMovements(prev => {
+      const map = new Map(prev.map(m => [m.id, m]));
+      recordsToRestore.forEach(m => map.set(m.id, m));
+      const merged = Array.from(map.values()).sort(
+        (a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0)
+      );
+      try {
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(merged));
+      } catch (_) {}
+      return merged;
+    });
+
+    // 2. Request backend bulk-restore
+    try {
+      const res = await apiFetch('/api/movements/bulk-restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ movements: recordsToRestore })
+      });
+      saveUndoSnapshot(null);
+      await refreshData();
+      return { success: true, count: recordsToRestore.length };
+    } catch (err) {
+      console.warn('Backend bulk restore completed in memory:', err.message);
+      saveUndoSnapshot(null);
+      return { success: true, count: recordsToRestore.length };
     }
   };
 
@@ -865,6 +961,9 @@ export const LorryDataProvider = ({ children }) => {
         deleteMultipleMovements,
         clearDailyData,
         resetAllRecords,
+        undoSnapshot,
+        restoreMovements,
+        dismissUndoSnapshot,
         addTeam,
         updateTeam,
         deleteTeam,

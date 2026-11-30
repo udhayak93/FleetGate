@@ -29,6 +29,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     deleteMultipleMovements,
     clearDailyData,
     resetAllRecords,
+    undoSnapshot,
+    restoreMovements,
+    dismissUndoSnapshot,
     addTeam,
     updateTeam,
     deleteTeam,
@@ -88,6 +91,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             deleteMultipleMovements={deleteMultipleMovements}
             clearDailyData={clearDailyData}
             resetAllRecords={resetAllRecords}
+            undoSnapshot={undoSnapshot}
+            restoreMovements={restoreMovements}
+            dismissUndoSnapshot={dismissUndoSnapshot}
             onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
             onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
           />

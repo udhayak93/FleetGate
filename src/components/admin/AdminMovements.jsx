@@ -40,6 +40,9 @@ export const AdminMovements = ({
   deleteMultipleMovements,
   clearDailyData,
   resetAllRecords,
+  undoSnapshot,
+  restoreMovements,
+  dismissUndoSnapshot,
   onOpenGatePass,
   onSelectVehicleHistory
 }) => {
@@ -95,6 +98,8 @@ export const AdminMovements = ({
   const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState('');
+  const [isRestoringUndo, setIsRestoringUndo] = useState(false);
+  const [undoSuccessMsg, setUndoSuccessMsg] = useState(null);
 
   // IST Date String for Today
   const todayIST = useMemo(() => {
@@ -469,6 +474,33 @@ export const AdminMovements = ({
     }
   };
 
+  // Handle Undo Restore of Cleared/Reset Data
+  const handleUndoRestore = async () => {
+    if (!restoreMovements || !undoSnapshot) return;
+    setIsRestoringUndo(true);
+    const count = undoSnapshot.count || (undoSnapshot.records ? undoSnapshot.records.length : 0);
+    const actionLabel = undoSnapshot.action === 'CLEAR_TODAY' ? "Today's cleared data" : "Master Reset data";
+    try {
+      const res = await restoreMovements();
+      if (res.success) {
+        logAuditEvent({
+          action: 'UNDO_RESTORE_EXECUTED',
+          target: undoSnapshot.label || 'Movements Database',
+          details: `Admin restored ${res.count || count} records using Undo recovery for ${actionLabel}.`,
+          severity: 'info'
+        });
+        setUndoSuccessMsg(`✓ Successfully restored ${res.count || count} records! Data recovered.`);
+        setTimeout(() => setUndoSuccessMsg(null), 8000);
+      } else {
+        alert(res.error || 'Failed to restore movements.');
+      }
+    } catch (err) {
+      alert(`Error during restore: ${err.message}`);
+    } finally {
+      setIsRestoringUndo(false);
+    }
+  };
+
   return (
     <div className="space-y-5 animate-fadeIn">
       
@@ -543,8 +575,85 @@ export const AdminMovements = ({
             <Trash2 className="w-3.5 h-3.5 text-rose-500" />
             <span>Reset All</span>
           </button>
+
+          {/* Undo Button (When undo snapshot is available) */}
+          {undoSnapshot && undoSnapshot.records?.length > 0 && (
+            <button
+              type="button"
+              onClick={handleUndoRestore}
+              disabled={isRestoringUndo}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer ring-2 ring-emerald-400/50 animate-pulse"
+              title={`Undo and restore ${undoSnapshot.count} records`}
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${isRestoringUndo ? 'animate-spin' : ''}`} />
+              <span>{isRestoringUndo ? 'Restoring...' : `Undo (${undoSnapshot.count})`}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* ── UNDO RECOVERY BANNER (Active after Clear Today or Reset All) ── */}
+      {undoSnapshot && undoSnapshot.records?.length > 0 && (
+        <div className="bg-gradient-to-r from-amber-50 via-amber-100/50 to-amber-50 dark:from-amber-950/60 dark:via-amber-900/40 dark:to-amber-950/60 border-2 border-amber-400 dark:border-amber-600 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <RotateCcw className="w-5 h-5 stroke-[2.5]" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-200">
+                  {undoSnapshot.action === 'CLEAR_TODAY' ? "Today's Data Was Cleared" : "Master Database Reset Was Executed"}
+                </span>
+                <span className="text-[10px] font-mono font-bold bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-full border border-amber-300 dark:border-amber-700">
+                  {undoSnapshot.count} records saved in snapshot
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5">
+                Accidentally clicked? You can undo this action and recover all <strong>{undoSnapshot.count}</strong> records immediately.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 shrink-0 self-end sm:self-auto">
+            <button
+              type="button"
+              onClick={handleUndoRestore}
+              disabled={isRestoringUndo}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black shadow-md transition flex items-center space-x-1.5 cursor-pointer active:scale-95"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${isRestoringUndo ? 'animate-spin' : ''}`} />
+              <span>{isRestoringUndo ? 'Restoring...' : `Undo & Restore Data (${undoSnapshot.count})`}</span>
+            </button>
+            {dismissUndoSnapshot && (
+              <button
+                type="button"
+                onClick={dismissUndoSnapshot}
+                className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-amber-200/50 dark:hover:bg-amber-900/50 transition cursor-pointer"
+                title="Dismiss undo banner"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── UNDO SUCCESS CONFIRMATION ── */}
+      {undoSuccessMsg && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 rounded-2xl p-3.5 shadow-sm flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200 font-bold animate-in fade-in">
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{undoSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setUndoSuccessMsg(null)}
+            className="p-1 text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* ── ADVANCED SEARCH & MULTI-FILTER TOOLBAR ── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
@@ -1280,6 +1389,10 @@ export const AdminMovements = ({
               <p className="font-semibold text-emerald-700 dark:text-emerald-400">
                 ✓ Yesterday and all prior historical days are completely preserved.
               </p>
+              <p className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold pt-1 border-t border-amber-200 dark:border-amber-800 flex items-center space-x-1">
+                <RotateCcw className="w-3 h-3 shrink-0" />
+                <span>Safety Guard: A recovery snapshot is saved so you can Undo and restore data immediately.</span>
+              </p>
             </div>
             <div className="flex items-center space-x-2 mt-5">
               <button
@@ -1308,8 +1421,12 @@ export const AdminMovements = ({
             </div>
             <h3 className="text-base font-black text-center text-rose-600">MASTER DATABASE RESET</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">
-              CAUTION: This will permanently delete <strong>ALL movement records across all time</strong>. This operation cannot be undone.
+              CAUTION: This will wipe all movement records across all time.
             </p>
+            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-[11px] text-emerald-800 dark:text-emerald-300 font-semibold flex items-center space-x-1.5">
+              <RotateCcw className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Safety Guard Active: A complete database recovery snapshot will be saved. You can click Undo to restore all data if needed.</span>
+            </div>
 
             <div className="mt-4">
               <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1 text-center">

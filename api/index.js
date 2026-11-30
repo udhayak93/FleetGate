@@ -827,6 +827,29 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, deletedCount: deleteRes.deletedCount });
     }
 
+    // ── Bulk Restore Movements (Undo / Recovery - Admin only)
+    if (path_ === '/api/movements/bulk-restore' && method === 'POST') {
+      if (!requireAdmin()) return;
+      const body = await readBody(req);
+      const { movements } = body || {};
+      if (!Array.isArray(movements) || movements.length === 0) {
+        return json(res, 400, { success: false, error: 'Array of movements required for restore' });
+      }
+      let restoredCount = 0;
+      for (const m of movements) {
+        if (!m || !m.id) continue;
+        const doc = { ...m };
+        delete doc._id;
+        if (doc.entry_time) doc.entry_time = new Date(doc.entry_time);
+        if (doc.exit_time) doc.exit_time = new Date(doc.exit_time);
+        if (doc.created_at) doc.created_at = new Date(doc.created_at);
+        if (doc.updated_at) doc.updated_at = new Date(doc.updated_at);
+        await movementsCol.updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
+        restoredCount++;
+      }
+      return json(res, 200, { success: true, restoredCount });
+    }
+
     // ── Delete Movement (Admin only)
     if (path_.startsWith('/api/movements/') && method === 'DELETE') {
       if (!requireAdmin()) return;
