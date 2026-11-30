@@ -41,11 +41,7 @@ export const exportMovementsToCSV = (movements, filenamePrefix = 'FleetGate_Move
     }
 
     const tripNum = mov.trip_number || mov.visit_number || index + 1;
-    const isOut = mov.status === 'OUT' || Boolean(mov.exit_time);
-    let teamName = mov.team_name || mov.team || 'Team 1';
-    if (isOut && (teamName === 'Team 1' || !mov.team)) {
-      teamName = 'Trip Count Details';
-    }
+    const teamName = mov.team_name || mov.team || 'Team 1';
     const status = mov.status === 'OUT' || mov.exit_time ? 'COMPLETED (OUT)' : 'INSIDE (IN)';
     const remarks = mov.remarks || mov.entry_notes || '-';
     const operator = mov.created_by || 'Gate Security';

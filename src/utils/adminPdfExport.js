@@ -87,11 +87,7 @@ export function generateAdminCustomReportPDF({
   const tableData = movements.map((mov, idx) => {
     const tripNum = mov.trip_number || mov.visit_number || idx + 1;
     const plate = mov.plate_number || 'N/A';
-    const isOut = mov.status === 'OUT' || Boolean(mov.exit_time);
-    let team = mov.team_name || mov.team || 'Team 1';
-    if (isOut && (team === 'Team 1' || !mov.team)) {
-      team = 'Trip Count Details';
-    }
+    const team = mov.team_name || mov.team || 'Team 1';
     const inTime = mov.entry_time ? new Date(mov.entry_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : '-';
     const outTime = mov.exit_time ? new Date(mov.exit_time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : 'Pending';
     
