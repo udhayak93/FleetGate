@@ -966,51 +966,47 @@ export const AdminMovements = ({
                               }
                             };
                             return (
-                              <div className="inline-flex items-center space-x-1">
-                                <select
-                                  autoFocus
+                              <div
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingTeamRowId(null);
+                                  }
+                                }}
+                                className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
+                              >
+                                <CustomSelect
                                   value={draftRowTeam}
                                   disabled={isSaving}
                                   onChange={(e) => setDraftRowTeam(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      saveAdminTeam();
-                                    } else if (e.key === 'Escape') {
-                                      setEditingTeamRowId(null);
-                                    }
-                                  }}
-                                  className="px-2 py-0.5 rounded-lg border border-blue-500 bg-white dark:bg-slate-950 text-xs font-mono font-bold text-blue-700 dark:text-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-                                  aria-label={`Select Duty Team for ${mov.plate_number}`}
+                                  className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
+                                  iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
+                                  title={`Select Duty Team for ${mov.plate_number}`}
                                 >
                                   {!hasTeamInList && (
-                                    <option value={canonicalTeam}>{compactNum} ({canonicalTeam})</option>
+                                    <option value={canonicalTeam}>{canonicalTeam}</option>
                                   )}
-                                  {teams.map(t => {
-                                    const m = (t.name || '').match(/\d+/);
-                                    const numLabel = m ? m[0] : t.name;
-                                    return (
-                                      <option key={t.id} value={t.name}>
-                                        {numLabel} ({t.name})
-                                      </option>
-                                    );
-                                  })}
-                                </select>
+                                  {teams.map(t => (
+                                    <option key={t.id} value={t.name}>
+                                      {t.name}
+                                    </option>
+                                  ))}
+                                </CustomSelect>
                                 <button
                                   type="button"
                                   onClick={saveAdminTeam}
                                   disabled={isSaving}
-                                  className="p-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer disabled:opacity-50"
+                                  className="h-6 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
                                   title="Save Duty Team"
                                   aria-label={`Save Duty Team for ${mov.plate_number}`}
                                 >
                                   <Check className="w-3 h-3 stroke-[3]" />
+                                  <span>Save</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setEditingTeamRowId(null)}
                                   disabled={isSaving}
-                                  className="p-1 rounded-md bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                                  className="h-6 w-6 inline-flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer disabled:opacity-50"
                                   title="Cancel"
                                   aria-label={`Cancel Duty Team edit for ${mov.plate_number}`}
                                 >
@@ -1021,9 +1017,9 @@ export const AdminMovements = ({
                           }
 
                           return (
-                            <div className="inline-flex items-center justify-center space-x-1">
+                            <div className="inline-flex items-center rounded-lg border overflow-hidden shadow-2xs bg-blue-50/70 dark:bg-slate-800/80 border-blue-200/80 dark:border-slate-700">
                               <span
-                                className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
+                                className="inline-flex items-center justify-center min-w-[26px] h-7 px-2 text-xs font-black font-mono text-blue-700 dark:text-blue-300"
                                 title={canonicalTeam}
                               >
                                 {compactNum}
@@ -1035,7 +1031,7 @@ export const AdminMovements = ({
                                     setEditingTeamRowId(mov.id);
                                     setDraftRowTeam(canonicalTeam);
                                   }}
-                                  className="p-1 rounded-md text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition cursor-pointer"
+                                  className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
                                   title={`Edit Duty Team (${canonicalTeam})`}
                                   aria-label={`Edit Duty Team for ${mov.plate_number}`}
                                 >
