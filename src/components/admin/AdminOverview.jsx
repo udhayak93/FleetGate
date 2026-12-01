@@ -1,5 +1,5 @@
 // src/components/admin/AdminOverview.jsx
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { 
   Calendar, 
@@ -72,6 +72,22 @@ export const AdminOverview = ({
   });
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
+  const calendarInputRef = useRef(null);
+
+  const handleOpenCalendarPicker = (e) => {
+    const input = calendarInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === 'function') {
+      try {
+        input.showPicker();
+        e.preventDefault();
+        return;
+      } catch {
+        // Fall back to native label/focus activation below
+      }
+    }
+    input.focus();
+  };
 
   // Sync with selectedDate prop if provided from parent (e.g. StaffSimpleScreen)
   useEffect(() => {
@@ -335,12 +351,14 @@ export const AdminOverview = ({
           ))}
 
           {/* Calendar Date Selector */}
-          <div 
-            className={`flex items-center rounded-xl px-2.5 py-1 transition border ${
+          <label
+            onClick={handleOpenCalendarPicker}
+            className={`flex items-center rounded-xl px-2.5 py-1 transition border cursor-pointer select-none ${
               dateRangePreset === 'PARTICULAR_DATE'
                 ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-sm ring-2 ring-emerald-500/20'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
+            title="Select date via calendar for Executive Operations Dashboard"
           >
             <Calendar className={`w-3.5 h-3.5 mr-1.5 shrink-0 ${
               dateRangePreset === 'PARTICULAR_DATE'
@@ -351,6 +369,7 @@ export const AdminOverview = ({
               Calendar:
             </span>
             <input
+              ref={calendarInputRef}
               type="date"
               value={particularDate || todayIST}
               max={todayIST}
@@ -368,7 +387,7 @@ export const AdminOverview = ({
               }`}
               title="Select date via calendar for Executive Operations Dashboard"
             />
-          </div>
+          </label>
         </div>
       </div>
 
