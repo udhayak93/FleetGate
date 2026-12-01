@@ -507,13 +507,9 @@ export const PlateScannerModal = ({
                   <div className="absolute inset-x-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent animate-pulse" />
                 )}
 
-                {lockedPlate ? (
+                {lockedPlate && (
                   <span className="text-sm font-mono font-black text-white bg-emerald-600 px-3 py-1 rounded-xl shadow-md">
                     ✓ {lockedPlate}
-                  </span>
-                ) : (
-                  <span className="text-[11px] font-mono font-bold text-emerald-200/80 bg-slate-950/50 px-2.5 py-0.5 rounded-full">
-                    TN 20 BV 4231
                   </span>
                 )}
               </div>
