@@ -28,6 +28,7 @@ export const AdminOverview = ({
   onSelectTripBucket,
   onSelectTeam,
   onDateRangeChange,
+  onSelectThroughputDate,
   activeFilter,
   selectedTripFilter,
   teamFilter,
@@ -574,7 +575,27 @@ export const AdminOverview = ({
           
           {/* Analytics 1: 7-Day Gate Movement Trend */}
           {!hideThroughputTrend && (
-            <ThroughputTrend7Days movements={movements} />
+            <ThroughputTrend7Days
+              movements={movements}
+              selectedDate={
+                dateRangePreset === 'PARTICULAR_DATE'
+                  ? particularDate
+                  : dateRangePreset === 'TODAY'
+                  ? todayIST
+                  : dateRangePreset === 'YESTERDAY'
+                  ? yesterdayIST
+                  : null
+              }
+              onSelectDate={(dateStr) => {
+                if (onSelectThroughputDate) {
+                  onSelectThroughputDate(dateStr);
+                } else {
+                  setParticularDate(dateStr);
+                  setDateRangePreset('PARTICULAR_DATE');
+                  onDateRangeChange?.('PARTICULAR_DATE', dateStr);
+                }
+              }}
+            />
           )}
 
           {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
@@ -716,7 +737,7 @@ export const AdminOverview = ({
   );
 };
 
-export const ThroughputTrend7Days = ({ movements = [], className = '' }) => {
+export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDate = null, className = '' }) => {
   const getMovementISTDate = (m) => {
     const time = m.entry_time || m.created_at;
     if (!time) return '';
@@ -765,13 +786,30 @@ export const ThroughputTrend7Days = ({ movements = [], className = '' }) => {
         </span>
       </div>
 
-      <div className="mt-4 space-y-3">
+      <div className="mt-4 space-y-2.5">
         {trend7Days.map((d) => {
           const pct = Math.round((d.trips / maxTripsInTrend) * 100);
+          const isSelected = selectedDate === d.dateStr;
           return (
-            <div key={d.dateStr} className="space-y-1">
+            <button
+              key={d.dateStr}
+              type="button"
+              onClick={() => onSelectDate?.(d.dateStr)}
+              className={`w-full text-left space-y-1 rounded-xl px-2 py-1 -mx-2 transition group ${
+                onSelectDate ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.99]' : ''
+              } ${
+                isSelected ? 'bg-amber-50/70 dark:bg-amber-950/20 ring-1 ring-amber-400/50' : ''
+              }`}
+              title={onSelectDate ? `View lorry records for ${d.label}` : undefined}
+            >
               <div className="flex items-center justify-between text-xs font-medium">
-                <span className="text-slate-700 dark:text-slate-300 font-semibold">{d.label}</span>
+                <span className={`font-semibold transition-colors ${
+                  isSelected
+                    ? 'text-amber-700 dark:text-amber-300 font-bold'
+                    : 'text-slate-700 dark:text-slate-300 group-hover:text-amber-600 dark:group-hover:text-amber-400'
+                }`}>
+                  {d.label}
+                </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-white">
                   {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
                 </span>
@@ -782,7 +820,7 @@ export const ThroughputTrend7Days = ({ movements = [], className = '' }) => {
                   style={{ width: `${pct}%` }}
                 />
               </div>
-            </div>
+            </button>
           );
         })}
       </div>

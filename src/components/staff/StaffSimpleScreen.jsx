@@ -1863,7 +1863,20 @@ export const StaffSimpleScreen = () => {
               }}
               selectedTripFilter={selectedTripFilter}
             />
-            <ThroughputTrend7Days movements={movements} />
+            <ThroughputTrend7Days
+              movements={movements}
+              selectedDate={selectedRecordsDate}
+              onSelectDate={(dateStr) => {
+                setSelectedRecordsDate(dateStr);
+                setDailyReportDate(dateStr);
+                setActiveFilter('ALL');
+                setSelectedTripFilter('ALL');
+                setTeamFilter('ALL');
+                setSearchQuery('');
+                const el = document.getElementById('lorry-records-section');
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+            />
             <ShiftDutyPerformance 
               movements={staffDayMovements}
               onSelectTeam={(team) => {

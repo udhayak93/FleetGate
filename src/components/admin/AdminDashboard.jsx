@@ -61,6 +61,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
   // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
   const [activeTab, setActiveTab] = useState('overview');
+  const [movementsDateFilter, setMovementsDateFilter] = useState(null);
 
   // Modal / Drawer Selection States
   const [selectedGatePassMovement, setSelectedGatePassMovement] = useState(null);
@@ -86,7 +87,15 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             <AdminOverview
               movements={movements}
               teams={teams}
-              onNavigateToMovements={() => setActiveTab('movements')}
+              onNavigateToMovements={() => {
+                setMovementsDateFilter(null);
+                setActiveTab('movements');
+              }}
+              onSelectThroughputDate={(dateStr) => {
+                setMovementsDateFilter({ date: dateStr, nonce: Date.now() });
+                setActiveTab('movements');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
             />
           )}
@@ -96,6 +105,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             <AdminMovements
               movements={movements}
               teams={teams}
+              selectedDateFilter={movementsDateFilter}
               recordEntry={recordEntry}
               recordExit={recordExit}
               updateMovement={updateMovement}

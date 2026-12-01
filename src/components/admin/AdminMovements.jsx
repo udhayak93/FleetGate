@@ -34,6 +34,7 @@ import {
 export const AdminMovements = ({
   movements = [],
   teams = [],
+  selectedDateFilter = null,
   recordEntry,
   recordExit,
   updateMovement,
@@ -117,6 +118,19 @@ export const AdminMovements = ({
       day: '2-digit'
     }).format(new Date());
   }, []);
+
+  // Apply external date navigation filter (e.g. clicking a date in 7-Day Throughput Trend)
+  useEffect(() => {
+    if (!selectedDateFilter?.date) return;
+    setCustomDate(selectedDateFilter.date);
+    setDateFilterMode(selectedDateFilter.date === todayIST ? 'TODAY' : 'CUSTOM');
+    setIsSelectAll(true);
+    setSelectedStatuses(ALL_STATUS_IDS);
+    setTeamFilter('ALL');
+    setSearchQuery('');
+    setSelectedRowIds(new Set());
+    setCurrentPage(1);
+  }, [selectedDateFilter, todayIST]);
 
   const getMovementISTDate = (m) => {
     const time = m.entry_time || m.created_at;
