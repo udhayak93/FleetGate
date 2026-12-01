@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, Suspense, lazy } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format, isToday } from 'date-fns';
@@ -18,8 +18,12 @@ import {
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
-  Users, ArrowDownRight, ArrowUpRight, Zap
+  Users, ArrowDownRight, ArrowUpRight, Zap, Camera
 } from 'lucide-react';
+
+const PlateScannerModal = lazy(() =>
+  import('./PlateScannerModal').then(m => ({ default: m.PlateScannerModal }))
+);
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
@@ -64,6 +68,10 @@ export const StaffSimpleScreen = () => {
 
   const [lorryNumber, setLorryNumber] = useState(() => `${defaultStateCode} `);
   const [remarks, setRemarks] = useState(''); // Replaced Wheel Type with optional Remarks
+
+  const lorryInputRef = useRef(null);
+  const [isPlateScannerOpen, setIsPlateScannerOpen] = useState(false);
+  const [scannedNotice, setScannedNotice] = useState(null);
 
   // Handler for state dropdown change (e.g. switching from TN to AP)
   const handleStateChange = (nextState) => {
@@ -208,10 +216,34 @@ export const StaffSimpleScreen = () => {
     setAutoMatchedNotice(null);
     setMatchingSuggestions([]);
     setPartialSuggestions([]);
+    setScannedNotice(null);
     setLorryNumber(`${selectedState} `);
   };
 
+  const handlePlateDetected = (rawDetectedPlate) => {
+    if (!rawDetectedPlate) return;
+    const detectedState = extractStateFromPlate(rawDetectedPlate, selectedState);
+    let targetState = selectedState;
+    if (detectedState && activeStates.some(s => s.code === detectedState)) {
+      targetState = detectedState;
+      setSelectedState(detectedState);
+    }
+    const formatted = formatStrictLorryNumber(rawDetectedPlate, targetState);
+    setAutoMatchedNotice(null);
+    setMatchingSuggestions([]);
+    setPartialSuggestions([]);
+    setErrorMsg(null);
+    setLorryNumber(formatted === targetState ? `${targetState} ` : formatted);
+    setScannedNotice(formatted);
+    setTimeout(() => {
+      if (lorryInputRef.current) {
+        lorryInputRef.current.focus();
+      }
+    }, 60);
+  };
+
   const handleLorryNumberChange = (val) => {
+    setScannedNotice(null);
     if (!val || val.trim() === '' || val.trim() === selectedState) {
       setLorryNumber(`${selectedState} `);
       setAutoMatchedNotice(null);
@@ -636,6 +668,7 @@ export const StaffSimpleScreen = () => {
       setAutoMatchedNotice(null);
       setMatchingSuggestions([]);
       setPartialSuggestions([]);
+      setScannedNotice(null);
     }
   };
 
@@ -903,6 +936,7 @@ export const StaffSimpleScreen = () => {
 
                   {/* Lorry Number Input Box */}
                   <input
+                    ref={lorryInputRef}
                     type="text"
                     required
                     autoFocus
@@ -914,9 +948,40 @@ export const StaffSimpleScreen = () => {
                       }
                     }}
                     onChange={(e) => handleLorryNumberChange(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-950 px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
+                    className="w-full min-w-0 bg-white dark:bg-slate-950 px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
                   />
+
+                  {/* Camera Scan Button (Right Side Inside Input Box) */}
+                  <button
+                    type="button"
+                    onClick={() => setIsPlateScannerOpen(true)}
+                    className="flex items-center justify-center px-3 sm:px-3.5 bg-slate-50 hover:bg-emerald-50 dark:bg-slate-900 dark:hover:bg-emerald-950/60 border-l border-slate-200 dark:border-slate-800 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400 transition cursor-pointer shrink-0 active:scale-95"
+                    title="Scan Lorry Number Plate with Camera"
+                    aria-label="Scan Lorry Number Plate with Camera"
+                  >
+                    <Camera className="w-5 h-5" />
+                  </button>
                 </div>
+
+                {/* Camera OCR Scanned Feedback Pill (allows quick manual correction) */}
+                {scannedNotice && (
+                  <div className="mt-2 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-xl px-3 py-1.5 flex items-center justify-between text-xs text-blue-800 dark:text-blue-300">
+                    <div className="flex items-center space-x-1.5">
+                      <Camera className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                      <span>
+                        Scanned <strong className="font-mono">{scannedNotice}</strong> — edit if needed before submit
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setScannedNotice(null)}
+                      className="text-blue-500 hover:text-blue-700 dark:hover:text-blue-200 p-0.5 cursor-pointer"
+                      aria-label="Dismiss scan notice"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
                 <div className="mt-1.5 flex items-center justify-between text-[11px]">
@@ -2092,6 +2157,18 @@ export const StaffSimpleScreen = () => {
 
           </div>
         </div>
+      )}
+
+      {/* ================= MODAL: NUMBER PLATE CAMERA SCANNER (ANPR) ================= */}
+      {isPlateScannerOpen && (
+        <Suspense fallback={null}>
+          <PlateScannerModal
+            isOpen={isPlateScannerOpen}
+            onClose={() => setIsPlateScannerOpen(false)}
+            onPlateDetected={handlePlateDetected}
+            configuredStates={activeStates.map(s => s.code)}
+          />
+        </Suspense>
       )}
 
     </div>
