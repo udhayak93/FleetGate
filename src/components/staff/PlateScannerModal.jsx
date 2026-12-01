@@ -1,13 +1,14 @@
 // src/components/staff/PlateScannerModal.jsx
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Camera, X, Zap, ZapOff, RefreshCw, Upload, CheckCircle2, AlertTriangle, Loader2, Radio
+  Camera, X, Zap, ZapOff, RefreshCw, CheckCircle2, AlertTriangle, Loader2, Radio
 } from 'lucide-react';
-import { scanPlateFromCanvas, loadImageFileToCanvas } from '../../utils/plateScanner';
+import { scanPlateFromCanvas, measureCanvasSharpness } from '../../utils/plateScanner';
 
 const REQUIRED_CONSENSUS_HITS = 2;
 const RECENT_FRAME_WINDOW = 5;
-const LIVE_SCAN_INTERVAL_MS = 280;
+const LIVE_SCAN_INTERVAL_MS = 220;
+const MIN_FRAME_SHARPNESS = 3.0;
 
 export const PlateScannerModal = ({
   isOpen,
@@ -18,8 +19,8 @@ export const PlateScannerModal = ({
   const videoRef = useRef(null);
   const guideRef = useRef(null);
   const streamRef = useRef(null);
-  const fileInputRef = useRef(null);
   const cropCanvasRef = useRef(null);
+  const skippedBlurCountRef = useRef(0);
 
   // Keep latest callbacks/props in refs so camera/live loop never restarts on parent re-renders
   const onPlateDetectedRef = useRef(onPlateDetected);
@@ -44,11 +45,9 @@ export const PlateScannerModal = ({
   const [torchOn, setTorchOn] = useState(false);
 
   const [isLiveScanning, setIsLiveScanning] = useState(false);
-  const [isManualFileScanning, setIsManualFileScanning] = useState(false);
   const [engineStatusText, setEngineStatusText] = useState('');
   const [liveCandidate, setLiveCandidate] = useState(null); // { plate, hits, match }
   const [lockedPlate, setLockedPlate] = useState(null);
-  const [scanFeedback, setScanFeedback] = useState(null); // { type: 'error' | 'partial', message, rawText, previewUrl }
 
   const stopLiveLoop = useCallback(() => {
     liveActiveRef.current = false;
@@ -98,16 +97,16 @@ export const PlateScannerModal = ({
     stopCamera();
     lockedRef.current = false;
     recentDetectionsRef.current = [];
+    skippedBlurCountRef.current = 0;
     setLockedPlate(null);
     setLiveCandidate(null);
     setCameraState('starting');
     setCameraError('');
-    setScanFeedback(null);
     setEngineStatusText('');
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraState('error');
-      setCameraError('Live camera preview is not supported in this browser context. Use "Phone Camera / Photo" below.');
+      setCameraError('Live camera access is not supported in this browser.');
       return;
     }
 
@@ -149,11 +148,11 @@ export const PlateScannerModal = ({
       console.warn('[PlateScanner] Camera init warning:', err);
       setCameraState('error');
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setCameraError('Camera permission denied. Allow camera access or tap "Phone Camera / Photo" below.');
+        setCameraError('Camera permission denied. Please allow rear camera access in browser settings and retry.');
       } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        setCameraError('No rear camera detected. You can upload or capture a plate photo below.');
+        setCameraError('No rear camera detected on this device.');
       } else {
-        setCameraError('Could not start live camera preview. Tap "Phone Camera / Photo" below.');
+        setCameraError('Could not start live rear camera stream. Tap Retry Camera.');
       }
     }
   }, [stopCamera]);
@@ -238,9 +237,18 @@ export const PlateScannerModal = ({
 
     const frameCanvas = captureAimedFrameCanvas();
     if (!frameCanvas) {
-      loopTimerRef.current = setTimeout(runLiveDetectionLoop, 160);
+      loopTimerRef.current = setTimeout(runLiveDetectionLoop, 150);
       return;
     }
+
+    // Skip severely motion-blurred or blank frames in <2ms before running OCR
+    const sharpness = measureCanvasSharpness(frameCanvas);
+    if (sharpness < MIN_FRAME_SHARPNESS && skippedBlurCountRef.current < 5) {
+      skippedBlurCountRef.current += 1;
+      loopTimerRef.current = setTimeout(runLiveDetectionLoop, 120);
+      return;
+    }
+    skippedBlurCountRef.current = 0;
 
     ocrBusyRef.current = true;
     try {
@@ -259,21 +267,28 @@ export const PlateScannerModal = ({
         // Keep a sliding window of recent frames (within last 6 seconds)
         const updatedWindow = [
           ...recentDetectionsRef.current.filter(d => now - d.ts < 6000),
-          { plate: result.detectedPlate, match: result.match, ts: now }
+          {
+            plate: result.detectedPlate,
+            match: result.match,
+            conf: result.ocrConfidence || 0,
+            ts: now
+          }
         ].slice(-RECENT_FRAME_WINDOW);
 
         recentDetectionsRef.current = updatedWindow;
 
         // Count occurrences of this plate across recent frames
-        const hits = updatedWindow.filter(d => d.plate === result.detectedPlate).length;
+        const matchingHits = updatedWindow.filter(d => d.plate === result.detectedPlate);
+        const hits = matchingHits.length;
         setLiveCandidate({
           plate: result.detectedPlate,
           hits,
           match: result.match
         });
 
-        // Reliable detection: confirmed in >= 2 recent frames
-        if (hits >= REQUIRED_CONSENSUS_HITS) {
+        // Reliable detection: confirmed across >= 2 frames with acceptable OCR quality
+        const hasCleanRead = matchingHits.some(h => (h.match?.fixCost ?? 9) <= 1 || h.conf >= 40);
+        if (hits >= REQUIRED_CONSENSUS_HITS && hasCleanRead) {
           confirmAndFillPlate(result.detectedPlate, result.match);
           return;
         }
@@ -291,10 +306,10 @@ export const PlateScannerModal = ({
 
   // Automatically start continuous live detection when rear camera becomes ready
   useEffect(() => {
-    if (isOpen && cameraState === 'ready' && !scanFeedback?.previewUrl && !lockedPlate) {
+    if (isOpen && cameraState === 'ready' && !lockedPlate) {
       liveActiveRef.current = true;
       setIsLiveScanning(true);
-      loopTimerRef.current = setTimeout(runLiveDetectionLoop, 250);
+      loopTimerRef.current = setTimeout(runLiveDetectionLoop, 200);
     } else {
       stopLiveLoop();
     }
@@ -302,7 +317,7 @@ export const PlateScannerModal = ({
     return () => {
       stopLiveLoop();
     };
-  }, [isOpen, cameraState, scanFeedback?.previewUrl, lockedPlate, runLiveDetectionLoop, stopLiveLoop]);
+  }, [isOpen, cameraState, lockedPlate, runLiveDetectionLoop, stopLiveLoop]);
 
   const toggleTorch = async () => {
     if (!streamRef.current) return;
@@ -319,77 +334,20 @@ export const PlateScannerModal = ({
     }
   };
 
-  // Fallback photo upload / native Android camera handler
-  const handlePhotoFileSelected = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    stopLiveLoop();
-    setIsManualFileScanning(true);
-    setScanFeedback(null);
-
-    try {
-      // Wait briefly if a live frame is finishing in the shared worker
-      while (ocrBusyRef.current) {
-        await new Promise(r => setTimeout(r, 100));
-      }
-      ocrBusyRef.current = true;
-
-      const fullCanvas = await loadImageFileToCanvas(file);
-      const cw = fullCanvas.width;
-      const ch = fullCanvas.height;
-      const roiCanvas = document.createElement('canvas');
-      const rx = Math.floor(cw * 0.08);
-      const ry = Math.floor(ch * 0.25);
-      const rw = Math.floor(cw * 0.84);
-      const rh = Math.floor(ch * 0.50);
-      roiCanvas.width = rw;
-      roiCanvas.height = rh;
-      roiCanvas.getContext('2d').drawImage(fullCanvas, rx, ry, rw, rh, 0, 0, rw, rh);
-
-      let result = await scanPlateFromCanvas(roiCanvas, configuredStatesRef.current, handleOcrProgress);
-      if (!result.detectedPlate) {
-        result = await scanPlateFromCanvas(fullCanvas, configuredStatesRef.current, handleOcrProgress);
-      }
-
-      if (result.detectedPlate) {
-        confirmAndFillPlate(result.detectedPlate, result.match);
-        return;
-      }
-
-      const previewUrl = roiCanvas.toDataURL('image/jpeg', 0.85);
-      setScanFeedback({
-        type: 'partial',
-        message: 'Could not read full Indian plate clearly from photo. Resume live scan or try another angle.',
-        rawText: result.rawText || '',
-        previewUrl
-      });
-    } catch (err) {
-      setScanFeedback({
-        type: 'error',
-        message: err.message || 'Could not load image.',
-        rawText: ''
-      });
-    } finally {
-      ocrBusyRef.current = false;
-      setIsManualFileScanning(false);
-      setEngineStatusText('');
-    }
-  };
-
-  const handleResumeLiveScan = () => {
-    setScanFeedback(null);
-    setLiveCandidate(null);
-    recentDetectionsRef.current = [];
-    lockedRef.current = false;
-    setLockedPlate(null);
-  };
-
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-sm animate-fadeIn">
+      <style>{`
+        @keyframes fleetgateLaserSweep {
+          0% { top: 10%; opacity: 0.45; }
+          50% { top: 86%; opacity: 1; }
+          100% { top: 10%; opacity: 0.45; }
+        }
+        .fleetgate-laser-line {
+          animation: fleetgateLaserSweep 1.7s ease-in-out infinite;
+        }
+      `}</style>
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl text-slate-900 dark:text-white flex flex-col">
 
         {/* Modal Header */}
@@ -454,7 +412,7 @@ export const PlateScannerModal = ({
           />
 
           {/* Live Plate Aiming Guide Overlay */}
-          {cameraState === 'ready' && !scanFeedback?.previewUrl && (
+          {cameraState === 'ready' && (
             <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-between p-3.5">
               {/* Top Live Status Pill */}
               <div className="flex items-center justify-center">
@@ -473,13 +431,13 @@ export const PlateScannerModal = ({
                     <>
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                       <span>
-                        Detected <strong className="font-mono text-emerald-300">{liveCandidate.plate}</strong> &bull; Verifying...
+                        Detected <strong className="font-mono text-emerald-300">{liveCandidate.plate}</strong> &bull; Verifying ({liveCandidate.hits}/{REQUIRED_CONSENSUS_HITS})...
                       </span>
                     </>
                   ) : (
                     <>
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <span>Auto-scanning live video...</span>
+                      <span>Scanning live rear camera...</span>
                     </>
                   )}
                 </span>
@@ -502,9 +460,9 @@ export const PlateScannerModal = ({
                 <span className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-emerald-400 rounded-bl-xl" />
                 <span className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-emerald-400 rounded-br-xl" />
 
-                {/* Subtle Live Scan Sweep Line */}
+                {/* Animated Laser Scan Sweep Line */}
                 {isLiveScanning && !lockedPlate && (
-                  <div className="absolute inset-x-3 h-0.5 bg-gradient-to-r from-transparent via-emerald-400/80 to-transparent animate-pulse" />
+                  <div className="fleetgate-laser-line absolute inset-x-2 h-[2px] bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_2px_rgba(52,211,153,0.85)]" />
                 )}
 
                 {lockedPlate && (
@@ -516,19 +474,8 @@ export const PlateScannerModal = ({
 
               {/* Bottom Guidance */}
               <p className="text-[11px] font-semibold text-white/90 bg-slate-950/70 px-3 py-1 rounded-full">
-                Hold lorry number plate inside the box — no shutter tap needed
+                Align lorry number plate inside the frame
               </p>
-            </div>
-          )}
-
-          {/* Captured Preview on Fallback Photo Retry */}
-          {scanFeedback?.previewUrl && (
-            <div className="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center p-4 space-y-2">
-              <img
-                src={scanFeedback.previewUrl}
-                alt="Uploaded number plate"
-                className="max-h-40 rounded-xl border border-slate-700 object-contain"
-              />
             </div>
           )}
 
@@ -540,7 +487,7 @@ export const PlateScannerModal = ({
             </div>
           )}
 
-          {cameraState === 'error' && !scanFeedback?.previewUrl && (
+          {cameraState === 'error' && (
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 space-y-3">
               <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
                 <AlertTriangle className="w-5 h-5" />
@@ -558,20 +505,10 @@ export const PlateScannerModal = ({
               </button>
             </div>
           )}
-
-          {/* Manual Photo Scanning Overlay */}
-          {isManualFileScanning && (
-            <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center space-y-2.5 z-20">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
-              <span className="text-xs font-bold text-white tracking-wide">
-                {engineStatusText || 'Scanning plate image...'}
-              </span>
-            </div>
-          )}
         </div>
 
         {/* Live Candidate Quick-Confirm Bar (lets Staff accept a single-frame detection immediately if desired) */}
-        {liveCandidate && !lockedPlate && !scanFeedback && (
+        {liveCandidate && !lockedPlate && (
           <div className="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/50 border-t border-emerald-200 dark:border-emerald-800/70 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center space-x-2 min-w-0">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -584,82 +521,28 @@ export const PlateScannerModal = ({
               onClick={() => confirmAndFillPlate(liveCandidate.plate, liveCandidate.match)}
               className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shrink-0 cursor-pointer transition active:scale-95"
             >
-              Use Now
+              Confirm Now
             </button>
-          </div>
-        )}
-
-        {/* Fallback Photo Error / Retry Banner */}
-        {scanFeedback && (
-          <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/60 border-t border-amber-200 dark:border-amber-800/80 text-xs space-y-1.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-amber-800 dark:text-amber-300 font-medium">
-                {scanFeedback.message}
-              </div>
-              <button
-                type="button"
-                onClick={handleResumeLiveScan}
-                className="text-amber-700 dark:text-amber-300 font-bold underline shrink-0 cursor-pointer"
-              >
-                Resume Live
-              </button>
-            </div>
-            {scanFeedback.rawText && (
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-200/70 dark:border-amber-800/60">
-                <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate">
-                  OCR read: "{scanFeedback.rawText}"
-                </span>
-                <button
-                  type="button"
-                  onClick={() => confirmAndFillPlate(scanFeedback.rawText, null)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 flex items-center space-x-1 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Use Text</span>
-                </button>
-              </div>
-            )}
           </div>
         )}
 
         {/* Modal Footer Controls */}
-        <div className="p-4 space-y-2.5 bg-white dark:bg-slate-900">
-          <div className="flex items-center gap-2.5">
-            {/* Native Mobile Camera / Photo Upload Fallback */}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handlePhotoFileSelected}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isManualFileScanning || Boolean(lockedPlate)}
-              className="flex-1 py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold text-xs flex items-center justify-center space-x-1.5 cursor-pointer transition"
-              title="Pick an image or use device camera app as fallback"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Phone Camera / Photo Fallback</span>
-            </button>
-
+        <div className="p-4 space-y-2 bg-white dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Auto-fills Lorry Number after reliable multi-frame detection.
+            </p>
             <button
               type="button"
               onClick={() => {
                 stopCamera();
                 onClose();
               }}
-              className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs cursor-pointer transition"
+              className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-bold text-xs cursor-pointer transition shrink-0"
             >
               Cancel
             </button>
           </div>
-
-          <p className="text-[11px] text-center text-slate-400 dark:text-slate-500">
-            Detected plate auto-fills Lorry Number for review before IN/OUT submit.
-          </p>
         </div>
 
       </div>

@@ -158,18 +158,56 @@ export function extractIndianPlateFromOCR(rawText, configuredStates = ['TN', 'AP
 }
 
 /**
- * Generates preprocessed high-contrast canvases to boost OCR accuracy on yellow/white Indian plates.
+ * Measures luminance edge sharpness of a canvas frame in <2ms so blurry motion frames
+ * can be skipped before running heavy OCR.
+ */
+export function measureCanvasSharpness(sourceCanvas) {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  if (!w || !h) return 0;
+
+  // Downsample tiny preview for fast gradient calculation
+  const sampleW = Math.min(240, w);
+  const sampleH = Math.max(1, Math.round((h / w) * sampleW));
+  const c = document.createElement('canvas');
+  c.width = sampleW;
+  c.height = sampleH;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(sourceCanvas, 0, 0, sampleW, sampleH);
+  const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+
+  let gradSum = 0;
+  let count = 0;
+  for (let y = 1; y < sampleH - 1; y += 2) {
+    for (let x = 1; x < sampleW - 1; x += 2) {
+      const idx = (y * sampleW + x) * 4;
+      const idxR = idx + 4;
+      const idxD = idx + sampleW * 4;
+      const lum = 0.35 * data[idx] + 0.55 * data[idx + 1] + 0.10 * data[idx + 2];
+      const lumR = 0.35 * data[idxR] + 0.55 * data[idxR + 1] + 0.10 * data[idxR + 2];
+      const lumD = 0.35 * data[idxD] + 0.55 * data[idxD + 1] + 0.10 * data[idxD + 2];
+      gradSum += Math.abs(lum - lumR) + Math.abs(lum - lumD);
+      count++;
+    }
+  }
+  return count > 0 ? gradSum / count : 0;
+}
+
+/**
+ * Generates preprocessed high-contrast canvases (percentile contrast + sharpening,
+ * plus integral-image local adaptive thresholding) to boost OCR accuracy on yellow/white
+ * Indian commercial plates under uneven gate lighting.
  */
 function createPreprocessedCanvases(sourceCanvas) {
   const srcW = sourceCanvas.width;
   const srcH = sourceCanvas.height;
 
-  // Target width ~1000px for optimal Tesseract character height
-  const targetW = Math.min(1200, Math.max(800, srcW));
+  // Target width 640-960px balances character clarity and real-time mobile speed
+  const targetW = Math.min(960, Math.max(640, srcW));
   const scale = targetW / srcW;
-  const targetH = Math.round(srcH * scale);
+  const targetH = Math.max(1, Math.round(srcH * scale));
 
-  // 1. High-Contrast Grayscale Canvas (Best for clear white or bright yellow plates)
+  // 1. Sharpened Percentile-Stretched Grayscale Canvas
   const grayCanvas = document.createElement('canvas');
   grayCanvas.width = targetW;
   grayCanvas.height = targetH;
@@ -181,27 +219,59 @@ function createPreprocessedCanvases(sourceCanvas) {
   const imgData = gCtx.getImageData(0, 0, targetW, targetH);
   const data = imgData.data;
   const len = targetW * targetH;
-  const gray = new Uint8Array(len);
+  const rawGray = new Uint8Array(len);
+  const hist = new Int32Array(256);
 
-  let minVal = 255;
-  let maxVal = 0;
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    // Standard luminance makes yellow plates bright & black lettering crisp dark
-    const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-    gray[p] = lum;
-    if (lum < minVal) minVal = lum;
-    if (lum > maxVal) maxVal = lum;
+    // R+G weighted luminance preserves brightness on yellow commercial & white plates
+    const lum = Math.min(255, Math.max(0, Math.round(0.35 * data[i] + 0.55 * data[i + 1] + 0.10 * data[i + 2])));
+    rawGray[p] = lum;
+    hist[lum]++;
   }
 
-  const range = Math.max(1, maxVal - minVal);
+  // 2nd to 98th percentile stretch avoids glare/shadow outlier collapse
+  const lowCut = Math.floor(len * 0.02);
+  const highCut = Math.floor(len * 0.98);
+  let cumulative = 0;
+  let minVal = 0;
+  let maxVal = 255;
+  for (let t = 0; t < 256; t++) {
+    cumulative += hist[t];
+    if (cumulative <= lowCut) minVal = t;
+    if (cumulative <= highCut) maxVal = t;
+  }
+  const range = Math.max(16, maxVal - minVal);
+
+  const stretched = new Uint8Array(len);
+  for (let p = 0; p < len; p++) {
+    stretched[p] = Math.min(255, Math.max(0, Math.round(((rawGray[p] - minVal) / range) * 255)));
+  }
+
+  // Fast 3x3 unsharp-mask sharpening on luminance
+  const sharp = new Uint8Array(len);
+  sharp.set(stretched);
+  for (let y = 1; y < targetH - 1; y++) {
+    const row = y * targetW;
+    for (let x = 1; x < targetW - 1; x++) {
+      const p = row + x;
+      const center = stretched[p];
+      const neighbors = (
+        stretched[p - 1] +
+        stretched[p + 1] +
+        stretched[p - targetW] +
+        stretched[p + targetW]
+      ) * 0.25;
+      sharp[p] = Math.min(255, Math.max(0, Math.round(center + (center - neighbors) * 0.85)));
+    }
+  }
+
   for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const stretched = Math.min(255, Math.max(0, Math.round(((gray[p] - minVal) / range) * 255)));
-    data[i] = data[i + 1] = data[i + 2] = stretched;
-    gray[p] = stretched;
+    const v = sharp[p];
+    data[i] = data[i + 1] = data[i + 2] = v;
   }
   gCtx.putImageData(imgData, 0, 0);
 
-  // 2. Adaptive Binarized Canvas (Best for shadows, uneven sunlight, or dirty bumper plates)
+  // 2. Integral-Image Local Adaptive Binarized Canvas (handles shadows, glare & dark bumpers)
   const binCanvas = document.createElement('canvas');
   binCanvas.width = targetW;
   binCanvas.height = targetH;
@@ -209,37 +279,41 @@ function createPreprocessedCanvases(sourceCanvas) {
   const binData = bCtx.createImageData(targetW, targetH);
   const bOut = binData.data;
 
-  // Compute global Otsu threshold on contrast-stretched grayscale
-  const hist = new Int32Array(256);
-  for (let p = 0; p < len; p++) hist[gray[p]]++;
-
-  let sum = 0;
-  for (let t = 0; t < 256; t++) sum += t * hist[t];
-
-  let sumB = 0;
-  let wB = 0;
-  let varMax = 0;
-  let threshold = 128;
-
-  for (let t = 0; t < 256; t++) {
-    wB += hist[t];
-    if (wB === 0) continue;
-    const wF = len - wB;
-    if (wF === 0) break;
-    sumB += t * hist[t];
-    const mB = sumB / wB;
-    const mF = (sum - sumB) / wF;
-    const varBetween = wB * wF * (mB - mF) * (mB - mF);
-    if (varBetween > varMax) {
-      varMax = varBetween;
-      threshold = t;
+  // Build 2D prefix sum (Float64Array to avoid 32-bit overflow)
+  const integral = new Float64Array(len);
+  for (let y = 0; y < targetH; y++) {
+    let rowSum = 0;
+    const rowOffset = y * targetW;
+    for (let x = 0; x < targetW; x++) {
+      rowSum += sharp[rowOffset + x];
+      integral[rowOffset + x] = y > 0 ? integral[rowOffset - targetW + x] + rowSum : rowSum;
     }
   }
 
-  for (let i = 0, p = 0; i < bOut.length; i += 4, p++) {
-    const v = gray[p] > threshold ? 255 : 0;
-    bOut[i] = bOut[i + 1] = bOut[i + 2] = v;
-    bOut[i + 3] = 255;
+  const radius = Math.max(12, Math.min(28, Math.round(targetH / 8)));
+  const bias = 0.86; // Dark characters must be at least 14% darker than local neighborhood
+
+  for (let y = 0; y < targetH; y++) {
+    const y1 = Math.max(0, y - radius);
+    const y2 = Math.min(targetH - 1, y + radius);
+    const rowOffset = y * targetW;
+    for (let x = 0; x < targetW; x++) {
+      const x1 = Math.max(0, x - radius);
+      const x2 = Math.min(targetW - 1, x + radius);
+      const count = (x2 - x1 + 1) * (y2 - y1 + 1);
+
+      let sum = integral[y2 * targetW + x2];
+      if (y1 > 0) sum -= integral[(y1 - 1) * targetW + x2];
+      if (x1 > 0) sum -= integral[y2 * targetW + (x1 - 1)];
+      if (y1 > 0 && x1 > 0) sum += integral[(y1 - 1) * targetW + (x1 - 1)];
+
+      const localMean = sum / count;
+      const p = rowOffset + x;
+      const v = sharp[p] < localMean * bias ? 0 : 255;
+      const outIdx = p * 4;
+      bOut[outIdx] = bOut[outIdx + 1] = bOut[outIdx + 2] = v;
+      bOut[outIdx + 3] = 255;
+    }
   }
   bCtx.putImageData(binData, 0, 0);
 
@@ -247,6 +321,7 @@ function createPreprocessedCanvases(sourceCanvas) {
 }
 
 let cachedWorkerPromise = null;
+let cachedPSM = null;
 
 async function getOcrWorker(onProgress) {
   if (!cachedWorkerPromise) {
@@ -263,6 +338,7 @@ async function getOcrWorker(onProgress) {
         tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \n',
         tessedit_pageseg_mode: PSM.SINGLE_BLOCK
       });
+      cachedPSM = { SINGLE_BLOCK: PSM.SINGLE_BLOCK, SPARSE_TEXT: PSM.SPARSE_TEXT };
       return worker;
     })().catch((err) => {
       cachedWorkerPromise = null;
@@ -274,41 +350,70 @@ async function getOcrWorker(onProgress) {
 
 /**
  * Scans a canvas containing a lorry number plate and returns the detected Indian plate.
- * Runs multi-pass OCR (high-contrast grayscale first, falling back to Otsu binarized)
- * for fast and accurate ANPR on mobile browsers.
+ * Runs multi-pass OCR (sharpened grayscale, then local adaptive binarized, then sparse text
+ * fallback for 2-line / angled bumper plates) and returns confidence metadata.
  */
 export async function scanPlateFromCanvas(sourceCanvas, configuredStates = ['TN', 'AP'], onProgress = null) {
   const worker = await getOcrWorker(onProgress);
   const [grayCanvas, binCanvas] = createPreprocessedCanvases(sourceCanvas);
 
-  // Pass 1: Contrast-stretched grayscale
+  if (cachedPSM?.SINGLE_BLOCK) {
+    await worker.setParameters({ tessedit_pageseg_mode: cachedPSM.SINGLE_BLOCK });
+  }
+
+  // Pass 1: Sharpened percentile-stretched grayscale
   const res1 = await worker.recognize(grayCanvas);
   const text1 = res1?.data?.text || '';
+  const conf1 = typeof res1?.data?.confidence === 'number' ? res1.data.confidence : 0;
   const match1 = extractIndianPlateFromOCR(text1, configuredStates);
-  if (match1 && match1.fixCost === 0) {
+  if (match1 && match1.fixCost === 0 && conf1 >= 40) {
     return {
       detectedPlate: match1.plate,
       match: match1,
+      ocrConfidence: conf1,
       rawText: text1.trim()
     };
   }
 
-  // Pass 2: Binarized thresholded image (handles shadows / yellow commercial plates)
+  // Pass 2: Local adaptive binarized image (handles shadows / yellow commercial plates / glare)
   const res2 = await worker.recognize(binCanvas);
   const text2 = res2?.data?.text || '';
+  const conf2 = typeof res2?.data?.confidence === 'number' ? res2.data.confidence : 0;
   const match2 = extractIndianPlateFromOCR(text2, configuredStates);
-
-  // Also try combining text from both passes in case one read top line better and the other bottom line
   const matchCombined = extractIndianPlateFromOCR(`${text1}\n${text2}`, configuredStates);
 
-  const candidates = [match1, match2, matchCombined].filter(Boolean);
-  candidates.sort((a, b) => b.score - a.score);
-  const winner = candidates[0] || null;
+  let match3 = null;
+  let text3 = '';
+  let conf3 = 0;
+
+  // Pass 3: Sparse text mode fallback for angled or bumper-cluttered 2-line lorry plates
+  if (!match1 && !match2 && !matchCombined && cachedPSM?.SPARSE_TEXT) {
+    await worker.setParameters({ tessedit_pageseg_mode: cachedPSM.SPARSE_TEXT });
+    const res3 = await worker.recognize(binCanvas);
+    text3 = res3?.data?.text || '';
+    conf3 = typeof res3?.data?.confidence === 'number' ? res3.data.confidence : 0;
+    match3 = extractIndianPlateFromOCR(text3, configuredStates) ||
+      extractIndianPlateFromOCR(`${text1}\n${text2}\n${text3}`, configuredStates);
+    if (cachedPSM?.SINGLE_BLOCK) {
+      await worker.setParameters({ tessedit_pageseg_mode: cachedPSM.SINGLE_BLOCK });
+    }
+  }
+
+  const candidates = [
+    match1 ? { m: match1, c: conf1 } : null,
+    match2 ? { m: match2, c: conf2 } : null,
+    matchCombined ? { m: matchCombined, c: Math.max(conf1, conf2) } : null,
+    match3 ? { m: match3, c: conf3 } : null
+  ].filter(Boolean);
+
+  candidates.sort((a, b) => (b.m.score + b.c * 0.1) - (a.m.score + a.c * 0.1));
+  const best = candidates[0] || null;
 
   return {
-    detectedPlate: winner ? winner.plate : null,
-    match: winner,
-    rawText: (text1.trim() || text2.trim())
+    detectedPlate: best ? best.m.plate : null,
+    match: best ? best.m : null,
+    ocrConfidence: best ? best.c : Math.max(conf1, conf2, conf3),
+    rawText: (text1.trim() || text2.trim() || text3.trim())
   };
 }
 
