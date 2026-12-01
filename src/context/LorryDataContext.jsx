@@ -585,37 +585,68 @@ export const LorryDataProvider = ({ children }) => {
 
   // Assign or update Duty Team on any movement (accessible to Staff and Admin)
   const assignMovementTeam = async (movementId, teamName, teamId = null) => {
+    const raw = (teamName || '').toString().trim();
+    const normalizedTeam = raw ? (/^\d+$/.test(raw) ? `Team ${raw}` : raw) : 'Team 1';
+
+    let previousList = null;
+    // Optimistic update so UI & localStorage reflect immediately
+    setMovements(prev => {
+      previousList = prev;
+      const updated = prev.map(m => {
+        if (m.id === movementId || m._id === movementId) {
+          return {
+            ...m,
+            team_name: normalizedTeam,
+            team: normalizedTeam,
+            team_id: teamId !== null ? teamId : (m.team_id || '')
+          };
+        }
+        return m;
+      });
+      try {
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(updated));
+      } catch (_) {}
+      return updated;
+    });
+
     try {
-      const res = await apiFetch(`/api/movements/${movementId}`, {
-        method: 'PUT',
+      const res = await apiFetch(`/api/movements/${movementId}/team`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          team_name: teamName || null,
-          team_id: teamId || null
+          team_name: normalizedTeam,
+          team: normalizedTeam,
+          team_id: teamId || ''
         })
       });
 
-      // Optimistic update so UI reflects immediately
-      setMovements(prev => prev.map(m => {
-        if (m.id === movementId || m._id === movementId) {
-          return { ...m, team_name: teamName, team: teamName, team_id: teamId };
-        }
-        return m;
-      }));
-
       if (res.ok) {
-        return { success: true };
-      }
-      return { success: false };
-    } catch (err) {
-      console.error('Failed to assign team to movement:', err);
-      setMovements(prev => prev.map(m => {
-        if (m.id === movementId || m._id === movementId) {
-          return { ...m, team_name: teamName, team: teamName, team_id: teamId };
+        const result = await res.json().catch(() => ({}));
+        if (result.movement) {
+          setMovements(prev => {
+            const synced = prev.map(m =>
+              m.id === movementId || m._id === movementId ? { ...m, ...result.movement } : m
+            );
+            try {
+              localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(synced));
+            } catch (_) {}
+            return synced;
+          });
         }
-        return m;
-      }));
-      return { success: true };
+        return { success: true, team: normalizedTeam };
+      }
+
+      const errData = await res.json().catch(() => ({}));
+      if (previousList) {
+        setMovements(previousList);
+        try {
+          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(previousList));
+        } catch (_) {}
+      }
+      return { success: false, error: errData.error || 'Failed to update Duty Team.' };
+    } catch (err) {
+      console.warn('Offline/local Duty Team update retained:', err.message);
+      return { success: true, team: normalizedTeam };
     }
   };
 

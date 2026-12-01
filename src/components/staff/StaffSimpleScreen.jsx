@@ -108,6 +108,71 @@ export const StaffSimpleScreen = () => {
   // State for Check-Out (OUT) Modal
   const [exitModalMovement, setExitModalMovement] = useState(null);
 
+  // Inline Duty Team Editor State in Lorry Records
+  const [editingTeamMovId, setEditingTeamMovId] = useState(null);
+  const [customTeamInput, setCustomTeamInput] = useState('');
+  const [savingTeamMovId, setSavingTeamMovId] = useState(null);
+  const [savedTeamMovId, setSavedTeamMovId] = useState(null);
+
+  const getCompactTeamNumber = (mov) => {
+    let t = mov?.team || mov?.team_name || 'Team 1';
+    if (t.includes(':')) {
+      t = t.split(':')[0].trim();
+    }
+    const match = t.match(/\d+/);
+    return match ? match[0] : t.replace(/team/i, '').trim() || '1';
+  };
+
+  const getCanonicalTeamName = (mov) => {
+    let t = mov?.team || mov?.team_name || 'Team 1';
+    if (t.includes(':')) {
+      t = t.split(':')[0].trim();
+    }
+    return t || 'Team 1';
+  };
+
+  const handleInlineTeamSelect = async (mov, selectedValue) => {
+    if (selectedValue === '__CUSTOM__') {
+      setEditingTeamMovId(mov.id);
+      setCustomTeamInput(getCompactTeamNumber(mov));
+      return;
+    }
+    const targetTeam = teams.find(t => t.name === selectedValue);
+    setSavingTeamMovId(mov.id);
+    const res = await assignMovementTeam(mov.id, selectedValue, targetTeam?.id || null);
+    setSavingTeamMovId(null);
+    if (res?.success) {
+      setSavedTeamMovId(mov.id);
+      setTimeout(() => setSavedTeamMovId(prev => (prev === mov.id ? null : prev)), 1500);
+    } else if (res?.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
+  const handleSaveCustomTeam = async (mov) => {
+    const raw = customTeamInput.trim();
+    if (!raw) {
+      setEditingTeamMovId(null);
+      return;
+    }
+    const normalizedName = /^\d+$/.test(raw) ? `Team ${raw}` : raw;
+    const matchedTeam = teams.find(t => t.name.toLowerCase() === normalizedName.toLowerCase());
+    setSavingTeamMovId(mov.id);
+    const res = await assignMovementTeam(
+      mov.id,
+      matchedTeam ? matchedTeam.name : normalizedName,
+      matchedTeam?.id || null
+    );
+    setSavingTeamMovId(null);
+    setEditingTeamMovId(null);
+    if (res?.success) {
+      setSavedTeamMovId(mov.id);
+      setTimeout(() => setSavedTeamMovId(prev => (prev === mov.id ? null : prev)), 1500);
+    } else if (res?.error) {
+      setErrorMsg(res.error);
+    }
+  };
+
   // Admin Login Modal State (Staff requires NO login, only Admin needs login)
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
@@ -1596,21 +1661,96 @@ export const StaffSimpleScreen = () => {
                           </div>
                         </td>
 
-                        {/* Duty Team — Clean compact number only (1, 2, 3) */}
+                        {/* Duty Team — Compact number badge (1, 2, 3) with inline editing */}
                         <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap text-center">
-                          <span 
-                            className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
-                            title={mov.team || mov.team_name || 'Team 1'}
-                          >
-                            {(() => {
-                              let t = mov.team || mov.team_name || 'Team 1';
-                              if (t.includes(':')) {
-                                t = t.split(':')[0].trim();
-                              }
-                              const match = t.match(/\d+/);
-                              return match ? match[0] : t.replace(/team/i, '').trim() || '1';
-                            })()}
-                          </span>
+                          {editingTeamMovId === mov.id ? (
+                            <div className="inline-flex items-center space-x-1">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={12}
+                                autoFocus
+                                value={customTeamInput}
+                                onChange={(e) => setCustomTeamInput(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleSaveCustomTeam(mov);
+                                  } else if (e.key === 'Escape') {
+                                    setEditingTeamMovId(null);
+                                  }
+                                }}
+                                placeholder="#"
+                                className="w-12 px-1.5 py-0.5 text-center rounded-md border border-blue-500 bg-white dark:bg-slate-950 text-xs font-mono font-black text-blue-700 dark:text-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                                aria-label="Custom Duty Team number"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleSaveCustomTeam(mov)}
+                                disabled={savingTeamMovId === mov.id}
+                                className="px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] cursor-pointer"
+                                title="Save Duty Team"
+                              >
+                                ✓
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingTeamMovId(null)}
+                                className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] cursor-pointer"
+                                title="Cancel"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          ) : (
+                            (() => {
+                              const canonicalTeam = getCanonicalTeamName(mov);
+                              const compactNum = getCompactTeamNumber(mov);
+                              const hasTeamInList = teams.some(t => t.name === canonicalTeam);
+                              const isSaving = savingTeamMovId === mov.id;
+                              const isJustSaved = savedTeamMovId === mov.id;
+                              return (
+                                <div
+                                  className={`relative inline-flex items-center justify-center min-w-[30px] h-6 px-1.5 rounded-lg text-xs font-black font-mono shadow-2xs transition cursor-pointer select-none border ${
+                                    isJustSaved
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-400 ring-2 ring-emerald-400/30'
+                                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 hover:border-blue-400 hover:ring-2 hover:ring-blue-400/30'
+                                  }`}
+                                  title={`${canonicalTeam} — Click to change Duty Team`}
+                                >
+                                  <span className={isSaving ? 'opacity-50' : ''}>{compactNum}</span>
+                                  <ChevronDown className="w-2.5 h-2.5 ml-0.5 opacity-60 pointer-events-none" />
+                                  <select
+                                    value={canonicalTeam}
+                                    disabled={isSaving}
+                                    onChange={(e) => handleInlineTeamSelect(mov, e.target.value)}
+                                    className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                                    aria-label={`Edit Duty Team for ${mov.plate_number}`}
+                                  >
+                                    {!hasTeamInList && (
+                                      <option value={canonicalTeam}>{compactNum} — {canonicalTeam}</option>
+                                    )}
+                                    {teams.map(t => {
+                                      const numMatch = (t.name || '').match(/\d+/);
+                                      const numLabel = numMatch ? numMatch[0] : t.name;
+                                      return (
+                                        <option
+                                          key={t.id}
+                                          value={t.name}
+                                          className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium"
+                                        >
+                                          {numLabel} — {t.name}{t.members && t.members !== 'Unassigned' ? ` (${t.members})` : ''}
+                                        </option>
+                                      );
+                                    })}
+                                    <option value="__CUSTOM__" className="bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 font-bold">
+                                      ✎ Custom Team Number...
+                                    </option>
+                                  </select>
+                                </div>
+                              );
+                            })()
+                          )}
                         </td>
 
                         {/* IN Time */}

@@ -36,6 +36,7 @@ export const AdminMovements = ({
   recordEntry,
   recordExit,
   updateMovement,
+  assignMovementTeam,
   deleteMovement,
   deleteMultipleMovements,
   clearDailyData,
@@ -915,21 +916,69 @@ export const AdminMovements = ({
                         </button>
                       </td>
 
-                      {/* Team */}
+                      {/* Team — Inline editable Duty Team number */}
                       <td className="py-3.5 px-4 whitespace-nowrap text-center">
-                        <span 
-                          className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
-                          title={mov.team_name || mov.team || 'Team 1'}
-                        >
-                          {(() => {
-                            let t = mov.team_name || mov.team || 'Team 1';
-                            if (t.includes(':')) {
-                              t = t.split(':')[0].trim();
-                            }
-                            const match = t.match(/\d+/);
-                            return match ? match[0] : t.replace(/team/i, '').trim() || '1';
-                          })()}
-                        </span>
+                        {(() => {
+                          let canonicalTeam = mov.team_name || mov.team || 'Team 1';
+                          if (canonicalTeam.includes(':')) {
+                            canonicalTeam = canonicalTeam.split(':')[0].trim();
+                          }
+                          const numMatch = canonicalTeam.match(/\d+/);
+                          const compactNum = numMatch ? numMatch[0] : canonicalTeam.replace(/team/i, '').trim() || '1';
+                          const hasTeamInList = teams.some(t => t.name === canonicalTeam);
+
+                          if (!assignMovementTeam) {
+                            return (
+                              <span
+                                className="inline-flex items-center justify-center min-w-[24px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-mono shadow-2xs"
+                                title={canonicalTeam}
+                              >
+                                {compactNum}
+                              </span>
+                            );
+                          }
+
+                          return (
+                            <div
+                              className="relative inline-flex items-center justify-center min-w-[30px] h-6 px-1.5 rounded-lg text-xs font-black bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:border-blue-400 hover:ring-2 hover:ring-blue-400/30 font-mono shadow-2xs transition cursor-pointer select-none"
+                              title={`${canonicalTeam} — Click to change Duty Team`}
+                            >
+                              <span>{compactNum}</span>
+                              <ChevronDown className="w-2.5 h-2.5 ml-0.5 opacity-60 pointer-events-none" />
+                              <select
+                                value={canonicalTeam}
+                                onChange={async (e) => {
+                                  const nextTeamName = e.target.value;
+                                  const targetTeam = teams.find(t => t.name === nextTeamName);
+                                  const res = await assignMovementTeam(mov.id, nextTeamName, targetTeam?.id || null);
+                                  if (res?.success) {
+                                    logAuditEvent({
+                                      action: 'MOVEMENT_TEAM_UPDATED',
+                                      target: mov.plate_number,
+                                      details: `Updated Duty Team from ${canonicalTeam} to ${nextTeamName}.`,
+                                      severity: 'info'
+                                    });
+                                  }
+                                }}
+                                className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                                aria-label={`Edit Duty Team for ${mov.plate_number}`}
+                              >
+                                {!hasTeamInList && (
+                                  <option value={canonicalTeam}>{compactNum} — {canonicalTeam}</option>
+                                )}
+                                {teams.map(t => {
+                                  const m = (t.name || '').match(/\d+/);
+                                  const numLabel = m ? m[0] : t.name;
+                                  return (
+                                    <option key={t.id} value={t.name} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium">
+                                      {numLabel} — {t.name}{t.members && t.members !== 'Unassigned' ? ` (${t.members})` : ''}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Trip # */}

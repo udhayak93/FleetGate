@@ -782,6 +782,31 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
+    // ── Assign / Update Duty Team on Movement (Staff & Admin)
+    if (path_.startsWith('/api/movements/') && path_.endsWith('/team') && (method === 'PATCH' || method === 'PUT')) {
+      const id = path_.split('/')[3];
+      const body = await readBody(req);
+      const mov = await movementsCol.findOne({ id });
+      if (!mov) return json(res, 404, { success: false, error: 'Not found' });
+
+      const rawTeam = (body.team_name || body.team || '').toString().trim();
+      if (!rawTeam) {
+        return json(res, 400, { success: false, error: 'Duty team is required' });
+      }
+      const normalizedTeam = /^\d+$/.test(rawTeam) ? `Team ${rawTeam}` : rawTeam;
+
+      const updateData = {
+        team_name: normalizedTeam,
+        team: normalizedTeam,
+        team_id: body.team_id !== undefined ? (body.team_id || '') : (mov.team_id || ''),
+        updated_at: new Date(),
+      };
+
+      await movementsCol.updateOne({ id }, { $set: updateData });
+      const updated = await movementsCol.findOne({ id });
+      return json(res, 200, { success: true, movement: serializeDoc(updated) });
+    }
+
     // ── Update Movement (Admin only)
     if (path_.startsWith('/api/movements/') && method === 'PUT') {
       if (!requireAdmin()) return;

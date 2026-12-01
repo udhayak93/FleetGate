@@ -47,6 +47,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     updateTeam,
     deleteTeam,
     toggleTeamStatus,
+    assignMovementTeam,
     addState,
     updateState,
     deleteState,
@@ -98,6 +99,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               recordEntry={recordEntry}
               recordExit={recordExit}
               updateMovement={updateMovement}
+              assignMovementTeam={assignMovementTeam}
               deleteMovement={deleteMovement}
               deleteMultipleMovements={deleteMultipleMovements}
               clearDailyData={clearDailyData}
