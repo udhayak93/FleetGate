@@ -880,10 +880,10 @@ export const StaffSimpleScreen = () => {
         <div id="lorry-entry-form" className="bg-white/95 dark:bg-slate-900/95 glass-surface border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm shadow-slate-200/50 dark:shadow-none transition-all">
           <form onSubmit={handleRecordIn} className="space-y-4">
             
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
               
               {/* Field 1: Lorry Number with Auto-Spacing & State Selector Dropdown (Default: TN, AP, etc.) */}
-              <div>
+              <div className="md:col-span-5">
                 <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center space-x-2">
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
@@ -913,8 +913,8 @@ export const StaffSimpleScreen = () => {
                     : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-500/10'
                 }`}>
                   {/* State Dropdown Selector (Default TN, AP, etc.) */}
-                  <div className="relative flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-3 sm:px-3.5 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800 transition select-none">
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 hidden sm:inline">STATE</span>
+                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800 transition select-none">
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 hidden xl:inline">STATE</span>
                     <span className="text-sm sm:text-base font-mono font-black text-blue-700 dark:text-blue-400">
                       {selectedState}
                     </span>
@@ -948,14 +948,14 @@ export const StaffSimpleScreen = () => {
                       }
                     }}
                     onChange={(e) => handleLorryNumberChange(e.target.value)}
-                    className="w-full min-w-0 bg-white dark:bg-slate-950 px-3.5 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
+                    className="w-full min-w-0 bg-white dark:bg-slate-950 px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
                   />
 
                   {/* Camera Scan Button (Right Side Inside Input Box) */}
                   <button
                     type="button"
                     onClick={() => setIsPlateScannerOpen(true)}
-                    className="flex items-center justify-center px-3 sm:px-3.5 bg-slate-50 hover:bg-emerald-50 dark:bg-slate-900 dark:hover:bg-emerald-950/60 border-l border-slate-200 dark:border-slate-800 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400 transition cursor-pointer shrink-0 active:scale-95"
+                    className="flex items-center justify-center px-3 bg-slate-50 hover:bg-emerald-50 dark:bg-slate-900 dark:hover:bg-emerald-950/60 border-l border-slate-200 dark:border-slate-800 text-slate-600 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400 transition cursor-pointer shrink-0 active:scale-95"
                     title="Scan Lorry Number Plate with Camera"
                     aria-label="Scan Lorry Number Plate with Camera"
                   >
@@ -984,20 +984,22 @@ export const StaffSimpleScreen = () => {
                 )}
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
-                <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
                   {isValidPlate ? (
                     <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center space-x-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                       <span>Strict Format Complete ({selectedState})</span>
                     </span>
                   ) : (
-                    <span className="text-slate-500 dark:text-slate-400 font-medium">
-                      Must be: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{selectedState} [2 Digits] [1-2 Letters] [4 Digits]</span>
-                    </span>
+                    <>
+                      <span className="text-slate-500 dark:text-slate-400 font-medium">
+                        Must be: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{selectedState} [2 Digits] [1-2 Letters] [4 Digits]</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                        e.g. {selectedState} 20 BV 4231
+                      </span>
+                    </>
                   )}
-                  <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500">
-                    e.g. {selectedState} 20 BV 4231
-                  </span>
                 </div>
 
                 {/* 4-DIGIT SMART AUTO-FILLED RETURNING VEHICLE BANNER */}
@@ -1114,7 +1116,7 @@ export const StaffSimpleScreen = () => {
               </div>
 
               {/* Field 2: Team Selection Dropdown (Clean, Corporate Design) */}
-              <div>
+              <div className="md:col-span-4">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center space-x-1.5">
                     <Users className="w-3.5 h-3.5 text-blue-500" />
@@ -1162,7 +1164,7 @@ export const StaffSimpleScreen = () => {
               </div>
 
               {/* Field 3: Remarks (Optional for check-in) */}
-              <div>
+              <div className="md:col-span-3">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                     Remarks
