@@ -1063,6 +1063,59 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, message: 'Team deleted' });
     }
 
+    // ── Trip Tiers Configuration: Get & Update (default 1st–5th trips)
+    const DEFAULT_TRIP_TIERS = [
+      { tier: 1, label: '1st Trip', is_system: true, is_active: true },
+      { tier: 2, label: '2nd Trip', is_system: true, is_active: true },
+      { tier: 3, label: '3rd Trip', is_system: true, is_active: true },
+      { tier: 4, label: '4th Trip', is_system: true, is_active: true },
+      { tier: 5, label: '5th Trip', is_system: true, is_active: true },
+    ];
+
+    if (path_ === '/api/trip-tiers' && method === 'GET') {
+      const settingsCol = db.collection('settings');
+      const doc = await settingsCol.findOne({ key: 'trip_tiers' });
+      const tiers = doc && Array.isArray(doc.tiers) && doc.tiers.length > 0 ? doc.tiers : DEFAULT_TRIP_TIERS;
+      return json(res, 200, { success: true, tripTiers: tiers });
+    }
+
+    if (path_ === '/api/trip-tiers' && method === 'PUT') {
+      if (!requireAdmin()) return;
+      const body = await readBody(req);
+      const rawTiers = body?.tripTiers || body?.tiers;
+      if (!Array.isArray(rawTiers) || rawTiers.length === 0) {
+        return json(res, 400, { success: false, error: 'At least one trip category is required' });
+      }
+      const sanitized = rawTiers
+        .map(t => {
+          const tierNum = parseInt(t.tier, 10);
+          if (isNaN(tierNum) || tierNum < 1) return null;
+          const ord = tierNum % 10 === 1 && tierNum % 100 !== 11 ? 'st'
+            : tierNum % 10 === 2 && tierNum % 100 !== 12 ? 'nd'
+            : tierNum % 10 === 3 && tierNum % 100 !== 13 ? 'rd' : 'th';
+          return {
+            tier: tierNum,
+            label: (t.label || `${tierNum}${ord} Trip`).toString().trim(),
+            is_system: tierNum <= 5,
+            is_active: t.is_active !== false
+          };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.tier - b.tier);
+
+      if (sanitized.length === 0) {
+        return json(res, 400, { success: false, error: 'Invalid trip tiers payload' });
+      }
+
+      const settingsCol = db.collection('settings');
+      await settingsCol.updateOne(
+        { key: 'trip_tiers' },
+        { $set: { key: 'trip_tiers', tiers: sanitized, updated_at: new Date() } },
+        { upsert: true }
+      );
+      return json(res, 200, { success: true, tripTiers: sanitized });
+    }
+
     // ── Clear Today's Data (Admin only - Strictly after 12:00 AM IST of today)
     if (path_ === '/api/clear-today' && method === 'POST') {
       if (!requireAdmin()) return;

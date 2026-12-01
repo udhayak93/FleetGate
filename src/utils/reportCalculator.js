@@ -164,9 +164,20 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
   const tierCounts = {};
 
   const activeTiers = Array.isArray(customTripTiers) && customTripTiers.length > 0
-    ? customTripTiers
-    : [1, 2, 3, 4, 5, 6, 7];
-  const maxTier = Math.max(...activeTiers.map(t => typeof t === 'number' ? t : (t.tier || 1)), 7);
+    ? customTripTiers.map(t => typeof t === 'number'
+        ? { tier: t, label: `${t}${t === 1 ? 'st' : t === 2 ? 'nd' : t === 3 ? 'rd' : 'th'} Trip` }
+        : { tier: t.tier || 1, label: t.label || `${t.tier}th Trip` })
+    : [
+        { tier: 1, label: '1st Trip' },
+        { tier: 2, label: '2nd Trip' },
+        { tier: 3, label: '3rd Trip' },
+        { tier: 4, label: '4th Trip' },
+        { tier: 5, label: '5th Trip' }
+      ];
+  const configuredTierSet = new Set(activeTiers.map(t => t.tier));
+  const maxTier = activeTiers.length > 0
+    ? Math.max(...activeTiers.map(t => t.tier))
+    : 5;
 
   vehicleWiseRows.forEach(v => {
     const t = v.total_trips;
@@ -180,7 +191,7 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     else if (t === 7) trips7++;
     
     if (t >= 5) trips5Plus++;
-    if (t > maxTier) trips8Plus++;
+    if (t > 0 && !configuredTierSet.has(t)) trips8Plus++;
   });
 
   const totalUniqueVehicles = vehicleWiseRows.length;
@@ -268,6 +279,7 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
       trips8Plus,
       trips5Plus,
       tierCounts,
+      configuredTiers: activeTiers,
       maxTier
     },
     vehicleWiseRows,

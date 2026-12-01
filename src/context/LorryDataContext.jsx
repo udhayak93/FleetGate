@@ -18,9 +18,7 @@ export const INITIAL_TRIP_TIERS = [
   { tier: 2, label: '2nd Trip', is_system: true, is_active: true },
   { tier: 3, label: '3rd Trip', is_system: true, is_active: true },
   { tier: 4, label: '4th Trip', is_system: true, is_active: true },
-  { tier: 5, label: '5th Trip', is_system: true, is_active: true },
-  { tier: 6, label: '6th Trip', is_system: true, is_active: true },
-  { tier: 7, label: '7th Trip', is_system: true, is_active: true }
+  { tier: 5, label: '5th Trip', is_system: true, is_active: true }
 ];
 
 export const INITIAL_STATES = [
@@ -96,14 +94,28 @@ export const LorryDataProvider = ({ children }) => {
     return INITIAL_STATES;
   });
 
-  // Configured Trip Tiers (1st through 7th default, customizable in Admin Panel)
+  // Configured Trip Tiers (1st through 5th default, customizable in Admin Panel)
   const [tripTiers, setTripTiers] = useState(() => {
     try {
       const cached = localStorage.getItem(LOCAL_TRIP_TIERS_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length >= 7) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          // One-time migration from legacy default 7-tier seed to new 5-tier default
+          const migratedFlag = localStorage.getItem('fleetgate_trip_tiers_default5_v1');
+          const isLegacyDefault7 =
+            parsed.length === 7 &&
+            parsed.every((t, idx) => t.tier === idx + 1 && t.is_system === true);
+          if (!migratedFlag) {
+            localStorage.setItem('fleetgate_trip_tiers_default5_v1', '1');
+            if (isLegacyDefault7) {
+              return INITIAL_TRIP_TIERS;
+            }
+          }
+          return parsed;
+        }
       }
+      localStorage.setItem('fleetgate_trip_tiers_default5_v1', '1');
     } catch (_) {}
     return INITIAL_TRIP_TIERS;
   });
@@ -170,10 +182,11 @@ export const LorryDataProvider = ({ children }) => {
     setIsSyncing(true);
 
     try {
-      // Fetch movements & teams concurrently in a single network round-trip
-      const [resMovements, resTeams] = await Promise.all([
+      // Fetch movements, teams & trip tiers concurrently in a single network round-trip
+      const [resMovements, resTeams, resTiers] = await Promise.all([
         apiFetch('/api/movements').catch(err => ({ ok: false, err })),
-        apiFetch('/api/teams').catch(err => ({ ok: false, err }))
+        apiFetch('/api/teams').catch(err => ({ ok: false, err })),
+        apiFetch('/api/trip-tiers').catch(err => ({ ok: false, err }))
       ]);
 
       if (resMovements && resMovements.ok) {
@@ -213,6 +226,15 @@ export const LorryDataProvider = ({ children }) => {
               const dTeams = await resTeams.json();
               if (dTeams.success && Array.isArray(dTeams.teams) && dTeams.teams.length > 0) {
                 setTeams(dTeams.teams);
+              }
+            } catch (_) {}
+          }
+
+          if (resTiers && resTiers.ok) {
+            try {
+              const dTiers = await resTiers.json();
+              if (dTiers.success && Array.isArray(dTiers.tripTiers) && dTiers.tripTiers.length > 0) {
+                setTripTiers(dTiers.tripTiers);
               }
             } catch (_) {}
           }
@@ -928,30 +950,50 @@ export const LorryDataProvider = ({ children }) => {
     }));
   };
 
-  // Trip Tiers Management (Default 1-7, customizable extra tiers in Admin Panel)
+  const syncTripTiersToBackend = (nextTiers) => {
+    apiFetch('/api/trip-tiers', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tripTiers: nextTiers })
+    }).catch(() => {});
+  };
+
+  // Trip Tiers Management (Default 1–5, add or remove any trip category in Admin Panel)
   const addTripTier = (customTier = null, customLabel = '') => {
-    setTripTiers(prev => {
-      const nextTierNum = customTier ? parseInt(customTier, 10) : Math.max(...prev.map(t => t.tier), 7) + 1;
-      if (prev.some(t => t.tier === nextTierNum)) {
-        throw new Error(`Trip Tier ${nextTierNum} already exists.`);
-      }
-      const label = customLabel || `${nextTierNum}${nextTierNum === 1 ? 'st' : nextTierNum === 2 ? 'nd' : nextTierNum === 3 ? 'rd' : 'th'} Trip`;
-      const newTiers = [...prev, { tier: nextTierNum, label, is_system: false, is_active: true }];
-      newTiers.sort((a, b) => a.tier - b.tier);
-      return newTiers;
-    });
+    const currentMax = tripTiers.length > 0 ? Math.max(...tripTiers.map(t => t.tier)) : 0;
+    const nextTierNum = customTier ? parseInt(customTier, 10) : currentMax + 1;
+    if (isNaN(nextTierNum) || nextTierNum < 1) {
+      throw new Error('Trip number must be 1 or greater.');
+    }
+    if (tripTiers.some(t => t.tier === nextTierNum)) {
+      throw new Error(`Trip Tier ${nextTierNum} already exists.`);
+    }
+    const ord = nextTierNum % 10 === 1 && nextTierNum % 100 !== 11 ? 'st'
+      : nextTierNum % 10 === 2 && nextTierNum % 100 !== 12 ? 'nd'
+      : nextTierNum % 10 === 3 && nextTierNum % 100 !== 13 ? 'rd' : 'th';
+    const label = customLabel || `${nextTierNum}${ord} Trip`;
+    const newTiers = [
+      ...tripTiers,
+      { tier: nextTierNum, label, is_system: nextTierNum <= 5, is_active: true }
+    ].sort((a, b) => a.tier - b.tier);
+
+    setTripTiers(newTiers);
+    syncTripTiersToBackend(newTiers);
   };
 
   const deleteTripTier = (tierNumber) => {
     const num = parseInt(tierNumber, 10);
-    if (num <= 7) {
-      throw new Error('System standard tiers (1st to 7th trips) cannot be deleted.');
+    if (tripTiers.length <= 1) {
+      throw new Error('At least one trip category must remain.');
     }
-    setTripTiers(prev => prev.filter(t => t.tier !== num));
+    const nextTiers = tripTiers.filter(t => t.tier !== num);
+    setTripTiers(nextTiers);
+    syncTripTiersToBackend(nextTiers);
   };
 
   const resetTripTiers = () => {
     setTripTiers(INITIAL_TRIP_TIERS);
+    syncTripTiersToBackend(INITIAL_TRIP_TIERS);
   };
 
   // Lorries mock list for directory fallback

@@ -125,8 +125,8 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   const selectedTierVehicles = useMemo(() => {
     if (!selectedTripTier || !dailyReport?.vehicleWiseRows) return [];
     if (selectedTripTier === 'OVERFLOW') {
-      const maxT = dailyReport?.tripCategories?.maxTier || 7;
-      return dailyReport.vehicleWiseRows.filter(v => v.total_trips > maxT);
+      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
+      return dailyReport.vehicleWiseRows.filter(v => !configuredTierSet.has(v.total_trips));
     }
     return dailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripTier);
   }, [selectedTripTier, dailyReport]);
@@ -510,7 +510,19 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
+          {(() => {
+            const totalCards = tripTiers.length + (dailyReport.tripCategories.trips8Plus > 0 ? 1 : 0);
+            const lgGridCols =
+              totalCards <= 1 ? 'lg:grid-cols-1' :
+              totalCards === 2 ? 'lg:grid-cols-2' :
+              totalCards === 3 ? 'lg:grid-cols-3' :
+              totalCards === 4 ? 'lg:grid-cols-4' :
+              totalCards === 5 ? 'lg:grid-cols-5' :
+              totalCards === 6 ? 'lg:grid-cols-6' :
+              totalCards >= 8 ? 'lg:grid-cols-8' :
+              'lg:grid-cols-7';
+            return (
+          <div className={`grid grid-cols-2 sm:grid-cols-4 ${lgGridCols} gap-2.5 sm:gap-3`}>
             {tripTiers.map(tier => {
               const count = dailyReport.tripCategories.tierCounts?.[tier.tier] ?? (
                 tier.tier === 1 ? dailyReport.tripCategories.trips1 :
@@ -560,7 +572,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
                 title="Click to filter vehicles with extended trips"
               >
                 <div className="text-[11px] font-bold uppercase tracking-wider">
-                  {(dailyReport.tripCategories.maxTier || 7) + 1}+ Trips
+                  {(dailyReport.tripCategories.maxTier || 5) + 1}+ Trips
                 </div>
                 <div className="text-xl sm:text-2xl font-black font-mono mt-1">
                   {dailyReport.tripCategories.trips8Plus}
@@ -569,6 +581,8 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
               </button>
             )}
           </div>
+            );
+          })()}
 
           {/* Inline Filter Banner & Quick Plate Badges */}
           {selectedTripTier && (

@@ -461,8 +461,8 @@ export const StaffSimpleScreen = () => {
   const selectedTierVehicles = useMemo(() => {
     if (selectedTripFilter === 'ALL' || !staffDailyReport?.vehicleWiseRows) return [];
     if (selectedTripFilter === 'OVERFLOW') {
-      const maxT = staffDailyReport?.tripCategories?.maxTier || 7;
-      return staffDailyReport.vehicleWiseRows.filter(v => v.total_trips > maxT);
+      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
+      return staffDailyReport.vehicleWiseRows.filter(v => !configuredTierSet.has(v.total_trips));
     }
     return staffDailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripFilter);
   }, [selectedTripFilter, staffDailyReport]);
@@ -631,10 +631,10 @@ export const StaffSimpleScreen = () => {
         return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 4;
       });
     } else if (selectedTripFilter === 'OVERFLOW') {
-      const maxT = staffDailyReport?.tripCategories?.maxTier || 7;
+      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
       list = list.filter(m => {
         const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) > maxT;
+        return !configuredTierSet.has(vehicleTripBreakdown.vehicleTripsMap[compact] || 0);
       });
     } else if (typeof selectedTripFilter === 'number') {
       list = list.filter(m => {
@@ -1387,7 +1387,7 @@ export const StaffSimpleScreen = () => {
                     ? typeof selectedTripFilter === 'number'
                       ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip Vehicle Details`
                       : selectedTripFilter === 'OVERFLOW'
-                      ? `${(staffDailyReport?.tripCategories?.maxTier || 7) + 1}+ Trips Vehicle Details`
+                      ? `${(staffDailyReport?.tripCategories?.maxTier || 5) + 1}+ Trips Vehicle Details`
                       : '2+ Trips Vehicle Details'
                     : selectedRecordsDate === todayIST
                     ? "Today's Lorry Records"
@@ -1526,8 +1526,15 @@ export const StaffSimpleScreen = () => {
                   );
                 })}
 
-                {/* Overflow if any vehicles exceed maximum configured tier */}
-                {Object.keys(vehicleTripBreakdown.tripBuckets).some(k => Number(k) > Math.max(...tripTiers.map(t => t.tier), 7)) && (
+                {/* Overflow if any vehicles exceed or fall outside configured tiers */}
+                {(() => {
+                  const configuredTierSet = new Set(tripTiers.map(t => t.tier));
+                  const maxTier = Math.max(...tripTiers.map(t => t.tier), 5);
+                  const overflowCount = Object.entries(vehicleTripBreakdown.tripBuckets)
+                    .filter(([k]) => !configuredTierSet.has(Number(k)))
+                    .reduce((sum, [_, arr]) => sum + arr.length, 0);
+                  if (overflowCount <= 0) return null;
+                  return (
                   <button
                     type="button"
                     onClick={() => {
@@ -1540,14 +1547,13 @@ export const StaffSimpleScreen = () => {
                         : 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 hover:bg-rose-50 dark:hover:bg-rose-950/40'
                     }`}
                   >
-                    <span>{Math.max(...tripTiers.map(t => t.tier), 7) + 1}+ Trips</span>
+                    <span>{maxTier + 1}+ Trips</span>
                     <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-rose-100 dark:bg-rose-950 text-rose-800 dark:text-rose-300">
-                      {Object.entries(vehicleTripBreakdown.tripBuckets)
-                        .filter(([k]) => Number(k) > Math.max(...tripTiers.map(t => t.tier), 7))
-                        .reduce((sum, [_, arr]) => sum + arr.length, 0)}
+                      {overflowCount}
                     </span>
                   </button>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Lorry Search Field */}
@@ -1976,7 +1982,19 @@ export const StaffSimpleScreen = () => {
               <span className="text-[10px] text-slate-400 italic">Each vehicle counted once in final category</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-2.5">
+            {(() => {
+              const totalCards = tripTiers.length + (staffDailyReport.tripCategories.trips8Plus > 0 ? 1 : 0);
+              const lgGridCols =
+                totalCards <= 1 ? 'lg:grid-cols-1' :
+                totalCards === 2 ? 'lg:grid-cols-2' :
+                totalCards === 3 ? 'lg:grid-cols-3' :
+                totalCards === 4 ? 'lg:grid-cols-4' :
+                totalCards === 5 ? 'lg:grid-cols-5' :
+                totalCards === 6 ? 'lg:grid-cols-6' :
+                totalCards >= 8 ? 'lg:grid-cols-8' :
+                'lg:grid-cols-7';
+              return (
+            <div className={`grid grid-cols-2 sm:grid-cols-4 ${lgGridCols} gap-2 sm:gap-2.5`}>
               {tripTiers.map((tier) => {
                 const count = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
                   tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
@@ -2026,7 +2044,7 @@ export const StaffSimpleScreen = () => {
                   title="Click to filter vehicles with extended trips"
                 >
                   <div className="text-[10px] font-bold uppercase tracking-wider">
-                    {(staffDailyReport.tripCategories.maxTier || 7) + 1}+ Trips
+                    {(staffDailyReport.tripCategories.maxTier || 5) + 1}+ Trips
                   </div>
                   <div className="text-xl sm:text-2xl font-black font-mono mt-1">
                     {staffDailyReport.tripCategories.trips8Plus}
@@ -2037,6 +2055,8 @@ export const StaffSimpleScreen = () => {
                 </button>
               )}
             </div>
+              );
+            })()}
 
             {/* Inline Filtered Vehicles Banner & Quick Chips */}
             {selectedTripFilter !== 'ALL' && (

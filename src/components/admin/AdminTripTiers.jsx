@@ -82,8 +82,8 @@ export const AdminTripTiers = ({
   // Suggested next tier number
   const calculatedNextTier = useMemo(() => {
     const existingNums = tripTiers.map(t => t.tier);
-    const maxTier = existingNums.length > 0 ? Math.max(...existingNums) : 7;
-    return Math.max(maxTier + 1, 8);
+    const maxTier = existingNums.length > 0 ? Math.max(...existingNums) : 0;
+    return maxTier + 1;
   }, [tripTiers]);
 
   const handleOpenAddModal = (suggestedNum = null) => {
@@ -106,8 +106,8 @@ export const AdminTripTiers = ({
     setFormError(null);
 
     const num = parseInt(nextTierNumber, 10);
-    if (isNaN(num) || num <= 7) {
-      setFormError('Custom trip tier must be a number greater than 7 (Tiers 1 to 7 are system standard).');
+    if (isNaN(num) || num < 1) {
+      setFormError('Trip tier must be a positive number (e.g. 6, 7, 8).');
       return;
     }
 
@@ -142,12 +142,12 @@ export const AdminTripTiers = ({
   };
 
   const handleDelete = (tier) => {
-    if (tier.tier <= 7) {
-      alert('System standard tiers (1st to 7th trips) cannot be deleted.');
+    if (tripTiers.length <= 1) {
+      alert('At least one trip category must remain.');
       return;
     }
 
-    if (window.confirm(`Are you sure you want to remove ${tier.label}? Vehicles exceeding configured tiers will automatically be grouped in overflow.`)) {
+    if (window.confirm(`Are you sure you want to remove ${tier.label}? It will be hidden from Daily Reports & Audit immediately.`)) {
       try {
         deleteTripTier(tier.tier);
 
@@ -168,7 +168,7 @@ export const AdminTripTiers = ({
   };
 
   const handleResetToStandard = () => {
-    if (window.confirm('Reset all trip tiers to standard 1st through 7th trips? Any custom tiers (8+) will be removed.')) {
+    if (window.confirm('Reset all trip tiers to the default 1st through 5th trips?')) {
       try {
         resetTripTiers();
 
@@ -186,8 +186,11 @@ export const AdminTripTiers = ({
     }
   };
 
-  const standardTiers = tripTiers.filter(t => t.tier <= 7);
-  const customTiers = tripTiers.filter(t => t.tier > 7);
+  const standardTiers = tripTiers.filter(t => t.tier <= 5);
+  const customTiers = tripTiers.filter(t => t.tier > 5);
+  const isCustomConfig =
+    tripTiers.length !== 5 ||
+    ![1, 2, 3, 4, 5].every((n, i) => tripTiers[i]?.tier === n);
 
   return (
     <div className="space-y-6">
@@ -205,7 +208,7 @@ export const AdminTripTiers = ({
                   Trip Tier Management
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium">
-                  Configure vehicle trip milestones & distinct category tiers. Standard 1st–7th trips are system-protected; administrators can add extra tiers (8th, 9th, etc.) on demand.
+                  Configure trip categories shown in Daily Reports & Audit (default 1st–5th trips). Administrators can add new trip categories (6th, 7th, 8th, etc.) or remove existing ones on demand.
                 </p>
               </div>
             </div>
@@ -213,14 +216,14 @@ export const AdminTripTiers = ({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap">
-            {customTiers.length > 0 && (
+            {isCustomConfig && (
               <button
                 type="button"
                 onClick={handleResetToStandard}
                 className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 transition-colors shadow-sm"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset to 1–7</span>
+                <span>Reset to 1–5</span>
               </button>
             )}
 
@@ -230,7 +233,7 @@ export const AdminTripTiers = ({
               className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-slate-950 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 shadow-md shadow-amber-500/20 active:scale-95 transition-all"
             >
               <Plus className="w-4 h-4" />
-              <span>Add Extra Trip Tier</span>
+              <span>Add Trip Category</span>
             </button>
           </div>
         </div>
@@ -246,30 +249,30 @@ export const AdminTripTiers = ({
             <div className="text-xl font-black text-slate-900 dark:text-white mt-1">
               {tripTiers.length} <span className="text-xs font-normal text-slate-400">Tiers</span>
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Active monitoring tiers</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Active report categories</p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-              Standard System Tiers
+              Default Tiers
             </span>
             <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-              7 <span className="text-xs font-normal text-slate-400">(1st – 7th)</span>
+              {standardTiers.length} <span className="text-xs font-normal text-slate-400">(1st – 5th)</span>
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Built-in protected tiers</p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Default baseline trips</p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-purple-500" />
-              Custom Admin Tiers
+              Extra Admin Tiers
             </span>
             <div className="text-xl font-black text-purple-600 dark:text-purple-400 mt-1">
               {customTiers.length} <span className="text-xs font-normal text-slate-400">Extra</span>
             </div>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-              {customTiers.length > 0 ? customTiers.map(t => `${t.tier}th`).join(', ') : 'None added yet'}
+              {customTiers.length > 0 ? customTiers.map(t => `${t.tier}${getTripOrdinal(t.tier)}`).join(', ') : 'None added yet'}
             </p>
           </div>
 
@@ -289,24 +292,27 @@ export const AdminTripTiers = ({
         </div>
       </div>
 
-      {/* ── QUICK PRESETS BAR (If no 8th or 9th tier yet) ── */}
-      {calculatedNextTier <= 10 && (
+      {/* ── QUICK PRESETS BAR (Add 6th, 7th, 8th, etc.) ── */}
+      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].some(n => !tripTiers.some(t => t.tier === n)) && (
         <div className="p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center space-x-2 text-xs font-medium text-amber-800 dark:text-amber-300">
             <Sparkles className="w-4 h-4 text-amber-500 flex-shrink-0" />
-            <span>Need more trip capacity for peak operational days? Quick add next trip tiers:</span>
+            <span>Need more trip categories in Daily Reports & Audit? Quick add:</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {[8, 9, 10].filter(n => !tripTiers.some(t => t.tier === n)).map(n => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => handleOpenAddModal(n)}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition-colors"
-              >
-                + Add {n}th Trip
-              </button>
-            ))}
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+              .filter(n => !tripTiers.some(t => t.tier === n))
+              .slice(0, 5)
+              .map(n => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => handleOpenAddModal(n)}
+                  className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 transition-colors cursor-pointer"
+                >
+                  + Add {n}{getTripOrdinal(n)} Trip
+                </button>
+              ))}
           </div>
         </div>
       )}
@@ -327,7 +333,7 @@ export const AdminTripTiers = ({
           {tripTiers.map((tier) => {
             const colorCfg = getTripColorConfig(tier.tier);
             const countToday = tierStats.counts[tier.tier] || 0;
-            const isSystem = tier.tier <= 7;
+            const isDefaultTier = tier.tier <= 5;
 
             return (
               <div
@@ -340,10 +346,10 @@ export const AdminTripTiers = ({
                     <span className={`inline-flex items-center px-3 py-1 rounded-xl text-xs font-black border ${colorCfg.badge}`}>
                       {tier.label}
                     </span>
-                    {isSystem ? (
+                    {isDefaultTier ? (
                       <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 dark:bg-slate-700/50 px-2 py-0.5 rounded-md flex items-center gap-1">
                         <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                        Standard
+                        Default
                       </span>
                     ) : (
                       <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded-md">
@@ -352,12 +358,13 @@ export const AdminTripTiers = ({
                     )}
                   </div>
 
-                  {!isSystem && (
+                  {tripTiers.length > 1 && (
                     <button
                       type="button"
                       onClick={() => handleDelete(tier)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                      title={`Delete ${tier.label}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                      title={`Remove ${tier.label}`}
+                      aria-label={`Remove ${tier.label}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -455,7 +462,7 @@ export const AdminTripTiers = ({
                 </label>
                 <input
                   type="number"
-                  min="8"
+                  min="1"
                   max="50"
                   required
                   value={nextTierNumber}
@@ -468,10 +475,10 @@ export const AdminTripTiers = ({
                     }
                   }}
                   className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  placeholder="e.g. 8"
+                  placeholder="e.g. 6"
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Must be an integer greater than 7 (Tiers 1 to 7 are system standard).
+                  Enter any unused trip number (e.g. 6 for 6th Trip, 7 for 7th Trip, 8 for 8th Trip).
                 </p>
               </div>
 

@@ -99,16 +99,23 @@ export function generateDailyReportPDF(dailyReport) {
     doc.text(kpi.value, x + cardWidth / 2, kpiY + 12.5, { align: 'center' });
   });
 
-  // ── Section 2: Trip-Wise Vehicle Count Category Table (Distinct Tiers 1-7+) ──
+  // ── Section 2: Trip-Wise Vehicle Count Category Table (Configured Tiers) ──
   const categoryY = kpiY + cardHeight + 4;
 
   const pct = (val) => totalUniqueVehicles > 0 ? `${Math.round((val / totalUniqueVehicles) * 100)}%` : '0%';
 
-  const maxT = tripCategories?.maxTier || 7;
+  const maxT = tripCategories?.maxTier || 5;
+  const tiersToRender = Array.isArray(tripCategories?.configuredTiers) && tripCategories.configuredTiers.length > 0
+    ? tripCategories.configuredTiers
+    : Array.from({ length: maxT }, (_, idx) => {
+        const n = idx + 1;
+        const ord = n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? 'rd' : `${n}th`;
+        return { tier: n, label: `${n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`} Trip` };
+      });
   const categoryTableData = [];
 
-  for (let t = 1; t <= maxT; t++) {
-    const ordinal = t === 1 ? '1st' : t === 2 ? '2nd' : t === 3 ? '3rd' : `${t}th`;
+  tiersToRender.forEach((tierObj) => {
+    const t = tierObj.tier;
     const count = (tripCategories?.tierCounts?.[t] ?? (
       t === 1 ? tripCategories?.trips1 :
       t === 2 ? tripCategories?.trips2 :
@@ -123,23 +130,21 @@ export function generateDailyReportPDF(dailyReport) {
                  t === 3 ? 'Vehicles that completed exactly 3 trips today' :
                  t === 4 ? 'Vehicles that completed exactly 4 trips today' :
                  t === 5 ? 'Vehicles that completed exactly 5 trips today' :
-                 t === 6 ? 'Vehicles that completed exactly 6 trips today' :
-                 t === 7 ? 'Vehicles that completed exactly 7 trips today' :
                  `Vehicles that completed exactly ${t} trips today`;
     categoryTableData.push([
-      `${ordinal} Trip`,
+      tierObj.label || `${t}th Trip`,
       `${count} vehicles`,
       pct(count),
       desc
     ]);
-  }
+  });
 
   if (tripCategories?.trips8Plus > 0) {
     categoryTableData.push([
-      `${maxT + 1}+ Trips (Extended)`,
+      `${maxT + 1}+ Trips (Other)`,
       `${tripCategories.trips8Plus} vehicles`,
       pct(tripCategories.trips8Plus),
-      `Vehicles that completed ${maxT + 1} or more trips today`
+      `Vehicles with trip counts outside configured categories`
     ]);
   }
 
