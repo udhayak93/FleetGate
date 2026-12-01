@@ -737,7 +737,19 @@ export const AdminOverview = ({
   );
 };
 
+const THROUGHPUT_PIE_COLORS = [
+  '#3b82f6', // Blue
+  '#8b5cf6', // Violet
+  '#f59e0b', // Amber
+  '#10b981', // Emerald
+  '#06b6d4', // Cyan
+  '#ec4899', // Pink
+  '#6366f1'  // Indigo
+];
+
 export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDate = null, className = '' }) => {
+  const [hoveredDate, setHoveredDate] = useState(null);
+
   const getMovementISTDate = (m) => {
     const time = m.entry_time || m.created_at;
     if (!time) return '';
@@ -759,15 +771,74 @@ export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDat
       const targetDate = subDays(new Date(), i);
       const dateStr = format(targetDate, 'yyyy-MM-dd');
       const label = format(targetDate, 'EEE, d MMM');
+      const shortLabel = format(targetDate, 'd MMM');
       const dayMovements = movements.filter(m => getMovementISTDate(m) === dateStr);
       const trips = dayMovements.length;
       const uniqueLorries = new Set(dayMovements.map(m => (m.plate_number || '').toUpperCase().replace(/\s+/g, ''))).size;
-      days.push({ dateStr, label, trips, uniqueLorries });
+      days.push({
+        dateStr,
+        label,
+        shortLabel,
+        trips,
+        uniqueLorries,
+        color: THROUGHPUT_PIE_COLORS[(6 - i) % THROUGHPUT_PIE_COLORS.length]
+      });
     }
     return days;
   }, [movements]);
 
-  const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
+  const totalTrips = useMemo(() => trend7Days.reduce((acc, d) => acc + d.trips, 0), [trend7Days]);
+
+  const pieSlices = useMemo(() => {
+    if (totalTrips <= 0) return [];
+    const cx = 110;
+    const cy = 110;
+    const r = 90;
+    const labelR = 54;
+    const activeDays = trend7Days.filter(d => d.trips > 0);
+    let currentAngle = -Math.PI / 2;
+
+    return activeDays.map((d) => {
+      const fraction = d.trips / totalTrips;
+      const pct = Math.round(fraction * 100);
+      const sweep = fraction * Math.PI * 2;
+      const startAngle = currentAngle;
+      const endAngle = currentAngle + sweep;
+      const midAngle = startAngle + sweep / 2;
+      currentAngle = endAngle;
+
+      const isFullCircle = activeDays.length === 1;
+      const x1 = cx + r * Math.cos(startAngle);
+      const y1 = cy + r * Math.sin(startAngle);
+      const x2 = cx + r * Math.cos(endAngle);
+      const y2 = cy + r * Math.sin(endAngle);
+      const largeArcFlag = sweep > Math.PI ? 1 : 0;
+      const pathD = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+
+      const labelX = isFullCircle ? cx : cx + labelR * Math.cos(midAngle);
+      const labelY = isFullCircle ? cy : cy + labelR * Math.sin(midAngle);
+
+      return {
+        ...d,
+        fraction,
+        pct,
+        midAngle,
+        isFullCircle,
+        pathD,
+        labelX,
+        labelY
+      };
+    });
+  }, [trend7Days, totalTrips]);
+
+  const activeInfoDay = useMemo(() => {
+    const target = hoveredDate || selectedDate;
+    if (!target) return null;
+    const day = trend7Days.find(d => d.dateStr === target);
+    if (!day) return null;
+    const pct = totalTrips > 0 ? Math.round((day.trips / totalTrips) * 100) : 0;
+    return { ...day, pct };
+  }, [hoveredDate, selectedDate, trend7Days, totalTrips]);
 
   return (
     <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
@@ -781,45 +852,189 @@ export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDat
             Daily trip counts vs unique lorries over the last week.
           </p>
         </div>
-        <span className="text-xs font-mono font-bold text-slate-500">
-          Total: {trend7Days.reduce((acc, d) => acc + d.trips, 0)} trips
+        <span className="text-xs font-mono font-bold text-slate-500 shrink-0 ml-2">
+          Total: {totalTrips} trips
         </span>
       </div>
 
-      <div className="mt-4 space-y-2.5">
+      {/* Interactive SVG Pie Chart */}
+      <div className="mt-4 flex flex-col items-center">
+        <div className="relative w-48 h-48 sm:w-52 sm:h-52 flex items-center justify-center">
+          <svg
+            viewBox="0 0 220 220"
+            className="w-full h-full overflow-visible drop-shadow-xs"
+            role="img"
+            aria-label="7-Day Throughput Trend Pie Chart"
+          >
+            {totalTrips === 0 ? (
+              <g>
+                <circle
+                  cx={110}
+                  cy={110}
+                  r={88}
+                  className="fill-slate-100 dark:fill-slate-800/80 stroke-slate-200 dark:stroke-slate-700"
+                  strokeWidth={2}
+                />
+                <text
+                  x={110}
+                  y={104}
+                  textAnchor="middle"
+                  className="fill-slate-500 dark:fill-slate-400 text-xs font-bold"
+                >
+                  0 trips
+                </text>
+                <text
+                  x={110}
+                  y={122}
+                  textAnchor="middle"
+                  className="fill-slate-400 dark:fill-slate-500 text-[10px]"
+                >
+                  Last 7 days
+                </text>
+              </g>
+            ) : (
+              pieSlices.map((slice) => {
+                const isHovered = hoveredDate === slice.dateStr;
+                const isSelected = selectedDate === slice.dateStr;
+                const isEmphasized = isHovered || isSelected;
+                const isDimmed = hoveredDate && hoveredDate !== slice.dateStr;
+                const offset = !slice.isFullCircle && isEmphasized ? 5 : 0;
+                const tx = (offset * Math.cos(slice.midAngle)).toFixed(2);
+                const ty = (offset * Math.sin(slice.midAngle)).toFixed(2);
+
+                return (
+                  <g
+                    key={slice.dateStr}
+                    transform={`translate(${tx}, ${ty})`}
+                    className={`transition-all duration-200 ${onSelectDate ? 'cursor-pointer' : ''}`}
+                    style={{ opacity: isDimmed ? 0.55 : 1 }}
+                    role={onSelectDate ? 'button' : undefined}
+                    tabIndex={onSelectDate ? 0 : undefined}
+                    aria-label={`${slice.label}: ${slice.trips} trips (${slice.uniqueLorries} lorries, ${slice.pct}%)`}
+                    onMouseEnter={() => setHoveredDate(slice.dateStr)}
+                    onMouseLeave={() => setHoveredDate(null)}
+                    onClick={() => onSelectDate?.(slice.dateStr)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectDate?.(slice.dateStr);
+                      }
+                    }}
+                  >
+                    <title>{`${slice.label}: ${slice.trips} trips (${slice.uniqueLorries} lorries, ${slice.pct}%) — Click to view records`}</title>
+                    {slice.isFullCircle ? (
+                      <circle
+                        cx={110}
+                        cy={110}
+                        r={90}
+                        fill={slice.color}
+                        className="stroke-white dark:stroke-slate-900"
+                        strokeWidth={isEmphasized ? 3 : 2}
+                      />
+                    ) : (
+                      <path
+                        d={slice.pathD}
+                        fill={slice.color}
+                        className="stroke-white dark:stroke-slate-900"
+                        strokeWidth={isEmphasized ? 3 : 2}
+                        strokeLinejoin="round"
+                      />
+                    )}
+
+                    {slice.fraction >= 0.08 && (
+                      <text
+                        x={slice.labelX}
+                        y={slice.labelY}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        className="pointer-events-none select-none fill-white"
+                        style={{ textShadow: '0 1px 2px rgba(0,0,0,0.45)' }}
+                      >
+                        <tspan x={slice.labelX} dy="-0.45em" fontSize="10" fontWeight="700">
+                          {slice.shortLabel}
+                        </tspan>
+                        <tspan x={slice.labelX} dy="1.25em" fontSize="11" fontWeight="800">
+                          {slice.fraction >= 0.16 ? `${slice.trips} trips` : `${slice.pct}%`}
+                        </tspan>
+                      </text>
+                    )}
+                  </g>
+                );
+              })
+            )}
+          </svg>
+        </div>
+
+        {/* Interactive Summary / Hover Readout */}
+        <div className="mt-2 min-h-[24px] flex items-center justify-center text-center">
+          {activeInfoDay ? (
+            <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: activeInfoDay.color }}
+              />
+              <span>{activeInfoDay.label}:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                {activeInfoDay.trips} trips ({activeInfoDay.uniqueLorries} lorries)
+              </span>
+              {totalTrips > 0 && (
+                <span className="text-slate-400">• {activeInfoDay.pct}%</span>
+              )}
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+              Click any pie slice or date below to view its lorry records
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Clear Interactive 7-Day Legend */}
+      <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
         {trend7Days.map((d) => {
-          const pct = Math.round((d.trips / maxTripsInTrend) * 100);
+          const pct = totalTrips > 0 ? Math.round((d.trips / totalTrips) * 100) : 0;
           const isSelected = selectedDate === d.dateStr;
+          const isHovered = hoveredDate === d.dateStr;
           return (
             <button
               key={d.dateStr}
               type="button"
+              onMouseEnter={() => setHoveredDate(d.dateStr)}
+              onMouseLeave={() => setHoveredDate(null)}
               onClick={() => onSelectDate?.(d.dateStr)}
-              className={`w-full text-left space-y-1 rounded-xl px-2 py-1 -mx-2 transition group ${
-                onSelectDate ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.99]' : ''
+              className={`w-full flex items-center justify-between text-xs rounded-xl px-2.5 py-1.5 transition group ${
+                onSelectDate ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/70 active:scale-[0.99]' : ''
               } ${
-                isSelected ? 'bg-amber-50/70 dark:bg-amber-950/20 ring-1 ring-amber-400/50' : ''
+                isSelected
+                  ? 'bg-amber-50/80 dark:bg-amber-950/25 ring-1 ring-amber-400/60'
+                  : isHovered
+                  ? 'bg-slate-50 dark:bg-slate-800/60'
+                  : ''
               }`}
               title={onSelectDate ? `View lorry records for ${d.label}` : undefined}
             >
-              <div className="flex items-center justify-between text-xs font-medium">
-                <span className={`font-semibold transition-colors ${
+              <span className="flex items-center space-x-2 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10 dark:ring-white/20"
+                  style={{ backgroundColor: d.color }}
+                />
+                <span className={`font-semibold truncate transition-colors ${
                   isSelected
                     ? 'text-amber-700 dark:text-amber-300 font-bold'
                     : 'text-slate-700 dark:text-slate-300 group-hover:text-amber-600 dark:group-hover:text-amber-400'
                 }`}>
                   {d.label}
                 </span>
-                <span className="font-mono font-bold text-slate-900 dark:text-white">
-                  {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
-                </span>
-              </div>
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
-                <div 
-                  className="bg-amber-500 h-full rounded-full transition-all duration-500" 
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
+                {d.trips > 0 && (
+                  <span className="px-1.5 py-0.2 rounded text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    {pct}%
+                  </span>
+                )}
+              </span>
+
+              <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0 ml-2">
+                {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
+              </span>
             </button>
           );
         })}
