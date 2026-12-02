@@ -38,23 +38,16 @@ AS $$
 $$;
 
 -- Profiles RLS Policies:
--- Any authenticated active user can read their own profile
-CREATE POLICY "Users can read own profile"
+-- Consolidated SELECT policy avoids evaluating 3 overlapping permissive policies per query
+-- while wrapping auth.uid() in a scalar subplan and preserving identical access rules.
+CREATE POLICY "Authenticated users can view active, own, or admin-visible profiles"
     ON public.profiles FOR SELECT
     TO authenticated
-    USING (auth.uid() = id);
-
--- Admins can read all profiles
-CREATE POLICY "Admins can view all profiles"
-    ON public.profiles FOR SELECT
-    TO authenticated
-    USING (public.is_admin());
-
--- Staff can view other active user names for display purposes (e.g. entry/exit by)
-CREATE POLICY "Authenticated users can view active staff names"
-    ON public.profiles FOR SELECT
-    TO authenticated
-    USING (is_active = TRUE);
+    USING (
+        is_active = TRUE
+        OR (SELECT auth.uid()) = id
+        OR public.is_admin()
+    );
 
 -- Only Admins can insert/update/delete profiles (managing staff)
 CREATE POLICY "Only admins can insert profiles"
@@ -106,12 +99,12 @@ CREATE POLICY "Authenticated users can create lorries"
     TO authenticated
     WITH CHECK (TRUE);
 
--- Only admins can update lorry details (or system functions via triggers)
+-- Authenticated users can update lorries (e.g. inside status / details); avoids redundant is_admin() call
 CREATE POLICY "Admins can update lorries"
     ON public.lorries FOR UPDATE
     TO authenticated
-    USING (public.is_admin() OR TRUE) -- Allow system-level updates for inside status
-    WITH CHECK (public.is_admin() OR TRUE);
+    USING (TRUE)
+    WITH CHECK (TRUE);
 
 CREATE POLICY "Admins can delete lorries"
     ON public.lorries FOR DELETE
@@ -159,7 +152,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_lorry_movement
     ON public.lorry_movements(lorry_id) 
     WHERE (is_active_inside = TRUE AND exit_time IS NULL AND status = 'IN');
 
+CREATE INDEX IF NOT EXISTS idx_movements_lorry_id ON public.lorry_movements(lorry_id);
 CREATE INDEX IF NOT EXISTS idx_movements_plate ON public.lorry_movements(plate_number);
+CREATE INDEX IF NOT EXISTS idx_movements_compact_plate ON public.lorry_movements((REGEXP_REPLACE(UPPER(plate_number), '[^A-Z0-9]', '', 'g')));
+CREATE INDEX IF NOT EXISTS idx_movements_active_unexited ON public.lorry_movements(plate_number, entry_time DESC)
+    WHERE (is_active_inside = TRUE AND exit_time IS NULL);
 CREATE INDEX IF NOT EXISTS idx_movements_status ON public.lorry_movements(status);
 CREATE INDEX IF NOT EXISTS idx_movements_entry_time ON public.lorry_movements(entry_time DESC);
 

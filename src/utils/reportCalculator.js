@@ -4,6 +4,27 @@
  * distinct trip-wise counts, vehicle grouping, and weekly summaries.
  */
 
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+const IST_TIME_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true
+});
+
+const IST_DISPLAY_DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric'
+});
+
 /**
  * Returns YYYY-MM-DD string in Indian Standard Time (Asia/Kolkata)
  */
@@ -11,7 +32,7 @@ export function getISTDateString(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
+  return IST_DATE_FORMATTER.format(d); // YYYY-MM-DD
 }
 
 /**
@@ -21,12 +42,7 @@ export function formatISTTime(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  return IST_TIME_FORMATTER.format(d);
 }
 
 /**
@@ -36,14 +52,7 @@ export function formatISTDateTime(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return '';
-  const datePart = d.toLocaleDateString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
-  const timePart = formatISTTime(dateInput);
-  return `${datePart}, ${timePart}`;
+  return `${IST_DISPLAY_DATE_FORMATTER.format(d)}, ${IST_TIME_FORMATTER.format(d)}`;
 }
 
 /**
@@ -53,12 +62,7 @@ export function formatISTDisplayDate(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return String(dateInput);
-  return d.toLocaleDateString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
+  return IST_DISPLAY_DATE_FORMATTER.format(d);
 }
 
 /**

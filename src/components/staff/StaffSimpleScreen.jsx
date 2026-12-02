@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format, isToday } from 'date-fns';
@@ -42,6 +42,9 @@ export const StaffSimpleScreen = () => {
     recordExit,
     isSyncing,
     syncStatus,
+    pendingSyncCount = 0,
+    offlineSyncNotice,
+    dismissOfflineSyncNotice,
     refreshData,
     assignMovementTeam,
     addTeam
@@ -92,11 +95,18 @@ export const StaffSimpleScreen = () => {
   const [quickOutSearch, setQuickOutSearch] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingInRef = useRef(false);
+  const submittingOutRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'MULTI_TRIP' | 'INSIDE'
   const [selectedTripFilter, setSelectedTripFilter] = useState('ALL'); // 'ALL' | 1 | 2 | 3 | '2_PLUS'
   const [searchQuery, setSearchQuery] = useState(''); // Lorry Search Field state
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   // State for Check-Out (OUT) Modal
   const [exitModalMovement, setExitModalMovement] = useState(null);
@@ -666,37 +676,120 @@ export const StaffSimpleScreen = () => {
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
 
-    if (searchQuery && searchQuery.trim()) {
-      const cleanSearch = searchQuery.toUpperCase().replace(/\s+/g, '');
+    if (debouncedSearchQuery && debouncedSearchQuery.trim()) {
+      const cleanSearch = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
+      const upperTrimmed = debouncedSearchQuery.toUpperCase().trim();
       list = list.filter(m => {
         const plateCompact = (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
         const plateFormatted = (m.plate_number || m.vehicle_number || '').toUpperCase();
-        return plateCompact.includes(cleanSearch) || plateFormatted.includes(searchQuery.toUpperCase().trim());
+        return plateCompact.includes(cleanSearch) || plateFormatted.includes(upperTrimmed);
       });
     }
 
     return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
-  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, teamFilter, searchQuery]);
+  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, teamFilter, debouncedSearchQuery]);
 
-  // Helper to determine exact trip number for any row
+  // Precompute trip numbers in O(N log N) instead of O(N^2) per rendered row
+  const movementTripNumberMap = useMemo(() => {
+    const map = new Map();
+    const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (movements || []);
+    const byPlate = new Map();
+    for (let i = 0; i < pool.length; i++) {
+      const m = pool[i];
+      if (!m || m.trip_number || m.visit_number) continue;
+      const compact = (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!compact) continue;
+      let arr = byPlate.get(compact);
+      if (!arr) {
+        arr = [];
+        byPlate.set(compact, arr);
+      }
+      arr.push(m);
+    }
+    byPlate.forEach((arr) => {
+      if (arr.length <= 1) {
+        if (arr[0]?.id) map.set(arr[0].id, 1);
+        return;
+      }
+      arr.sort((a, b) => new Date(a.entry_time || a.in_time || 0) - new Date(b.entry_time || b.in_time || 0));
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i]?.id) map.set(arr[i].id, i + 1);
+      }
+    });
+    return map;
+  }, [staffDayMovements, movements]);
+
+  // Helper to determine exact trip number for any row in O(1)
   const getMovementTripNumber = (mov) => {
     if (!mov) return 1;
     if (mov.trip_number) return mov.trip_number;
     if (mov.visit_number) return mov.visit_number;
-    const compact = (mov.plate_number || '').toUpperCase().replace(/\s+/g, '');
-    const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (movements || []);
-    const sameLorries = pool.filter(
-      m => (m.plate_number || '').toUpperCase().replace(/\s+/g, '') === compact
-    );
-    if (sameLorries.length <= 1) return 1;
-    const sorted = [...sameLorries].sort((a, b) => new Date(a.entry_time || a.in_time || 0) - new Date(b.entry_time || b.in_time || 0));
-    const idx = sorted.findIndex(m => m.id === mov.id);
-    return idx >= 0 ? idx + 1 : 1;
+    return movementTripNumberMap.get(mov.id) || 1;
   };
+
+  // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
+  const scrollToLorryRecords = useCallback(() => {
+    const el = document.getElementById('lorry-records-section');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleOverviewSelectFilter = useCallback((filter) => {
+    setActiveFilter(filter);
+    setSelectedTripFilter('ALL');
+    scrollToLorryRecords();
+  }, [scrollToLorryRecords]);
+
+  const handleOverviewSelectTripBucket = useCallback((bucket) => {
+    setSelectedTripFilter(bucket);
+    setActiveFilter('ALL');
+    scrollToLorryRecords();
+  }, [scrollToLorryRecords]);
+
+  const handleOverviewSelectTeam = useCallback((teamName) => {
+    setTeamFilter(teamName);
+    scrollToLorryRecords();
+  }, [scrollToLorryRecords]);
+
+  const handleOverviewDateRangeChange = useCallback((preset, particularDateVal) => {
+    if (preset === 'TODAY') {
+      setSelectedRecordsDate(todayIST);
+      setDailyReportDate(todayIST);
+    } else if (preset === 'YESTERDAY') {
+      setSelectedRecordsDate(yesterdayIST);
+      setDailyReportDate(yesterdayIST);
+    } else if (preset === 'ALL') {
+      setSelectedRecordsDate('ALL');
+      setDailyReportDate('ALL');
+    } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
+      setSelectedRecordsDate(particularDateVal);
+      setDailyReportDate(particularDateVal);
+    }
+  }, [todayIST, yesterdayIST]);
+
+  const handleSideTripBucket = useCallback((bucket) => {
+    setSelectedTripFilter(bucket);
+    setActiveFilter('ALL');
+  }, []);
+
+  const handleSideTeamSelect = useCallback((team) => {
+    setTeamFilter(team);
+    setActiveFilter('ALL');
+  }, []);
+
+  const handleThroughputSelectDate = useCallback((dateStr) => {
+    setSelectedRecordsDate(dateStr);
+    setDailyReportDate(dateStr);
+    setActiveFilter('ALL');
+    setSelectedTripFilter('ALL');
+    setTeamFilter('ALL');
+    setSearchQuery('');
+    scrollToLorryRecords();
+  }, [scrollToLorryRecords]);
 
   // Handle Lorry IN using exact mobile time + optional remarks
   const handleRecordIn = async (e) => {
     e.preventDefault();
+    if (submittingInRef.current || isSubmitting) return;
     setErrorMsg(null);
     setLastSavedInTime(null);
 
@@ -718,36 +811,41 @@ export const StaffSimpleScreen = () => {
     const intendedTripNumber = tripInfo.nextTripNumber;
     const intendedTripLabel = getTripLabel(intendedTripNumber);
 
+    submittingInRef.current = true;
     setIsSubmitting(true);
-    const res = await recordEntry({
-      plateNumber: normPlate,
-      wheelType: '12 Wheel',
-      vehicleType: '12 Wheel',
-      remarks: remarks.trim(),
-      entryNotes: remarks.trim(),
-      team: activeTeam ? activeTeam.name : 'Team 1',
-      team_name: activeTeam ? activeTeam.name : 'Team 1',
-      team_id: activeTeam?.id || selectedTeamId,
-      entryTime: exactMobileIso
-    });
-    setIsSubmitting(false);
-
-    if (!res.success) {
-      setErrorMsg(res.error || 'Failed to record entry.');
-    } else {
-      setLastSavedInTime({
-        plate: normPlate,
-        time: exactFormattedTime,
-        tripLabel: intendedTripLabel,
-        isSecondPlusTrip: intendedTripNumber > 1,
+    try {
+      const res = await recordEntry({
+        plateNumber: normPlate,
+        wheelType: '12 Wheel',
+        vehicleType: '12 Wheel',
         remarks: remarks.trim(),
-        teamName: activeTeam ? activeTeam.name : 'Team 1'
+        entryNotes: remarks.trim(),
+        team: activeTeam ? activeTeam.name : 'Team 1',
+        team_name: activeTeam ? activeTeam.name : 'Team 1',
+        team_id: activeTeam?.id || selectedTeamId,
+        entryTime: exactMobileIso
       });
-      setLorryNumber(`${selectedState} `);
-      setRemarks('');
-      setAutoMatchedNotice(null);
-      setMatchingSuggestions([]);
-      setPartialSuggestions([]);
+
+      if (!res.success) {
+        setErrorMsg(res.error || 'Failed to record entry.');
+      } else {
+        setLastSavedInTime({
+          plate: normPlate,
+          time: exactFormattedTime,
+          tripLabel: intendedTripLabel,
+          isSecondPlusTrip: intendedTripNumber > 1,
+          remarks: remarks.trim(),
+          teamName: activeTeam ? activeTeam.name : 'Team 1'
+        });
+        setLorryNumber(`${selectedState} `);
+        setRemarks('');
+        setAutoMatchedNotice(null);
+        setMatchingSuggestions([]);
+        setPartialSuggestions([]);
+      }
+    } finally {
+      submittingInRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -759,25 +857,30 @@ export const StaffSimpleScreen = () => {
 
   // Confirm Lorry OUT using exact mobile time
   const handleConfirmRecordOut = async () => {
-    if (!exitModalMovement) return;
+    if (!exitModalMovement || submittingOutRef.current || isSubmitting) return;
 
     setErrorMsg(null);
+    submittingOutRef.current = true;
     setIsSubmitting(true);
 
     const mobileExitNow = new Date();
     const exactMobileExitIso = mobileExitNow.toISOString();
 
-    const res = await recordExit({
-      movementId: exitModalMovement.id,
-      exitGate: 'Main Gate',
-      exitTime: exactMobileExitIso,
-    });
-    setIsSubmitting(false);
+    try {
+      const res = await recordExit({
+        movementId: exitModalMovement.id,
+        exitGate: 'Main Gate',
+        exitTime: exactMobileExitIso,
+      });
 
-    if (!res.success) {
-      setErrorMsg(res.error || 'Failed to record exit.');
-    } else {
-      setExitModalMovement(null);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Failed to record exit.');
+      } else {
+        setExitModalMovement(null);
+      }
+    } finally {
+      submittingOutRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -872,14 +975,16 @@ export const StaffSimpleScreen = () => {
               ) : syncStatus === 'syncing' ? (
                 <span className="text-amber-600 dark:text-amber-400 font-semibold">Syncing with Cloud...</span>
               ) : (
-                <span className="text-rose-600 dark:text-rose-400 font-semibold">Offline Cache</span>
+                <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                  Offline Cache{pendingSyncCount > 0 ? ` (${pendingSyncCount} pending sync)` : ''}
+                </span>
               )}
             </span>
           </div>
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={() => refreshData()}
+              onClick={() => refreshData({ force: true, includeConfig: true })}
               disabled={isSyncing}
               className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 text-[11px] transition active:scale-95 shadow-xs cursor-pointer"
               title="Sync now across all phones"
@@ -913,6 +1018,21 @@ export const StaffSimpleScreen = () => {
               )}
             </div>
             <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-100 dark:bg-emerald-900/50 px-2.5 py-1 rounded-md">✓ Saved</span>
+          </div>
+        )}
+
+        {/* Offline Sync Conflict Notice (if queued op conflicted on reconnect) */}
+        {offlineSyncNotice && (
+          <div className="bg-amber-50 dark:bg-amber-950/80 border border-amber-400 dark:border-amber-500/60 rounded-xl p-3 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-between gap-2">
+            <span>Sync Notice: {offlineSyncNotice}</span>
+            <button
+              type="button"
+              onClick={() => dismissOfflineSyncNotice?.()}
+              className="p-1 rounded-md hover:bg-amber-200/60 dark:hover:bg-amber-900/60 cursor-pointer"
+              aria-label="Dismiss sync notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -1302,42 +1422,11 @@ export const StaffSimpleScreen = () => {
             movements={movements}
             teams={teams}
             selectedDate={selectedRecordsDate}
-            onNavigateToMovements={() => {
-              const el = document.getElementById('lorry-records-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onSelectFilter={(filter) => {
-              setActiveFilter(filter);
-              setSelectedTripFilter('ALL');
-              const el = document.getElementById('lorry-records-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onSelectTripBucket={(bucket) => {
-              setSelectedTripFilter(bucket);
-              setActiveFilter('ALL');
-              const el = document.getElementById('lorry-records-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onSelectTeam={(teamName) => {
-              setTeamFilter(teamName);
-              const el = document.getElementById('lorry-records-section');
-              if (el) el.scrollIntoView({ behavior: 'smooth' });
-            }}
-            onDateRangeChange={(preset, particularDateVal) => {
-              if (preset === 'TODAY') {
-                setSelectedRecordsDate(todayIST);
-                setDailyReportDate(todayIST);
-              } else if (preset === 'YESTERDAY') {
-                setSelectedRecordsDate(yesterdayIST);
-                setDailyReportDate(yesterdayIST);
-              } else if (preset === 'ALL') {
-                setSelectedRecordsDate('ALL');
-                setDailyReportDate('ALL');
-              } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
-                setSelectedRecordsDate(particularDateVal);
-                setDailyReportDate(particularDateVal);
-              }
-            }}
+            onNavigateToMovements={scrollToLorryRecords}
+            onSelectFilter={handleOverviewSelectFilter}
+            onSelectTripBucket={handleOverviewSelectTripBucket}
+            onSelectTeam={handleOverviewSelectTeam}
+            onDateRangeChange={handleOverviewDateRangeChange}
             activeFilter={activeFilter}
             selectedTripFilter={selectedTripFilter}
             teamFilter={teamFilter}
@@ -1838,32 +1927,17 @@ export const StaffSimpleScreen = () => {
           <div className="lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
             <TripFrequencyBreakdown 
               movements={staffDayMovements} 
-              onSelectTripBucket={(bucket) => {
-                setSelectedTripFilter(bucket);
-                setActiveFilter('ALL');
-              }}
+              onSelectTripBucket={handleSideTripBucket}
               selectedTripFilter={selectedTripFilter}
             />
             <ThroughputTrend7Days
               movements={movements}
               selectedDate={selectedRecordsDate}
-              onSelectDate={(dateStr) => {
-                setSelectedRecordsDate(dateStr);
-                setDailyReportDate(dateStr);
-                setActiveFilter('ALL');
-                setSelectedTripFilter('ALL');
-                setTeamFilter('ALL');
-                setSearchQuery('');
-                const el = document.getElementById('lorry-records-section');
-                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
+              onSelectDate={handleThroughputSelectDate}
             />
             <ShiftDutyPerformance 
               movements={staffDayMovements}
-              onSelectTeam={(team) => {
-                setTeamFilter(team);
-                setActiveFilter('ALL');
-              }}
+              onSelectTeam={handleSideTeamSelect}
               teamFilter={teamFilter}
             />
           </div>

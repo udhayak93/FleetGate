@@ -1,5 +1,5 @@
 // src/components/admin/AdminOverview.jsx
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef, memo } from 'react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { 
   Calendar, 
@@ -19,7 +19,21 @@ import {
 import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
 import { formatISTDisplayDate } from '../../utils/reportCalculator';
 
-export const AdminOverview = ({ 
+const OVERVIEW_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+function formatMovementISTDate(m) {
+  const time = m?.entry_time || m?.in_time || m?.created_at;
+  if (!time) return '';
+  const d = new Date(time);
+  return isNaN(d.getTime()) ? '' : OVERVIEW_IST_DATE_FMT.format(d);
+}
+
+export const AdminOverview = memo(({ 
   movements = [], 
   teams = [],
   onNavigateToMovements,
@@ -118,21 +132,8 @@ export const AdminOverview = ({
     return uniquePlates.size;
   }, [movements]);
 
-  // Helper to get movement IST date string
-  const getMovementISTDate = (m) => {
-    const time = m.entry_time || m.created_at;
-    if (!time) return '';
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date(time));
-    } catch {
-      return '';
-    }
-  };
+  // Helper to get movement IST date string (reuses module-level formatter)
+  const getMovementISTDate = formatMovementISTDate;
 
   // Filter movements according to selected date range preset
   const filteredMovements = useMemo(() => {
@@ -735,7 +736,7 @@ export const AdminOverview = ({
 
     </div>
   );
-};
+});
 
 const THROUGHPUT_BAR_COLORS = [
   'bg-blue-500',    // Day 1 (Blue)
@@ -747,35 +748,39 @@ const THROUGHPUT_BAR_COLORS = [
   'bg-indigo-500'   // Day 7 (Indigo)
 ];
 
-export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDate = null, className = '' }) => {
-  const getMovementISTDate = (m) => {
-    const time = m.entry_time || m.created_at;
-    if (!time) return '';
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date(time));
-    } catch {
-      return '';
-    }
-  };
-
+export const ThroughputTrend7Days = memo(({ movements = [], onSelectDate, selectedDate = null, className = '' }) => {
   const trend7Days = useMemo(() => {
     const days = [];
+    const bucketMap = new Map();
     for (let i = 6; i >= 0; i--) {
       const targetDate = subDays(new Date(), i);
       const dateStr = format(targetDate, 'yyyy-MM-dd');
       const label = format(targetDate, 'EEE, d MMM');
-      const dayMovements = movements.filter(m => getMovementISTDate(m) === dateStr);
-      const trips = dayMovements.length;
-      const uniqueLorries = new Set(dayMovements.map(m => (m.plate_number || '').toUpperCase().replace(/\s+/g, ''))).size;
       const barColorClass = THROUGHPUT_BAR_COLORS[(6 - i) % THROUGHPUT_BAR_COLORS.length];
-      days.push({ dateStr, label, trips, uniqueLorries, barColorClass });
+      const entry = { dateStr, label, trips: 0, plates: new Set(), barColorClass };
+      bucketMap.set(dateStr, entry);
+      days.push(entry);
     }
-    return days;
+
+    // Single O(N) pass across movements using hoisted formatter
+    for (let j = 0; j < movements.length; j++) {
+      const m = movements[j];
+      const dStr = formatMovementISTDate(m);
+      const bucket = dStr ? bucketMap.get(dStr) : null;
+      if (bucket) {
+        bucket.trips += 1;
+        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        if (p) bucket.plates.add(p);
+      }
+    }
+
+    return days.map(({ dateStr, label, trips, plates, barColorClass }) => ({
+      dateStr,
+      label,
+      trips,
+      uniqueLorries: plates.size,
+      barColorClass
+    }));
   }, [movements]);
 
   const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
@@ -837,9 +842,9 @@ export const ThroughputTrend7Days = ({ movements = [], onSelectDate, selectedDat
       </div>
     </div>
   );
-};
+});
 
-export const TripFrequencyBreakdown = ({ 
+export const TripFrequencyBreakdown = memo(({ 
   movements = [], 
   onSelectTripBucket, 
   selectedTripFilter,
@@ -932,10 +937,10 @@ export const TripFrequencyBreakdown = ({
       </div>
     </div>
   );
-};
+});
 
 // ── EXPORTED STANDALONE SHIFT DUTY PERFORMANCE COMPONENT ──
-export const ShiftDutyPerformance = ({
+export const ShiftDutyPerformance = memo(({
   movements = [],
   teams = [],
   onSelectTeam,
@@ -1013,4 +1018,4 @@ export const ShiftDutyPerformance = ({
       </div>
     </div>
   );
-};
+});

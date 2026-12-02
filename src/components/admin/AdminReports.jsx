@@ -20,6 +20,20 @@ import {
   ChevronRight
 } from 'lucide-react';
 
+const REPORTS_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+function getReportMovementISTDate(m) {
+  const time = m?.entry_time || m?.in_time || m?.created_at;
+  if (!time) return '';
+  const d = new Date(time);
+  return isNaN(d.getTime()) ? '' : REPORTS_IST_DATE_FMT.format(d);
+}
+
 export const AdminReports = ({ movements = [], teams = [] }) => {
   const [rangePreset, setRangePreset] = useState('TODAY');
   const [customStartDate, setCustomStartDate] = useState('');
@@ -50,20 +64,7 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
     }).format(d);
   }, []);
 
-  const getMovementISTDate = (m) => {
-    const time = m.entry_time || m.created_at;
-    if (!time) return '';
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date(time));
-    } catch {
-      return '';
-    }
-  };
+  const getMovementISTDate = getReportMovementISTDate;
 
   // Filtered movements for reports
   const reportMovements = useMemo(() => {

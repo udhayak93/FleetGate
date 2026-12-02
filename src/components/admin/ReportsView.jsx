@@ -56,31 +56,38 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   // PDF Loading Indicator
   const [isExportingPDF, setIsExportingPDF] = useState(false);
 
-  // ── Fetch Available Dates, Weekly Summaries & Storage Status ─────────────────
+  // ── Fetch Available Dates, Weekly Summaries & Storage Status Concurrently ────
   const fetchReportMetadata = async () => {
+    setIsLoadingStatus(true);
     try {
-      // 1. Available Dates
-      const resDates = await apiFetch('/api/reports/dates');
-      if (resDates.ok) {
+      const [resDates, resWeekly, resStatus] = await Promise.all([
+        apiFetch('/api/reports/dates').catch(() => null),
+        apiFetch('/api/reports/weekly').catch(() => null),
+        apiFetch('/api/reports/storage-status').catch(() => null)
+      ]);
+
+      if (resDates && resDates.ok) {
         const data = await resDates.json();
         if (data.dates && data.dates.length > 0) {
           setAvailableDates(data.dates);
         }
       }
 
-      // 2. Saved Weekly Summaries
-      const resWeekly = await apiFetch('/api/reports/weekly');
-      if (resWeekly.ok) {
+      if (resWeekly && resWeekly.ok) {
         const data = await resWeekly.json();
         if (data.summaries) {
           setSavedWeeklySummaries(data.summaries);
         }
       }
 
-      // 3. Storage Status
-      fetchStorageStatus();
+      if (resStatus && resStatus.ok) {
+        const data = await resStatus.json();
+        setStorageStatus(data.storageStatus);
+      }
     } catch (err) {
       console.error('Error fetching report metadata:', err);
+    } finally {
+      setIsLoadingStatus(false);
     }
   };
 

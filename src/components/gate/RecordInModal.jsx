@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { VEHICLE_TYPES, MOVEMENT_PURPOSES, GATES } from '../../constants';
 import { X, ArrowDownRight, AlertTriangle, CheckCircle, User, FileText, Gauge, ChevronDown } from 'lucide-react';
@@ -21,6 +21,7 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
   const [entryNotes, setEntryNotes] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [successToast, setSuccessToast] = useState(null);
 
@@ -78,6 +79,7 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
     setErrorMessage(null);
 
     const normPlate = (plateNumber || '').trim().toUpperCase();
@@ -95,30 +97,34 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
-    const result = await recordEntry({
-      plateNumber: normPlate,
-      transporterName: transporterName.trim() || 'Direct / Unknown',
-      vehicleType,
-      driverName: driverName.trim(),
-      driverPhone: driverPhone.trim(),
-      cargoDetails: cargoDetails.trim(),
-      purpose,
-      entryGate,
-      entryOdometer: entryOdometer ? parseInt(entryOdometer, 10) : undefined,
-      entryNotes: entryNotes.trim()
-    });
+    try {
+      const result = await recordEntry({
+        plateNumber: normPlate,
+        transporterName: transporterName.trim() || 'Direct / Unknown',
+        vehicleType,
+        driverName: driverName.trim(),
+        driverPhone: driverPhone.trim(),
+        cargoDetails: cargoDetails.trim(),
+        purpose,
+        entryGate,
+        entryOdometer: entryOdometer ? parseInt(entryOdometer, 10) : undefined,
+        entryNotes: entryNotes.trim()
+      });
 
-    setIsSubmitting(false);
-
-    if (!result.success) {
-      setErrorMessage(result.error || 'Failed to record entry');
-    } else {
-      setSuccessToast(`Entry Recorded! Lorry ${normPlate} logged IN.`);
-      setTimeout(() => {
-        setSuccessToast(null);
-        onClose();
-      }, 1200);
+      if (!result.success) {
+        setErrorMessage(result.error || 'Failed to record entry');
+      } else {
+        setSuccessToast(`Entry Recorded! Lorry ${normPlate} logged IN.`);
+        setTimeout(() => {
+          setSuccessToast(null);
+          onClose();
+        }, 1200);
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 

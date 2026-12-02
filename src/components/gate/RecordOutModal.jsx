@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { GATES } from '../../constants';
 import { X, ArrowUpRight, CheckCircle, AlertTriangle, Clock, Gauge, ChevronDown } from 'lucide-react';
@@ -19,6 +19,7 @@ export const RecordOutModal = ({
   const [exitNotes, setExitNotes] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [successToast, setSuccessToast] = useState(null);
 
@@ -36,6 +37,7 @@ export const RecordOutModal = ({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submittingRef.current || isSubmitting) return;
     setErrorMessage(null);
 
     if (!movementId) {
@@ -43,24 +45,28 @@ export const RecordOutModal = ({
       return;
     }
 
+    submittingRef.current = true;
     setIsSubmitting(true);
-    const result = await recordExit({
-      movementId,
-      exitGate,
-      exitOdometer: exitOdometer ? parseInt(exitOdometer, 10) : undefined,
-      exitNotes: exitNotes.trim()
-    });
+    try {
+      const result = await recordExit({
+        movementId,
+        exitGate,
+        exitOdometer: exitOdometer ? parseInt(exitOdometer, 10) : undefined,
+        exitNotes: exitNotes.trim()
+      });
 
-    setIsSubmitting(false);
-
-    if (!result.success) {
-      setErrorMessage(result.error || 'Failed to record exit');
-    } else {
-      setSuccessToast(`Exit Recorded! Lorry ${currentMovement?.plate_number} marked OUT (Visit completed).`);
-      setTimeout(() => {
-        setSuccessToast(null);
-        onClose();
-      }, 1200);
+      if (!result.success) {
+        setErrorMessage(result.error || 'Failed to record exit');
+      } else {
+        setSuccessToast(`Exit Recorded! Lorry ${currentMovement?.plate_number} marked OUT (Visit completed).`);
+        setTimeout(() => {
+          setSuccessToast(null);
+          onClose();
+        }, 1200);
+      }
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   };
 

@@ -34,10 +34,20 @@ export const AuthProvider = ({ children }) => {
   const [allStaff, setAllStaff] = useState(INITIAL_PROFILES);
   const { isConfigured } = getSupabaseConfig();
 
-  // Fetch staff list from shared backend API
+  // Fetch staff list from shared backend API (authenticated sessions only)
   const refreshStaffList = useCallback(async () => {
+    if (!authToken || !profile?.id) return;
     try {
       const res = await apiFetch('/api/staff');
+      if (res.status === 401) {
+        try {
+          localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
+          localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
+        } catch (_) {}
+        setAuthToken('');
+        setProfile(null);
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.success && Array.isArray(data.staff)) {
@@ -50,42 +60,62 @@ export const AuthProvider = ({ children }) => {
     // Fallback to Supabase if configured
     if (isConfigured) {
       try {
-        const { data, error } = await supabase.from('profiles').select('*').order('full_name');
+        const { data, error } = await supabase.from('profiles').select('id, email, full_name, role, is_active, created_at').order('full_name');
         if (!error && data) setAllStaff(data);
       } catch (_) {}
     }
-  }, [isConfigured]);
+  }, [authToken, profile?.id, isConfigured]);
 
   useEffect(() => {
+    if (!authToken || !profile?.id || profile?.role !== 'admin') return;
     refreshStaffList();
 
-    // Listen to real-time staff updates from server if active
+    // Only connect SSE when running against local/self-hosted Node server (serverless Vercel closes streams)
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
     let eventSource = null;
     let pollInterval = null;
-    try {
-      eventSource = new EventSource(apiUrl('/api/realtime'));
-      eventSource.onmessage = (e) => {
-        try {
-          const msg = JSON.parse(e.data);
-          if (msg.event === 'staff_update' || msg.event === 'SYNC') {
-            refreshStaffList();
+
+    const startAdminPoll = () => {
+      if (pollInterval || profile?.role !== 'admin') return;
+      pollInterval = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        refreshStaffList();
+      }, 30000);
+    };
+
+    if (isLocalHost) {
+      try {
+        eventSource = new EventSource(apiUrl(`/api/events?token=${encodeURIComponent(authToken)}`));
+        eventSource.onmessage = (e) => {
+          try {
+            const msg = JSON.parse(e.data);
+            if (msg.event === 'staff_update' || msg.event === 'SYNC') {
+              refreshStaffList();
+            }
+          } catch (_) {}
+        };
+        eventSource.onerror = () => {
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
           }
-        } catch (_) {}
-      };
-      eventSource.onerror = () => {
-        if (!pollInterval) {
-          pollInterval = setInterval(refreshStaffList, 15000);
-        }
-      };
-    } catch (_) {
-      pollInterval = setInterval(refreshStaffList, 15000);
+          startAdminPoll();
+        };
+      } catch (_) {
+        startAdminPoll();
+      }
+    } else {
+      startAdminPoll();
     }
 
     return () => {
       if (eventSource) eventSource.close();
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [refreshStaffList]);
+  }, [authToken, profile?.role, refreshStaffList]);
 
   // Persist session to local storage
   useEffect(() => {
@@ -103,6 +133,23 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
     }
   }, [authToken]);
+
+  const commitAuthSession = useCallback((userObj, tokenStr) => {
+    try {
+      if (userObj) {
+        localStorage.setItem(LOCAL_STORAGE_ACTIVE_USER_KEY, JSON.stringify(userObj));
+      } else {
+        localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
+      }
+      if (tokenStr) {
+        localStorage.setItem(LOCAL_STORAGE_TOKEN_KEY, tokenStr);
+      } else {
+        localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
+      }
+    } catch (_) {}
+    setProfile(userObj);
+    setAuthToken(tokenStr || '');
+  }, []);
 
   // Shared Cloud Login: Authenticates against the shared database
   const login = async (email, password) => {
@@ -125,9 +172,8 @@ export const AuthProvider = ({ children }) => {
           role: data.user.role || 'staff',
           is_active: data.user.is_active !== false
         };
-        setProfile(safeUser);
-        setAuthToken(data.token || `fg_auth_${Date.now()}`);
-        refreshStaffList();
+        const issuedToken = data.token || `fg_auth_${Date.now()}`;
+        commitAuthSession(safeUser, issuedToken);
         return { success: true, user: safeUser };
       } else if (data && data.error) {
         if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
@@ -152,8 +198,7 @@ export const AuthProvider = ({ children }) => {
           role: 'admin',
           is_active: true
         };
-        setProfile(adminUser);
-        setAuthToken(`fg_admin_${Date.now()}`);
+        commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
         return { success: true, user: adminUser };
       } else {
         return { success: false, error: 'Invalid email or password' };
@@ -170,8 +215,7 @@ export const AuthProvider = ({ children }) => {
           role: 'staff',
           is_active: true
         };
-        setProfile(staffUser);
-        setAuthToken(`fg_staff_${Date.now()}`);
+        commitAuthSession(staffUser, `fg_staff_${Date.now()}`);
         return { success: true, user: staffUser };
       } else {
         return { success: false, error: 'Invalid email or password' };
@@ -188,8 +232,7 @@ export const AuthProvider = ({ children }) => {
         role: match.role || 'staff',
         is_active: match.is_active !== false
       };
-      setProfile(matchedUser);
-      setAuthToken(`fg_tok_${Date.now()}`);
+      commitAuthSession(matchedUser, `fg_tok_${Date.now()}`);
       return { success: true, user: matchedUser };
     }
 
@@ -209,7 +252,7 @@ export const AuthProvider = ({ children }) => {
             .single();
 
           if (profileData) {
-            setProfile(profileData);
+            commitAuthSession(profileData, authData.session?.access_token || '');
             return { success: true, user: profileData };
           }
         }
@@ -230,8 +273,7 @@ export const AuthProvider = ({ children }) => {
         role: 'admin',
         is_active: true
       };
-      setProfile(adminUser);
-      setAuthToken(`fg_admin_${Date.now()}`);
+      commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
     } else {
       const staffUser = {
         id: 'usr_staff_gate',
@@ -240,8 +282,7 @@ export const AuthProvider = ({ children }) => {
         role: 'staff',
         is_active: true
       };
-      setProfile(staffUser);
-      setAuthToken(`fg_staff_${Date.now()}`);
+      commitAuthSession(staffUser, `fg_staff_${Date.now()}`);
     }
   };
 
