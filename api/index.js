@@ -1016,14 +1016,14 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, restoredCount });
     }
 
-    // ── Delete Movement (Admin only)
+    // ── Delete Movement (Admin only — single atomic roundtrip on indexed id)
     if (path_.startsWith('/api/movements/') && method === 'DELETE') {
       if (!requireAdmin()) return;
       const id = path_.split('/')[3];
-      const mov = await movementsCol.findOne({ id });
-      if (!mov) return json(res, 404, { success: false, error: 'Not found' });
-      await movementsCol.deleteOne({ id });
-      return json(res, 200, { success: true });
+      if (!id) return json(res, 400, { success: false, error: 'Movement id required' });
+      const delRes = await movementsCol.deleteOne({ id });
+      if (!delRes.deletedCount) return json(res, 404, { success: false, error: 'Not found' });
+      return json(res, 200, { success: true, id });
     }
 
     // ── Stats

@@ -28,7 +28,8 @@ import {
   Filter,
   ShieldCheck,
   Printer,
-  Check
+  Check,
+  Loader2
 } from 'lucide-react';
 
 export const AdminMovements = ({
@@ -98,6 +99,11 @@ export const AdminMovements = ({
   const [editError, setEditError] = useState(null);
 
   const [deletingId, setDeletingId] = useState(null);
+  const [isDeletingSingle, setIsDeletingSingle] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+  const [deleteSuccessMsg, setDeleteSuccessMsg] = useState(null);
+  const deleteLockRef = useRef(false);
+  const batchDeleteLockRef = useRef(false);
   const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState('');
@@ -272,34 +278,46 @@ export const AdminMovements = ({
     setSelectedRowIds(new Set(filteredMovements.map(m => m.id)));
   };
 
+  useEffect(() => {
+    if (!deleteSuccessMsg) return;
+    const timer = setTimeout(() => setDeleteSuccessMsg(null), 4500);
+    return () => clearTimeout(timer);
+  }, [deleteSuccessMsg]);
+
   const handleBatchDeleteConfirm = async () => {
-    if (selectedRowIds.size === 0) return;
+    if (selectedRowIds.size === 0 || batchDeleteLockRef.current) return;
+    batchDeleteLockRef.current = true;
     setIsDeletingSelected(true);
     const idsToDelete = Array.from(selectedRowIds);
 
-    const res = deleteMultipleMovements
-      ? await deleteMultipleMovements(idsToDelete)
-      : await (async () => {
-          let count = 0;
-          for (const id of idsToDelete) {
-            const r = await deleteMovement(id);
-            if (r.success) count++;
-          }
-          return { success: true, count };
-        })();
+    try {
+      const res = deleteMultipleMovements
+        ? await deleteMultipleMovements(idsToDelete)
+        : await (async () => {
+            const results = await Promise.all(idsToDelete.map(id => deleteMovement(id)));
+            const count = results.filter(r => r?.success).length;
+            return { success: count > 0, count };
+          })();
 
-    setIsDeletingSelected(false);
-    if (res.success) {
-      logAuditEvent({
-        action: 'BATCH_MOVEMENTS_DELETED',
-        target: `${idsToDelete.length} Movements`,
-        details: `Admin permanently deleted ${idsToDelete.length} movements in bulk.`,
-        severity: 'danger'
-      });
-      setSelectedRowIds(new Set());
-      setIsDeleteSelectedModalOpen(false);
-    } else {
-      alert(res.error || 'Failed to delete selected movements.');
+      if (res.success) {
+        const deletedCount = res.count ?? idsToDelete.length;
+        logAuditEvent({
+          action: 'BATCH_MOVEMENTS_DELETED',
+          target: `${deletedCount} Movements`,
+          details: `Admin permanently deleted ${deletedCount} movements in bulk.`,
+          severity: 'danger'
+        });
+        setSelectedRowIds(new Set());
+        setIsDeleteSelectedModalOpen(false);
+        setDeleteSuccessMsg(
+          `Successfully deleted ${deletedCount} movement ${deletedCount === 1 ? 'record' : 'records'}.`
+        );
+      } else {
+        alert(res.error || 'Failed to delete selected movements.');
+      }
+    } finally {
+      setIsDeletingSelected(false);
+      batchDeleteLockRef.current = false;
     }
   };
 
@@ -440,21 +458,37 @@ export const AdminMovements = ({
 
   // Handle Delete
   const handleDeleteConfirm = async () => {
-    if (!deletingId) return;
+    if (!deletingId || deleteLockRef.current) return;
+    deleteLockRef.current = true;
+    setIsDeletingSingle(true);
+    setDeleteError(null);
+
     const mov = movements.find(m => m.id === deletingId);
     const targetPlate = mov ? mov.plate_number : deletingId;
 
-    const res = await deleteMovement(deletingId);
-    if (res.success) {
-      logAuditEvent({
-        action: 'MOVEMENT_DELETED',
-        target: targetPlate,
-        details: `Admin permanently deleted movement record #${deletingId}.`,
-        severity: 'danger'
-      });
-      setDeletingId(null);
-    } else {
-      alert(res.error || 'Failed to delete record.');
+    try {
+      const res = await deleteMovement(deletingId);
+      if (res.success) {
+        logAuditEvent({
+          action: 'MOVEMENT_DELETED',
+          target: targetPlate,
+          details: `Admin permanently deleted movement record #${deletingId}.`,
+          severity: 'danger'
+        });
+        setSelectedRowIds(prev => {
+          if (!prev.has(deletingId)) return prev;
+          const next = new Set(prev);
+          next.delete(deletingId);
+          return next;
+        });
+        setDeletingId(null);
+        setDeleteSuccessMsg(`Movement record for ${targetPlate} deleted successfully.`);
+      } else {
+        setDeleteError(res.error || 'Failed to delete record.');
+      }
+    } finally {
+      setIsDeletingSingle(false);
+      deleteLockRef.current = false;
     }
   };
 
@@ -670,6 +704,28 @@ export const AdminMovements = ({
             type="button"
             onClick={() => setUndoSuccessMsg(null)}
             className="p-1 text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* ── DELETE SUCCESS CONFIRMATION ── */}
+      {deleteSuccessMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 rounded-2xl p-3.5 shadow-sm flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200 font-bold animate-in fade-in"
+        >
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{deleteSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDeleteSuccessMsg(null)}
+            className="p-1 text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-100 cursor-pointer"
+            title="Dismiss confirmation"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1139,7 +1195,10 @@ export const AdminMovements = ({
                           {/* Delete Movement */}
                           <button
                             type="button"
-                            onClick={() => setDeletingId(mov.id)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingId(mov.id);
+                            }}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                             title="Delete Record"
                           >
@@ -1439,10 +1498,13 @@ export const AdminMovements = ({
                 type="button"
                 onClick={handleBatchDeleteConfirm}
                 disabled={isDeletingSelected}
-                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center space-x-1"
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 disabled:cursor-not-allowed text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center space-x-1.5"
               >
                 {isDeletingSelected ? (
-                  <span>Deleting...</span>
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1460,24 +1522,54 @@ export const AdminMovements = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-4">
-              <Trash2 className="w-6 h-6" />
+              {isDeletingSingle ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <Trash2 className="w-6 h-6" />
+              )}
             </div>
-            <h3 className="text-base font-black text-center">Delete Movement Record?</h3>
+            <h3 className="text-base font-black text-center">
+              {isDeletingSingle ? 'Deleting Movement Record...' : 'Delete Movement Record?'}
+            </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">
-              This will permanently remove this gate transit record from the database.
+              {isDeletingSingle
+                ? 'Removing transit record permanently from the cloud database...'
+                : 'This will permanently remove this gate transit record from the database.'}
             </p>
+            {deleteError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300 text-center">
+                {deleteError}
+              </div>
+            )}
             <div className="flex items-center space-x-2 mt-5">
               <button
-                onClick={() => setDeletingId(null)}
-                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+                type="button"
+                onClick={() => {
+                  setDeletingId(null);
+                  setDeleteError(null);
+                }}
+                disabled={isDeletingSingle}
+                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleDeleteConfirm}
-                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-black transition"
+                disabled={isDeletingSingle}
+                className="flex-1 py-2 bg-rose-600 hover:bg-rose-500 disabled:bg-rose-400 disabled:cursor-not-allowed text-white rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center space-x-1.5"
               >
-                Delete
+                {isDeletingSingle ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

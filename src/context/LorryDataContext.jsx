@@ -1034,19 +1034,42 @@ export const LorryDataProvider = ({ children }) => {
     if (!profile || profile.role !== 'admin') {
       return { success: false, error: 'Access Denied: Only Admin can delete records.' };
     }
+    if (!movementId) {
+      return { success: false, error: 'Movement ID is required.' };
+    }
+
+    const opKey = `del_${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Deletion already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
 
     try {
-      const res = await apiFetch(`/api/movements/${movementId}`, {
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}`, {
         method: 'DELETE'
       });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
-        setMovements(prev => prev.filter(m => m.id !== movementId && m._id !== movementId));
+        setMovements(prev => {
+          const next = prev.filter(m => m.id !== movementId && m._id !== movementId);
+          movementsDigestRef.current = computeMovementsDigest(next);
+          return next;
+        });
+        return { success: true };
+      }
+      if (res.status === 404) {
+        setMovements(prev => {
+          const next = prev.filter(m => m.id !== movementId && m._id !== movementId);
+          movementsDigestRef.current = computeMovementsDigest(next);
+          return next;
+        });
         return { success: true };
       }
       return { success: false, error: result.error || 'Failed to delete record.' };
     } catch (err) {
-      return { success: false, error: err.message };
+      return { success: false, error: err.message || 'Network error while deleting record.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
     }
   };
 
@@ -1057,6 +1080,11 @@ export const LorryDataProvider = ({ children }) => {
     if (!Array.isArray(movementIds) || movementIds.length === 0) {
       return { success: false, error: 'No movements selected for deletion.' };
     }
+    if (inFlightOpsRef.current.has('batch_del')) {
+      return { success: false, error: 'Batch deletion already in progress.' };
+    }
+    inFlightOpsRef.current.add('batch_del');
+    const idSet = new Set(movementIds);
 
     try {
       const res = await apiFetch('/api/movements/batch-delete', {
@@ -1066,26 +1094,41 @@ export const LorryDataProvider = ({ children }) => {
       });
       const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
-        setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
-        await refreshData();
-        return { success: true, count: result.deletedCount || movementIds.length };
+        setMovements(prev => {
+          const next = prev.filter(m => !idSet.has(m.id));
+          movementsDigestRef.current = computeMovementsDigest(next);
+          return next;
+        });
+        return { success: true, count: result.deletedCount ?? movementIds.length };
       }
 
-      // Fallback: delete sequentially if batch endpoint is not available
-      let deleted = 0;
-      for (const id of movementIds) {
-        try {
-          const singleRes = await apiFetch(`/api/movements/${id}`, { method: 'DELETE' });
-          if (singleRes.ok) deleted++;
-        } catch (_) {}
+      if (res.status !== 404 && res.status !== 405) {
+        return { success: false, error: result.error || 'Failed to delete selected movements.' };
       }
-      setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
-      await refreshData();
-      return { success: true, count: deleted };
+
+      // Parallel fallback if batch endpoint is unavailable
+      const fallbackResults = await Promise.all(
+        movementIds.map(id =>
+          apiFetch(`/api/movements/${encodeURIComponent(id)}`, { method: 'DELETE' })
+            .then(r => (r.ok ? id : null))
+            .catch(() => null)
+        )
+      );
+      const deletedSet = new Set(fallbackResults.filter(Boolean));
+      setMovements(prev => {
+        const next = prev.filter(m => !deletedSet.has(m.id));
+        movementsDigestRef.current = computeMovementsDigest(next);
+        return next;
+      });
+      return {
+        success: deletedSet.size > 0,
+        count: deletedSet.size,
+        error: deletedSet.size === 0 ? 'Failed to delete selected movements.' : undefined
+      };
     } catch (err) {
-      setMovements(prev => prev.filter(m => !movementIds.includes(m.id)));
-      await refreshData();
-      return { success: true, count: movementIds.length };
+      return { success: false, error: err.message || 'Network error during batch delete.' };
+    } finally {
+      inFlightOpsRef.current.delete('batch_del');
     }
   };
 
