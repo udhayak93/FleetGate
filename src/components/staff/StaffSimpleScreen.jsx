@@ -18,7 +18,7 @@ import {
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
-  Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check
+  Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -98,7 +98,9 @@ export const StaffSimpleScreen = () => {
   const submittingInRef = useRef(false);
   const submittingOutRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [outModalError, setOutModalError] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
+  const [lastSavedOutTime, setLastSavedOutTime] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'MULTI_TRIP' | 'INSIDE'
   const [selectedTripFilter, setSelectedTripFilter] = useState('ALL'); // 'ALL' | 1 | 2 | 3 | '2_PLUS'
   const [searchQuery, setSearchQuery] = useState(''); // Lorry Search Field state
@@ -792,6 +794,7 @@ export const StaffSimpleScreen = () => {
     if (submittingInRef.current || isSubmitting) return;
     setErrorMsg(null);
     setLastSavedInTime(null);
+    setLastSavedOutTime(null);
 
     const normPlate = formatStrictLorryNumber(lorryNumber, selectedState);
     if (!isValidLorryNumber(normPlate)) {
@@ -852,6 +855,7 @@ export const StaffSimpleScreen = () => {
   // Open OUT modal
   const handleStartRecordOut = (movement) => {
     setErrorMsg(null);
+    setOutModalError(null);
     setExitModalMovement(movement);
   };
 
@@ -860,22 +864,35 @@ export const StaffSimpleScreen = () => {
     if (!exitModalMovement || submittingOutRef.current || isSubmitting) return;
 
     setErrorMsg(null);
+    setOutModalError(null);
     submittingOutRef.current = true;
     setIsSubmitting(true);
 
     const mobileExitNow = new Date();
     const exactMobileExitIso = mobileExitNow.toISOString();
+    const exactOutFormatted = format(mobileExitNow, 'hh:mm a');
+    const exitedPlate = exitModalMovement.plate_number;
+    const exitedTripNumber = getMovementTripNumber(exitModalMovement);
+    const exitedTripLabel = getTripLabel(exitedTripNumber);
 
     try {
       const res = await recordExit({
         movementId: exitModalMovement.id,
+        plateNumber: exitedPlate,
         exitGate: 'Main Gate',
         exitTime: exactMobileExitIso,
       });
 
       if (!res.success) {
-        setErrorMsg(res.error || 'Failed to record exit.');
+        setOutModalError(res.error || 'Failed to record exit.');
       } else {
+        setLastSavedInTime(null);
+        setLastSavedOutTime({
+          plate: exitedPlate,
+          time: exactOutFormatted,
+          tripLabel: exitedTripLabel,
+          queuedOffline: Boolean(res.queuedOffline),
+        });
         setExitModalMovement(null);
       }
     } finally {
@@ -1018,6 +1035,25 @@ export const StaffSimpleScreen = () => {
               )}
             </div>
             <span className="text-xs text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-100 dark:bg-emerald-900/50 px-2.5 py-1 rounded-md">✓ Saved</span>
+          </div>
+        )}
+
+        {/* Success Notice: Display OUT Time immediately after saving */}
+        {lastSavedOutTime && (
+          <div className="bg-sky-50 dark:bg-sky-950/80 border-2 border-sky-500/60 rounded-xl p-3 text-sky-900 dark:text-sky-200 text-sm flex items-center justify-between shadow-xs">
+            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+              <span className="font-bold text-slate-900 dark:text-white font-mono text-base">{lastSavedOutTime.plate}</span>
+              <span className="px-2 py-0.5 rounded text-xs font-mono font-bold border bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-900/80 dark:text-sky-300 dark:border-sky-600">
+                {lastSavedOutTime.tripLabel}
+              </span>
+              <span className="text-slate-600 dark:text-slate-300 text-xs sm:text-sm">OUT Time recorded:</span>
+              <span className="font-bold font-mono text-sky-800 dark:text-sky-300 bg-sky-100 dark:bg-sky-900/60 px-2 py-0.5 rounded">
+                {lastSavedOutTime.time}
+              </span>
+            </div>
+            <span className="text-xs text-sky-700 dark:text-sky-300 font-bold bg-sky-100 dark:bg-sky-900/50 px-2.5 py-1 rounded-md">
+              {lastSavedOutTime.queuedOffline ? '⏳ Queued Offline' : '✓ Saved OUT'}
+            </span>
           </div>
         )}
 
@@ -2321,11 +2357,21 @@ export const StaffSimpleScreen = () => {
               )}
             </div>
 
+            {outModalError && (
+              <div className="bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-700 rounded-xl p-2.5 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                {outModalError}
+              </div>
+            )}
+
             <div className="flex space-x-2 pt-1">
               <button
                 type="button"
-                onClick={() => setExitModalMovement(null)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs transition"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setOutModalError(null);
+                  setExitModalMovement(null);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 font-bold text-xs transition"
               >
                 Cancel
               </button>
@@ -2333,9 +2379,16 @@ export const StaffSimpleScreen = () => {
                 type="button"
                 onClick={handleConfirmRecordOut}
                 disabled={isSubmitting}
-                className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-md transition"
+                className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-md transition inline-flex items-center justify-center space-x-1.5"
               >
-                {isSubmitting ? 'Saving...' : 'Confirm OUT'}
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving OUT...</span>
+                  </>
+                ) : (
+                  <span>Confirm OUT</span>
+                )}
               </button>
             </div>
           </div>

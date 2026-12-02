@@ -298,12 +298,32 @@ const ACTIVE_INSIDE_DB_FILTER = {
 async function findActiveInsideMovement(col, rawPlate) {
   const compactPlate = normalizeVehicle(rawPlate);
   if (!compactPlate || compactPlate.length <= 2) return null;
-  const activeDocs = await col.find(ACTIVE_INSIDE_DB_FILTER).sort({ entry_time: -1 }).toArray();
+
+  // Fast indexed lookup by compact_plate / vehicle_number first
+  const indexedMatches = await col
+    .find({
+      ...ACTIVE_INSIDE_DB_FILTER,
+      $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }]
+    })
+    .sort({ entry_time: -1 })
+    .limit(5)
+    .toArray();
+  const validIndexed = indexedMatches.find(isMovementActiveInside);
+  if (validIndexed) return validIndexed;
+
+  // Legacy fallback only for records missing normalized compact_plate
+  const legacyActive = await col
+    .find({
+      ...ACTIVE_INSIDE_DB_FILTER,
+      compact_plate: { $exists: false }
+    })
+    .sort({ entry_time: -1 })
+    .limit(50)
+    .toArray();
   return (
-    activeDocs.find(doc => {
+    legacyActive.find(doc => {
       if (!isMovementActiveInside(doc)) return false;
       return (
-        normalizeVehicle(doc.compact_plate) === compactPlate ||
         normalizeVehicle(doc.plate_number) === compactPlate ||
         normalizeVehicle(doc.vehicle_number) === compactPlate
       );
@@ -1017,7 +1037,7 @@ async function handleAPI(req, res) {
     return json(res, 201, { success: true, movement: serialized });
   }
 
-  // ── Vehicle OUT (Exit)
+  // ── Vehicle OUT (Exit — single atomic roundtrip in happy path)
   if (path_ === '/api/movements/out' && method === 'POST') {
     const body = await readBody(req);
     const movementId = body.movementId || body.movement_id || body.id;
@@ -1026,13 +1046,6 @@ async function handleAPI(req, res) {
     const clientOpId = typeof body.client_op_id === 'string' && body.client_op_id.trim()
       ? body.client_op_id.trim()
       : (typeof body.clientOperationId === 'string' && body.clientOperationId.trim() ? body.clientOperationId.trim() : null);
-
-    if (clientOpId) {
-      const existingExit = await movementsCol.findOne({ id: movementId, exit_op_id: clientOpId });
-      if (existingExit) {
-        return json(res, 200, { success: true, movement: serializeDoc(existingExit), idempotent: true });
-      }
-    }
 
     const rawExit = body.exitTime || body.exit_time || body.out_time;
     const parsedExit = rawExit ? new Date(rawExit) : new Date();
@@ -1061,6 +1074,9 @@ async function handleAPI(req, res) {
     if (!updated) {
       const existing = await movementsCol.findOne({ id: movementId });
       if (!existing) return json(res, 404, { success: false, error: 'Movement not found' });
+      if (clientOpId && existing.exit_op_id === clientOpId) {
+        return json(res, 200, { success: true, movement: serializeDoc(existing), idempotent: true });
+      }
       return json(res, 409, { success: false, error: 'Already exited' });
     }
 

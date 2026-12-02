@@ -278,11 +278,14 @@ export const LorryDataProvider = ({ children }) => {
     saveUndoSnapshot(null);
   };
 
-  // Cache locally as an offline fallback
+  // Cache locally as an offline fallback (debounced to avoid blocking IN/OUT main-thread paints)
   useEffect(() => {
-    try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(movements));
-    } catch (_) {}
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(movements));
+      } catch (_) {}
+    }, 200);
+    return () => clearTimeout(timer);
   }, [movements]);
 
   useEffect(() => {
