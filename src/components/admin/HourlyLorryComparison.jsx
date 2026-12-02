@@ -15,10 +15,16 @@ const HOURLY_IST_HOUR_FMT = new Intl.DateTimeFormat('en-GB', {
   hour12: false
 });
 
-const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => {
-  const shortLabel = h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`;
-  const rangeStart = h === 0 ? '12:00 AM' : h < 12 ? `${h}:00 AM` : h === 12 ? '12:00 PM' : `${h - 12}:00 PM`;
-  const rangeEnd = h === 0 ? '12:59 AM' : h < 12 ? `${h}:59 AM` : h === 12 ? '12:59 PM' : `${h - 12}:59 PM`;
+const START_HOUR = 5;  // 5 AM
+const END_HOUR = 19;   // 7 PM
+const Y_AXIS_MAX = 40;
+const Y_AXIS_TICKS = [40, 35, 30, 25, 20, 15, 10, 5, 0];
+
+const HOUR_SLOTS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, idx) => {
+  const h = START_HOUR + idx;
+  const shortLabel = h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`;
+  const rangeStart = h < 12 ? `${h}:00 AM` : h === 12 ? '12:00 PM' : `${h - 12}:00 PM`;
+  const rangeEnd = h < 12 ? `${h}:59 AM` : h === 12 ? '12:59 PM' : `${h - 12}:59 PM`;
   return {
     hour: h,
     shortLabel,
@@ -26,8 +32,10 @@ const HOUR_LABELS = Array.from({ length: 24 }, (_, h) => {
   };
 });
 
+const HOUR_SLOT_BY_HOUR = new Map(HOUR_SLOTS.map(slot => [slot.hour, slot]));
+
 /**
- * Compute hourly IN-time counts for two selected IST dates in a single O(N) pass.
+ * Compute hourly IN-time counts (5 AM to 7 PM IST) for two selected dates in a single O(N) pass.
  */
 export function computeHourlyComparisonData(movements = [], dateA, dateB) {
   const countsA = new Array(24).fill(0);
@@ -48,6 +56,8 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 
       const rawHr = parseInt(HOURLY_IST_HOUR_FMT.format(d), 10);
       const hr = Number.isFinite(rawHr) ? rawHr % 24 : 0;
+      if (hr < START_HOUR || hr > END_HOUR) continue;
+
       if (matchA) countsA[hr] += 1;
       if (matchB) countsB[hr] += 1;
     }
@@ -55,26 +65,23 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 
   let totalA = 0;
   let totalB = 0;
-  let maxCount = 0;
   let peakHourA = -1;
   let peakValA = 0;
   let peakHourB = -1;
   let peakValB = 0;
 
-  const hours = HOUR_LABELS.map((meta, h) => {
-    const a = countsA[h];
-    const b = countsB[h];
+  const hours = HOUR_SLOTS.map((meta) => {
+    const a = countsA[meta.hour];
+    const b = countsB[meta.hour];
     totalA += a;
     totalB += b;
-    if (a > maxCount) maxCount = a;
-    if (b > maxCount) maxCount = b;
     if (a > peakValA) {
       peakValA = a;
-      peakHourA = h;
+      peakHourA = meta.hour;
     }
     if (b > peakValB) {
       peakValB = b;
-      peakHourB = h;
+      peakHourB = meta.hour;
     }
     return {
       ...meta,
@@ -87,8 +94,7 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
     hours,
     totalA,
     totalB,
-    maxCount,
-    scaleMax: Math.max(4, Math.ceil(maxCount / 2) * 2),
+    scaleMax: Y_AXIS_MAX,
     peakHourA,
     peakValA,
     peakHourB,
@@ -133,7 +139,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
 
   const data = useMemo(() => computeHourlyComparisonData(movements, dateA, dateB), [movements, dateA, dateB]);
   const delta = data.totalA - data.totalB;
-  const activeHourInfo = hoveredHour !== null ? data.hours[hoveredHour] : null;
+  const activeHourInfo = hoveredHour !== null ? data.hours.find(h => h.hour === hoveredHour) || null : null;
+  const peakSlotA = data.peakHourA >= 0 ? HOUR_SLOT_BY_HOUR.get(data.peakHourA) : null;
+  const peakSlotB = data.peakHourB >= 0 ? HOUR_SLOT_BY_HOUR.get(data.peakHourB) : null;
   const displayDateA = formatISTDisplayDate(dateA);
   const displayDateB = formatISTDisplayDate(dateB);
 
@@ -147,7 +155,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             <span>Hourly Lorry Count Comparison</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Compare actual hourly gate IN entries across two selected dates (IST)
+            Compare actual hourly gate IN entries from 5 AM to 7 PM across two selected dates (IST)
           </p>
         </div>
 
@@ -227,9 +235,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
             <span className="font-bold text-emerald-700 dark:text-emerald-300">{displayDateA}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalA} IN</span>
-            {data.peakHourA >= 0 && (
+            {peakSlotA && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                (Peak {HOUR_LABELS[data.peakHourA].shortLabel}: {data.peakValA})
+                (Peak {peakSlotA.shortLabel}: {data.peakValA})
               </span>
             )}
           </div>
@@ -238,9 +246,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
             <span className="font-bold text-blue-700 dark:text-blue-300">{displayDateB}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalB} IN</span>
-            {data.peakHourB >= 0 && (
+            {peakSlotB && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                (Peak {HOUR_LABELS[data.peakHourB].shortLabel}: {data.peakValB})
+                (Peak {peakSlotB.shortLabel}: {data.peakValB})
               </span>
             )}
           </div>
@@ -268,42 +276,60 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
         </div>
       </div>
 
-      {/* Grouped Bar Chart Canvas */}
+      {/* Grouped Bar Chart Canvas (X: 5 AM – 7 PM, Y: 0 – 40 step 5) */}
       <div className="mt-4 overflow-x-auto pb-1">
-        <div className="min-w-[680px]">
-          <div className="relative h-52 flex pt-5">
-            {/* Y-Axis Scale & Gridlines */}
-            <div className="w-8 pr-2 flex flex-col justify-between text-right text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 select-none pb-6">
-              <span>{data.scaleMax}</span>
-              <span>{Math.round(data.scaleMax / 2)}</span>
-              <span>0</span>
+        <div className="min-w-[660px] pt-4">
+          <div className="flex items-stretch">
+            {/* Y-Axis Scale Column (0 to 40, interval 5) */}
+            <div className="w-9 pr-2 h-60 relative text-right text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 select-none shrink-0">
+              {Y_AXIS_TICKS.map((tick) => {
+                const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+                return (
+                  <span
+                    key={tick}
+                    className="absolute right-2 -translate-y-1/2 leading-none"
+                    style={{ top: `${topPct}%` }}
+                  >
+                    {tick}
+                  </span>
+                );
+              })}
             </div>
 
-            <div className="flex-1 relative border-b border-l border-slate-200 dark:border-slate-700/80 pb-6 flex items-end justify-between gap-1 px-1.5">
-              {/* Background Horizontal Dashed Gridlines */}
-              <div className="absolute inset-x-0 top-0 border-t border-dashed border-slate-200/80 dark:border-slate-800 pointer-events-none" />
-              <div className="absolute inset-x-0 top-1/2 -translate-y-3 border-t border-dashed border-slate-200/80 dark:border-slate-800 pointer-events-none" />
+            {/* Plot Area + Exact Interval Gridlines */}
+            <div className="flex-1 flex flex-col">
+              <div className="relative h-60 border-b border-l border-slate-200 dark:border-slate-700/80 flex items-end justify-between gap-1.5 px-2">
+                {/* Horizontal Dashed Gridlines at intervals of 5 (5..40) */}
+                {Y_AXIS_TICKS.filter(t => t > 0).map((tick) => {
+                  const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+                  return (
+                    <div
+                      key={tick}
+                      className="absolute inset-x-0 border-t border-dashed border-slate-200/80 dark:border-slate-800 pointer-events-none"
+                      style={{ top: `${topPct}%` }}
+                    />
+                  );
+                })}
 
-              {data.hours.map((slot) => {
-                const pctA = data.scaleMax > 0 ? Math.round((slot.countA / data.scaleMax) * 100) : 0;
-                const pctB = data.scaleMax > 0 ? Math.round((slot.countB / data.scaleMax) * 100) : 0;
-                const isHovered = hoveredHour === slot.hour;
+                {data.hours.map((slot) => {
+                  const pctA = Math.min(100, (slot.countA / Y_AXIS_MAX) * 100);
+                  const pctB = Math.min(100, (slot.countB / Y_AXIS_MAX) * 100);
+                  const isHovered = hoveredHour === slot.hour;
 
-                return (
-                  <div
-                    key={slot.hour}
-                    onMouseEnter={() => setHoveredHour(slot.hour)}
-                    onMouseLeave={() => setHoveredHour(null)}
-                    onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
-                    className={`relative flex-1 h-full flex flex-col justify-end items-center rounded-t-md transition-colors cursor-pointer ${
-                      isHovered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
-                    }`}
-                    title={`${slot.fullRange}\n${displayDateA}: ${slot.countA} IN\n${displayDateB}: ${slot.countB} IN`}
-                  >
-                    {/* Grouped Pair of Bars */}
-                    <div className="w-full h-full flex items-end justify-center gap-[2px] px-0.5">
+                  return (
+                    <div
+                      key={slot.hour}
+                      data-hour={slot.hour}
+                      onMouseEnter={() => setHoveredHour(slot.hour)}
+                      onMouseLeave={() => setHoveredHour(null)}
+                      onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
+                      className={`relative z-10 flex-1 h-full flex items-end justify-center gap-[3px] px-0.5 rounded-t-md transition-colors cursor-pointer ${
+                        isHovered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
+                      }`}
+                      title={`${slot.fullRange}\n${displayDateA}: ${slot.countA} IN\n${displayDateB}: ${slot.countB} IN`}
+                    >
                       {/* Bar A */}
-                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[5px] max-w-[12px]">
+                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
                         {slot.countA > 0 && (
                           <span className="text-[9px] font-mono font-black text-emerald-600 dark:text-emerald-400 leading-none mb-0.5">
                             {slot.countA}
@@ -313,12 +339,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                           className={`w-full rounded-t-sm transition-all duration-300 ${
                             slot.countA > 0 ? 'bg-emerald-500 dark:bg-emerald-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
                           }`}
-                          style={{ height: slot.countA > 0 ? `${Math.max(pctA, 5)}%` : '2px' }}
+                          style={{ height: slot.countA > 0 ? `${Math.max(pctA, 1.5)}%` : '2px' }}
                         />
                       </div>
 
                       {/* Bar B */}
-                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[5px] max-w-[12px]">
+                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
                         {slot.countB > 0 && (
                           <span className="text-[9px] font-mono font-black text-blue-600 dark:text-blue-400 leading-none mb-0.5">
                             {slot.countB}
@@ -328,24 +354,34 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                           className={`w-full rounded-t-sm transition-all duration-300 ${
                             slot.countB > 0 ? 'bg-blue-500 dark:bg-blue-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
                           }`}
-                          style={{ height: slot.countB > 0 ? `${Math.max(pctB, 5)}%` : '2px' }}
+                          style={{ height: slot.countB > 0 ? `${Math.max(pctB, 1.5)}%` : '2px' }}
                         />
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    {/* X-Axis Hour Label */}
-                    <span
-                      className={`absolute -bottom-5 text-[9px] font-mono font-bold whitespace-nowrap ${
+              {/* X-Axis Hour Labels (5 AM to 7 PM) */}
+              <div className="flex items-center justify-between gap-1.5 px-2 pt-2">
+                {data.hours.map((slot) => {
+                  const isHovered = hoveredHour === slot.hour;
+                  return (
+                    <button
+                      key={slot.hour}
+                      type="button"
+                      onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
+                      className={`flex-1 text-center text-[10px] font-mono font-bold whitespace-nowrap cursor-pointer ${
                         isHovered
                           ? 'text-slate-900 dark:text-white'
                           : 'text-slate-500 dark:text-slate-400'
                       }`}
                     >
                       {slot.shortLabel}
-                    </span>
-                  </div>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
