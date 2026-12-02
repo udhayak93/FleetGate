@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS public.lorry_movements (
 -- Prevents duplicate active IN records for the same lorry at the Postgres DB level!
 CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_lorry_movement 
     ON public.lorry_movements(lorry_id) 
-    WHERE (is_active_inside = TRUE);
+    WHERE (is_active_inside = TRUE AND exit_time IS NULL AND status = 'IN');
 
 CREATE INDEX IF NOT EXISTS idx_movements_plate ON public.lorry_movements(plate_number);
 CREATE INDEX IF NOT EXISTS idx_movements_status ON public.lorry_movements(status);
@@ -253,10 +253,17 @@ BEGIN
         WHERE id = v_lorry_id;
     END IF;
 
-    -- Verify no active IN record exists
+    -- Verify no active IN record exists (must have no OUT timestamp and active IN status)
     SELECT EXISTS (
         SELECT 1 FROM public.lorry_movements 
-        WHERE lorry_id = v_lorry_id AND is_active_inside = TRUE
+        WHERE (
+            lorry_id = v_lorry_id
+            OR REGEXP_REPLACE(UPPER(plate_number), '[^A-Z0-9]', '', 'g') = REGEXP_REPLACE(v_norm_plate, '[^A-Z0-9]', '', 'g')
+        )
+        AND is_active_inside = TRUE
+        AND exit_time IS NULL
+        AND out_time IS NULL
+        AND UPPER(status) IN ('IN', 'INSIDE')
     ) INTO v_active_exists;
 
     IF v_active_exists THEN

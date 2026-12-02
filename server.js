@@ -259,7 +259,49 @@ function readBody(req) {
 }
 
 function normalizeVehicle(v) {
-  return String(v || '').toUpperCase().replace(/\s+/g, '').trim();
+  return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+}
+
+function isMovementActiveInside(doc) {
+  if (!doc) return false;
+  const exitTime = doc.exit_time || doc.out_time;
+  if (exitTime !== null && exitTime !== undefined && String(exitTime).trim() !== '') {
+    return false;
+  }
+  const status = String(doc.status || '').trim().toUpperCase();
+  if (status === 'OUT' || status === 'EXITED' || status === 'COMPLETED') {
+    return false;
+  }
+  if (doc.is_active_inside === false) {
+    return false;
+  }
+  return status === 'IN' || status === 'INSIDE' || doc.is_active_inside === true;
+}
+
+const ACTIVE_INSIDE_DB_FILTER = {
+  $and: [
+    { $or: [{ exit_time: null }, { exit_time: { $exists: false } }, { exit_time: '' }] },
+    { $or: [{ out_time: null }, { out_time: { $exists: false } }, { out_time: '' }] },
+    { status: { $nin: ['OUT', 'out', 'exited', 'EXITED', 'COMPLETED', 'completed'] } },
+    { is_active_inside: { $ne: false } },
+    { $or: [{ status: { $in: ['inside', 'INSIDE', 'IN', 'in'] } }, { is_active_inside: true }] }
+  ]
+};
+
+async function findActiveInsideMovement(col, rawPlate) {
+  const compactPlate = normalizeVehicle(rawPlate);
+  if (!compactPlate || compactPlate.length <= 2) return null;
+  const activeDocs = await col.find(ACTIVE_INSIDE_DB_FILTER).sort({ entry_time: -1 }).toArray();
+  return (
+    activeDocs.find(doc => {
+      if (!isMovementActiveInside(doc)) return false;
+      return (
+        normalizeVehicle(doc.compact_plate) === compactPlate ||
+        normalizeVehicle(doc.plate_number) === compactPlate ||
+        normalizeVehicle(doc.vehicle_number) === compactPlate
+      );
+    }) || null
+  );
 }
 
 // ── IST Date & Report Helpers ─────────────────────────────────────────────────
@@ -490,7 +532,7 @@ function serializeDoc(doc) {
   const { _id, ...rest } = doc;
   const entryTime = rest.entry_time || rest.in_time;
   const exitTime = rest.exit_time || rest.out_time;
-  const isInside = rest.status === 'inside' || rest.status === 'IN' || rest.is_active_inside || !exitTime;
+  const isInside = isMovementActiveInside(rest);
   const rawPlate = rest.plate_number || rest.vehicle_number || '';
   return {
     ...rest,
@@ -861,22 +903,26 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, movements: movements.map(serializeDoc) });
   }
 
+  // ── Check Active Inside Status in DB
+  if (path_ === '/api/movements/check-inside' && method === 'GET') {
+    const rawPlate = url.searchParams.get('plate') || '';
+    const open = await findActiveInsideMovement(movementsCol, rawPlate);
+    return json(res, 200, {
+      success: true,
+      isInside: Boolean(open),
+      activeMovement: open ? serializeDoc(open) : null
+    });
+  }
+
   // ── Vehicle IN (Entry)
   if (path_ === '/api/movements/in' && method === 'POST') {
     const body = await readBody(req);
     const rawPlate = body.plate_number || body.plateNumber || body.vehicleNumber || body.vehicle_number || '';
     const compactPlate = normalizeVehicle(rawPlate);
-    if (!compactPlate) return json(res, 400, { success: false, error: 'Vehicle number required' });
+    if (!compactPlate || compactPlate.length <= 2) return json(res, 400, { success: false, error: 'Vehicle number required' });
 
-    // Check for open visit
-    const open = await movementsCol.findOne({
-      $or: [
-        { compact_plate: compactPlate },
-        { vehicle_number: compactPlate },
-        { plate_number: rawPlate.trim() }
-      ],
-      status: 'inside'
-    });
+    // Check for open visit (active IN with no OUT timestamp)
+    const open = await findActiveInsideMovement(movementsCol, rawPlate);
     if (open) {
       return json(res, 409, {
         success: false,
@@ -892,6 +938,7 @@ async function handleAPI(req, res) {
       plate_number: rawPlate.trim(),
       entry_time: new Date(entryTime),
       exit_time: null,
+      out_time: null,
       wheel_type: body.wheel_type || body.wheelType || '12 Wheel',
       vehicle_type: body.vehicle_type || body.vehicleType || '12 Wheel Tipper',
       driver_name: (body.driver_name || body.driverName || '').trim(),
@@ -922,13 +969,15 @@ async function handleAPI(req, res) {
 
     const movement = await movementsCol.findOne({ id: movementId });
     if (!movement) return json(res, 404, { success: false, error: 'Movement not found' });
-    if (movement.status === 'exited' || movement.exit_time) {
+    if (!isMovementActiveInside(movement)) {
       return json(res, 409, { success: false, error: 'Already exited' });
     }
 
     const exitTime = body.exitTime || body.exit_time || body.out_time || new Date().toISOString();
+    const exitDate = new Date(exitTime);
     const updateData = {
-      exit_time: new Date(exitTime),
+      exit_time: exitDate,
+      out_time: exitDate,
       exit_gate: body.exitGate || 'Main Gate',
       out_staff_name: body.staff_name || body.staffName || body.created_by || 'Gate Staff',
       status: 'exited',
@@ -1058,7 +1107,7 @@ async function handleAPI(req, res) {
   if (path_ === '/api/stats' && method === 'GET') {
     const [total, inside, today_in, today_out] = await Promise.all([
       movementsCol.countDocuments(),
-      movementsCol.countDocuments({ status: 'inside' }),
+      movementsCol.countDocuments(ACTIVE_INSIDE_DB_FILTER),
       movementsCol.countDocuments({ entry_time: { $gte: new Date(new Date().setHours(0,0,0,0)) } }),
       movementsCol.countDocuments({ exit_time: { $gte: new Date(new Date().setHours(0,0,0,0)) } }),
     ]);

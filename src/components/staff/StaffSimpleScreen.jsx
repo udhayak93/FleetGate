@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format, isToday } from 'date-fns';
@@ -36,6 +36,7 @@ export const StaffSimpleScreen = () => {
     states = [],
     tripTiers = [],
     checkLorryInsideStatus, 
+    verifyLorryInsideStatusInDB,
     getLorryTripInfo, 
     recordEntry, 
     recordExit,
@@ -437,9 +438,51 @@ export const StaffSimpleScreen = () => {
 
   // Check strict format: TN + 2 digits + 1-2 letters + 4 digits
   const isValidPlate = isValidLorryNumber(lorryNumber);
+  const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  // Check if entered lorry is currently inside
-  const duplicateCheck = checkLorryInsideStatus(lorryNumber);
+  // Verify against live database records before displaying duplicate warning
+  const [dbInsideState, setDbInsideState] = useState(null);
+  useEffect(() => {
+    if (!isValidPlate || !compactLorryNumber) {
+      setDbInsideState(null);
+      return;
+    }
+    let cancelled = false;
+    const activeSnapshotCount = activeLorries.length;
+    const timer = setTimeout(async () => {
+      const res = await verifyLorryInsideStatusInDB(lorryNumber);
+      if (!cancelled) {
+        setDbInsideState({
+          compact: compactLorryNumber,
+          isInside: Boolean(res?.isInside),
+          activeMovement: res?.activeMovement || null,
+          movement: res?.activeMovement || null,
+          verifiedFromDB: Boolean(res?.verifiedFromDB),
+          activeSnapshotCount
+        });
+      }
+    }, 60);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLorries.length, verifyLorryInsideStatusInDB]);
+
+  const duplicateCheck = useMemo(() => {
+    if (!isValidPlate || !compactLorryNumber) {
+      return { isInside: false, activeMovement: null, movement: null };
+    }
+    if (
+      dbInsideState &&
+      dbInsideState.compact === compactLorryNumber &&
+      dbInsideState.activeSnapshotCount === activeLorries.length
+    ) {
+      return dbInsideState;
+    }
+    // Never flash a stale local "Already Inside" warning before DB verification finishes
+    return { isInside: false, activeMovement: null, movement: null };
+  }, [isValidPlate, compactLorryNumber, dbInsideState, activeLorries.length]);
 
   // Check trip history for the entered lorry (intimation for 2nd Trip, 3rd Trip, etc.)
   const tripInfo = getLorryTripInfo(lorryNumber);
@@ -1223,8 +1266,9 @@ export const StaffSimpleScreen = () => {
               <button
                 type="button"
                 onClick={() => {
-                  if (duplicateCheck.isInside && duplicateCheck.movement) {
-                    handleStartRecordOut(duplicateCheck.movement);
+                  const activeMov = duplicateCheck.activeMovement || duplicateCheck.movement;
+                  if (duplicateCheck.isInside && activeMov) {
+                    handleStartRecordOut(activeMov);
                   } else {
                     setIsQuickOutPickerOpen(true);
                   }
