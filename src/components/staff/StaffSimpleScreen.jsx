@@ -1469,6 +1469,7 @@ export const StaffSimpleScreen = () => {
             hideThroughputTrend={true}
             hideTripFrequency={true}
             hideShiftDuty={true}
+            hideHourlyComparison={true}
           />
         </div>
 
