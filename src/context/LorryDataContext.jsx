@@ -514,16 +514,6 @@ export const LorryDataProvider = ({ children }) => {
 
     setIsSyncing(true);
 
-    // Authoritative database validation before submitting IN (avoids stale local cache blocks)
-    const dbCheck = await verifyLorryInsideStatusInDB(normPlate);
-    if (dbCheck.isInside) {
-      setIsSyncing(false);
-      return {
-        success: false,
-        error: `DUPLICATE ENTRY REJECTED: Vehicle ${normPlate} has an active IN record with no OUT timestamp. Must check OUT first.`
-      };
-    }
-
     try {
       // Send to shared cloud API
       const res = await apiFetch('/api/movements/in', {
@@ -558,8 +548,25 @@ export const LorryDataProvider = ({ children }) => {
         return { success: false, error: result.error || 'Failed to record entry.' };
       }
 
-      // Immediately refresh shared state
-      await refreshData();
+      // Apply the authoritative API response immediately; background polling reconciles other devices.
+      if (result.movement) {
+        const savedMovement = normalizeMovementRecord(result.movement);
+        setMovements(prev => {
+          const matches = m =>
+            (savedMovement.id && m.id === savedMovement.id) ||
+            (savedMovement._id && m._id === savedMovement._id) ||
+            false;
+          const exists = prev.some(matches);
+          const next = exists
+            ? prev.map(m => matches(m) ? { ...m, ...savedMovement } : m)
+            : [savedMovement, ...prev];
+          return next.sort((a, b) =>
+            new Date(b.entry_time || b.in_time || 0) - new Date(a.entry_time || a.in_time || 0)
+          );
+        });
+      }
+      setSyncStatus('live');
+      setLastSyncTime(new Date());
       setIsSyncing(false);
       return { success: true, movement: result.movement };
     } catch (err) {
@@ -605,7 +612,25 @@ export const LorryDataProvider = ({ children }) => {
         return { success: false, error: result.error || 'Failed to record departure.' };
       }
 
-      await refreshData();
+      // Apply the authoritative API response immediately; background polling reconciles other devices.
+      if (result.movement) {
+        const savedMovement = normalizeMovementRecord(result.movement);
+        setMovements(prev => {
+          const matches = m =>
+            (savedMovement.id && m.id === savedMovement.id) ||
+            (savedMovement._id && m._id === savedMovement._id) ||
+            (movementId && (m.id === movementId || m._id === movementId));
+          const exists = prev.some(matches);
+          const next = exists
+            ? prev.map(m => matches(m) ? { ...m, ...savedMovement } : m)
+            : [savedMovement, ...prev];
+          return next.sort((a, b) =>
+            new Date(b.entry_time || b.in_time || 0) - new Date(a.entry_time || a.in_time || 0)
+          );
+        });
+      }
+      setSyncStatus('live');
+      setLastSyncTime(new Date());
       setIsSyncing(false);
       return { success: true, movement: result.movement };
     } catch (err) {
