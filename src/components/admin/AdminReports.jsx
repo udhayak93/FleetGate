@@ -179,8 +179,8 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
     });
   };
 
-  const handleExportPDF = () => {
-    generateAdminCustomReportPDF({
+  const handleExportPDF = async () => {
+    await generateAdminCustomReportPDF({
       title: 'GATE OPERATIONS & VEHICLE MOVEMENT AUDIT REPORT',
       dateRangeStr: rangeDisplayStr,
       stats: {

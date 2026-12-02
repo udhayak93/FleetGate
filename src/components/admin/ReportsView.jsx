@@ -164,10 +164,10 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   }, [selectedWeekId, savedWeeklySummaries, movements]);
 
   // ── PDF Download Handlers ────────────────────────────────────────────────────
-  const handleDownloadDailyPDF = () => {
+  const handleDownloadDailyPDF = async () => {
     try {
       setIsExportingPDF(true);
-      generateDailyReportPDF(dailyReport);
+      await generateDailyReportPDF(dailyReport);
     } catch (err) {
       console.error('Error generating daily PDF:', err);
       alert('Failed to generate Daily PDF: ' + err.message);
@@ -176,10 +176,10 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     }
   };
 
-  const handleDownloadWeeklyPDF = () => {
+  const handleDownloadWeeklyPDF = async () => {
     try {
       setIsExportingPDF(true);
-      generateWeeklyReportPDF(activeWeeklyReport);
+      await generateWeeklyReportPDF(activeWeeklyReport);
     } catch (err) {
       console.error('Error generating weekly PDF:', err);
       alert('Failed to generate Weekly PDF: ' + err.message);

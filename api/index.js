@@ -668,7 +668,7 @@ export default async function handler(req, res) {
 
     // ── Staff List
     if (path_ === '/api/staff' && method === 'GET') {
-      const staff = await staffCol.find({}).sort({ created_at: -1 }).toArray();
+      const staff = await staffCol.find({}, { projection: { password: 0 } }).sort({ created_at: -1 }).toArray();
       return json(res, 200, {
         success: true,
         staff: staff.map(serializeStaffDoc),
@@ -716,10 +716,6 @@ export default async function handler(req, res) {
       if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const body = await readBody(req);
-      const member = await staffCol.findOne({ id });
-      if (!member) {
-        return json(res, 404, { success: false, error: 'Staff member not found' });
-      }
 
       const updateData = { updated_at: new Date() };
       const name = (body.fullName || body.full_name || body.name || '').trim();
@@ -729,7 +725,7 @@ export default async function handler(req, res) {
       }
       if (body.email) {
         const email = body.email.toLowerCase().trim();
-        const duplicate = await staffCol.findOne({ email, id: { $ne: id } });
+        const duplicate = await staffCol.findOne({ email, id: { $ne: id } }, { projection: { id: 1 } });
         if (duplicate) {
           return json(res, 409, { success: false, error: 'Email already in use by another account' });
         }
@@ -745,8 +741,15 @@ export default async function handler(req, res) {
         updateData.is_active = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
       }
 
-      await staffCol.updateOne({ id }, { $set: updateData });
-      const updated = await staffCol.findOne({ id });
+      const updatedRes = await staffCol.findOneAndUpdate(
+        { id },
+        { $set: updateData },
+        { returnDocument: 'after', projection: { password: 0 } }
+      );
+      const updated = updatedRes?.value ?? updatedRes;
+      if (!updated) {
+        return json(res, 404, { success: false, error: 'Staff member not found' });
+      }
       return json(res, 200, { success: true, member: serializeStaffDoc(updated) });
     }
 
@@ -754,13 +757,17 @@ export default async function handler(req, res) {
     if (path_.startsWith('/api/staff/') && method === 'DELETE') {
       if (!requireAdmin()) return;
       const id = path_.split('/')[3];
-      const member = await staffCol.findOne({ id });
-      if (!member) return json(res, 404, { success: false, error: 'Staff member not found' });
-      if (member.role === 'admin' && member.email === ADMIN_EMAIL) {
+      const deletedRes = await staffCol.findOneAndDelete({
+        id,
+        $nor: [{ role: 'admin', email: ADMIN_EMAIL }]
+      });
+      const deleted = deletedRes?.value ?? deletedRes;
+      if (!deleted) {
+        const existing = await staffCol.findOne({ id }, { projection: { role: 1, email: 1 } });
+        if (!existing) return json(res, 404, { success: false, error: 'Staff member not found' });
         return json(res, 403, { success: false, error: 'Cannot delete primary admin account' });
       }
-      await staffCol.deleteOne({ id });
-      return json(res, 200, { success: true });
+      return json(res, 200, { success: true, id });
     }
 
     // ── Get Movements (bounded limit with pagination & projection)
@@ -923,13 +930,10 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
-    // ── Assign / Update Duty Team on Movement (Staff & Admin)
+    // ── Assign / Update Duty Team on Movement (Staff & Admin — single atomic roundtrip)
     if (path_.startsWith('/api/movements/') && path_.endsWith('/team') && (method === 'PATCH' || method === 'PUT')) {
       const id = path_.split('/')[3];
       const body = await readBody(req);
-      const mov = await movementsCol.findOne({ id });
-      if (!mov) return json(res, 404, { success: false, error: 'Not found' });
-
       const rawTeam = (body.team_name || body.team || '').toString().trim();
       if (!rawTeam) {
         return json(res, 400, { success: false, error: 'Duty team is required' });
@@ -939,22 +943,25 @@ export default async function handler(req, res) {
       const updateData = {
         team_name: normalizedTeam,
         team: normalizedTeam,
-        team_id: body.team_id !== undefined ? (body.team_id || '') : (mov.team_id || ''),
         updated_at: new Date(),
       };
+      if (body.team_id !== undefined) updateData.team_id = body.team_id || '';
 
-      await movementsCol.updateOne({ id }, { $set: updateData });
-      const updated = await movementsCol.findOne({ id });
+      const updatedRes = await movementsCol.findOneAndUpdate(
+        { id },
+        { $set: updateData },
+        { returnDocument: 'after' }
+      );
+      const updated = updatedRes?.value ?? updatedRes;
+      if (!updated) return json(res, 404, { success: false, error: 'Not found' });
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
-    // ── Update Movement (Admin only)
+    // ── Update Movement (Admin only — single atomic roundtrip)
     if (path_.startsWith('/api/movements/') && method === 'PUT') {
       if (!requireAdmin()) return;
       const id = path_.split('/')[3];
       const body = await readBody(req);
-      const mov = await movementsCol.findOne({ id });
-      if (!mov) return json(res, 404, { success: false, error: 'Not found' });
 
       const updateData = { updated_at: new Date() };
       if (body.plate_number || body.vehicle_number) {
@@ -972,12 +979,18 @@ export default async function handler(req, res) {
       if (body.in_time || body.entry_time) updateData.entry_time = new Date(body.in_time || body.entry_time);
       if (body.out_time || body.exit_time) {
         updateData.exit_time = new Date(body.out_time || body.exit_time);
+        updateData.out_time = updateData.exit_time;
         updateData.status = 'exited';
         updateData.is_active_inside = false;
       }
 
-      await movementsCol.updateOne({ id }, { $set: updateData });
-      const updated = await movementsCol.findOne({ id });
+      const updatedRes = await movementsCol.findOneAndUpdate(
+        { id },
+        { $set: updateData },
+        { returnDocument: 'after' }
+      );
+      const updated = updatedRes?.value ?? updatedRes;
+      if (!updated) return json(res, 404, { success: false, error: 'Not found' });
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
@@ -1199,7 +1212,7 @@ export default async function handler(req, res) {
       return json(res, 201, { success: true, team: serializeTeamDoc(team) });
     }
 
-    // ── Teams: Update Team (PUT - Admin only)
+    // ── Teams: Update Team (PUT - Admin only — single atomic roundtrip)
     if (path_.startsWith('/api/teams/') && method === 'PUT') {
       if (!requireAdmin()) return;
       const id = path_.split('/')[3];
@@ -1207,10 +1220,17 @@ export default async function handler(req, res) {
       const updateData = { updated_at: new Date() };
       if (body.name) updateData.name = body.name.trim();
       if (body.members !== undefined) updateData.members = body.members.trim();
-      if (body.is_active !== undefined) updateData.is_active = Boolean(body.is_active);
+      if (body.is_active !== undefined || body.isActive !== undefined) {
+        updateData.is_active = body.is_active !== undefined ? Boolean(body.is_active) : Boolean(body.isActive);
+      }
 
-      await teamsCol.updateOne({ id }, { $set: updateData });
-      const updated = await teamsCol.findOne({ id });
+      const updatedRes = await teamsCol.findOneAndUpdate(
+        { id },
+        { $set: updateData },
+        { returnDocument: 'after' }
+      );
+      const updated = updatedRes?.value ?? updatedRes;
+      if (!updated) return json(res, 404, { success: false, error: 'Team not found' });
       return json(res, 200, { success: true, team: serializeTeamDoc(updated) });
     }
 

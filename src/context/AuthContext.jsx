@@ -298,7 +298,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
   };
 
-  // Staff Account Management (Admin only)
+  // Staff Account Management (Admin only — update state directly from authoritative API response)
   const addStaff = async ({ full_name, email, password, role = 'staff', is_active = true }) => {
     try {
       const res = await apiFetch('/api/staff', {
@@ -308,7 +308,11 @@ export const AuthProvider = ({ children }) => {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        await refreshStaffList();
+        if (data.member) {
+          setAllStaff(prev => [data.member, ...(prev || []).filter(s => s.id !== data.member.id)]);
+        } else {
+          await refreshStaffList();
+        }
         return { success: true, member: data.member };
       }
       return { success: false, error: data.error || 'Failed to add staff member' };
@@ -326,7 +330,11 @@ export const AuthProvider = ({ children }) => {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        await refreshStaffList();
+        if (data.member) {
+          setAllStaff(prev => (prev || []).map(s => (s.id === id ? data.member : s)));
+        } else {
+          await refreshStaffList();
+        }
         return { success: true, member: data.member };
       }
       return { success: false, error: data.error || 'Failed to update staff member' };
@@ -340,7 +348,7 @@ export const AuthProvider = ({ children }) => {
       const res = await apiFetch(`/api/staff/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok && data.success) {
-        await refreshStaffList();
+        setAllStaff(prev => (prev || []).filter(s => s.id !== id));
         return { success: true };
       }
       return { success: false, error: data.error || 'Failed to delete staff member' };

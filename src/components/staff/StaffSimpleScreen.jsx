@@ -402,10 +402,10 @@ export const StaffSimpleScreen = () => {
     return calculateDailyReport(movements, dailyReportDate, tripTiers);
   }, [movements, dailyReportDate, tripTiers]);
 
-  const handleDownloadStaffDailyPDF = () => {
+  const handleDownloadStaffDailyPDF = async () => {
     try {
       setIsExportingDailyPDF(true);
-      generateDailyReportPDF(staffDailyReport);
+      await generateDailyReportPDF(staffDailyReport);
     } catch (err) {
       console.error('Error generating daily PDF from staff screen:', err);
       alert('Failed to generate Daily PDF: ' + err.message);

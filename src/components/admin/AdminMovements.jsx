@@ -102,8 +102,13 @@ export const AdminMovements = ({
   const [isDeletingSingle, setIsDeletingSingle] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [deleteSuccessMsg, setDeleteSuccessMsg] = useState(null);
+  const [isSubmittingManualIn, setIsSubmittingManualIn] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [checkingOutId, setCheckingOutId] = useState(null);
   const deleteLockRef = useRef(false);
   const batchDeleteLockRef = useRef(false);
+  const manualInLockRef = useRef(false);
+  const editLockRef = useRef(false);
   const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState('');
@@ -352,31 +357,38 @@ export const AdminMovements = ({
 
   // Handle Quick Force OUT (1-click exit)
   const handleQuickCheckout = async (mov) => {
+    if (checkingOutId) return;
     if (!confirm(`Clock OUT vehicle ${mov.plate_number} now?`)) return;
+    setCheckingOutId(mov.id);
     const nowIso = new Date().toISOString();
-    
-    // Update movement record
-    const res = await updateMovement(mov.id, {
-      exit_time: nowIso,
-      status: 'OUT',
-      is_active_inside: false
-    });
 
-    if (res.success) {
-      logAuditEvent({
-        action: 'QUICK_OUT_EXECUTED',
-        target: mov.plate_number,
-        details: `Admin performed quick checkout for movement ID ${mov.id}. Exit: ${format(new Date(nowIso), 'hh:mm a')}`,
-        severity: 'success'
+    try {
+      const res = await updateMovement(mov.id, {
+        exit_time: nowIso,
+        status: 'OUT',
+        is_active_inside: false
       });
-    } else {
-      alert(res.error || 'Failed to checkout vehicle.');
+
+      if (res.success) {
+        logAuditEvent({
+          action: 'QUICK_OUT_EXECUTED',
+          target: mov.plate_number,
+          details: `Admin performed quick checkout for movement ID ${mov.id}. Exit: ${format(new Date(nowIso), 'hh:mm a')}`,
+          severity: 'success'
+        });
+        setDeleteSuccessMsg(`Vehicle ${mov.plate_number} checked OUT successfully.`);
+      } else {
+        alert(res.error || 'Failed to checkout vehicle.');
+      }
+    } finally {
+      setCheckingOutId(null);
     }
   };
 
   // Handle Manual Entry
   const handleManualInSubmit = async (e) => {
     e.preventDefault();
+    if (manualInLockRef.current) return;
     setManualInError(null);
 
     const norm = formatStrictLorryNumber(manualInForm.plateNumber);
@@ -385,34 +397,43 @@ export const AdminMovements = ({
       return;
     }
 
+    manualInLockRef.current = true;
+    setIsSubmittingManualIn(true);
     const entryTime = manualInForm.entryTime ? new Date(manualInForm.entryTime).toISOString() : new Date().toISOString();
 
-    const res = await recordEntry({
-      plateNumber: norm,
-      wheelType: '12 Wheel',
-      vehicleType: '12 Wheel',
-      remarks: manualInForm.remarks.trim(),
-      team: manualInForm.team,
-      team_name: manualInForm.team,
-      entryTime
-    });
-
-    if (res.success) {
-      logAuditEvent({
-        action: 'MANUAL_ENTRY_RECORDED',
-        target: norm,
-        details: `Admin recorded manual gate IN. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
+    try {
+      const res = await recordEntry({
+        plateNumber: norm,
+        wheelType: '12 Wheel',
+        vehicleType: '12 Wheel',
+        remarks: manualInForm.remarks.trim(),
+        team: manualInForm.team,
+        team_name: manualInForm.team,
+        entryTime
       });
-      setIsManualInModalOpen(false);
-      setManualInForm({ plateNumber: '', team: 'Team 1', remarks: '', entryTime: '' });
-    } else {
-      setManualInError(res.error || 'Failed to record entry.');
+
+      if (res.success) {
+        logAuditEvent({
+          action: 'MANUAL_ENTRY_RECORDED',
+          target: norm,
+          details: `Admin recorded manual gate IN. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
+        });
+        setIsManualInModalOpen(false);
+        setManualInForm({ plateNumber: '', team: 'Team 1', remarks: '', entryTime: '' });
+        setDeleteSuccessMsg(`Manual IN entry recorded for ${norm}.`);
+      } else {
+        setManualInError(res.error || 'Failed to record entry.');
+      }
+    } finally {
+      setIsSubmittingManualIn(false);
+      manualInLockRef.current = false;
     }
   };
 
   // Handle Edit Submit
   const handleEditSubmit = async (e) => {
     e.preventDefault();
+    if (editLockRef.current || !editingMovement) return;
     setEditError(null);
 
     const norm = formatStrictLorryNumber(editForm.plateNumber);
@@ -420,6 +441,9 @@ export const AdminMovements = ({
       setEditError('Invalid plate format (e.g. TN 20 BV 4231 or AP 21 BV 1234).');
       return;
     }
+
+    editLockRef.current = true;
+    setIsSavingEdit(true);
 
     const updates = {
       plate_number: norm,
@@ -443,16 +467,22 @@ export const AdminMovements = ({
       updates.is_active_inside = true;
     }
 
-    const res = await updateMovement(editingMovement.id, updates);
-    if (res.success) {
-      logAuditEvent({
-        action: 'MOVEMENT_EDITED',
-        target: norm,
-        details: `Admin edited movement #${editingMovement.id}. Team: ${editForm.team}, Status: ${updates.status}`
-      });
-      setEditingMovement(null);
-    } else {
-      setEditError(res.error || 'Failed to update movement.');
+    try {
+      const res = await updateMovement(editingMovement.id, updates);
+      if (res.success) {
+        logAuditEvent({
+          action: 'MOVEMENT_EDITED',
+          target: norm,
+          details: `Admin edited movement #${editingMovement.id}. Team: ${editForm.team}, Status: ${updates.status}`
+        });
+        setEditingMovement(null);
+        setDeleteSuccessMsg(`Movement record updated for ${norm}.`);
+      } else {
+        setEditError(res.error || 'Failed to update movement.');
+      }
+    } finally {
+      setIsSavingEdit(false);
+      editLockRef.current = false;
     }
   };
 
@@ -1154,10 +1184,18 @@ export const AdminMovements = ({
                             <button
                               type="button"
                               onClick={() => handleQuickCheckout(mov)}
-                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black transition cursor-pointer shadow-xs"
+                              disabled={checkingOutId === mov.id}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-400 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
                               title="Force OUT (Clock out now)"
                             >
-                              Quick OUT
+                              {checkingOutId === mov.id ? (
+                                <>
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                  <span>Exiting...</span>
+                                </>
+                              ) : (
+                                <span>Quick OUT</span>
+                              )}
                             </button>
                           )}
 
@@ -1340,15 +1378,24 @@ export const AdminMovements = ({
                 <button
                   type="button"
                   onClick={() => setIsManualInModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 transition"
+                  disabled={isSubmittingManualIn}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-xl transition"
+                  disabled={isSubmittingManualIn}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-400 disabled:cursor-not-allowed text-white font-black rounded-xl transition cursor-pointer flex items-center space-x-1.5"
                 >
-                  Record Entry
+                  {isSubmittingManualIn ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Recording...</span>
+                    </>
+                  ) : (
+                    <span>Record Entry</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -1436,15 +1483,24 @@ export const AdminMovements = ({
                 <button
                   type="button"
                   onClick={() => setEditingMovement(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 transition"
+                  disabled={isSavingEdit}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl transition"
+                  disabled={isSavingEdit}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:bg-amber-300 disabled:cursor-not-allowed text-slate-950 font-black rounded-xl transition cursor-pointer flex items-center space-x-1.5"
                 >
-                  Save Changes
+                  {isSavingEdit ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Changes</span>
+                  )}
                 </button>
               </div>
             </form>
