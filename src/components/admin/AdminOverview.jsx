@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
 import { formatISTDisplayDate } from '../../utils/reportCalculator';
-import { HourlyLorryComparison } from './HourlyLorryComparison';
 
 const OVERVIEW_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Kolkata',
@@ -50,7 +49,6 @@ export const AdminOverview = memo(({
   hideThroughputTrend = false,
   hideTripFrequency = false,
   hideShiftDuty = false,
-  hideHourlyComparison = false,
   selectedDate = null
 }) => {
   // Current IST Date string YYYY-MM-DD
@@ -734,11 +732,6 @@ export const AdminOverview = memo(({
           )}
 
         </div>
-      )}
-
-      {/* ── HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART) ── */}
-      {!hideHourlyComparison && (
-        <HourlyLorryComparison movements={movements} />
       )}
 
     </div>

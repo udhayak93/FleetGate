@@ -24,6 +24,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
+import { HourlyLorryComparison } from '../admin/HourlyLorryComparison';
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
@@ -1469,7 +1470,6 @@ export const StaffSimpleScreen = () => {
             hideThroughputTrend={true}
             hideTripFrequency={true}
             hideShiftDuty={true}
-            hideHourlyComparison={true}
           />
         </div>
 
@@ -1980,6 +1980,11 @@ export const StaffSimpleScreen = () => {
           </div>
 
         </div>
+
+        {/* =========================================================================
+            HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
+            ========================================================================= */}
+        <HourlyLorryComparison movements={movements} />
 
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
