@@ -4,6 +4,7 @@
 // ==============================================================================
 import { MongoClient } from 'mongodb';
 import crypto, { randomUUID } from 'crypto';
+import zlib from 'zlib';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
@@ -94,7 +95,9 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       mCol.createIndex({ compact_plate: 1, status: 1, exit_time: 1 }).catch(() => {}),
       mCol.createIndex({ is_active_inside: 1, exit_time: 1, entry_time: -1 }).catch(() => {}),
       mCol.createIndex({ client_op_id: 1 }, { sparse: true }).catch(() => {}),
+      mCol.createIndex({ exit_op_id: 1 }, { sparse: true }).catch(() => {}),
       mCol.createIndex({ entry_time: -1 }).catch(() => {}),
+      mCol.createIndex({ updated_at: -1 }).catch(() => {}),
       sCol.createIndex({ email: 1 }, { unique: true }).catch(() => {}),
       wCol.createIndex({ week_id: 1 }, { unique: true }).catch(() => {}),
       tCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
@@ -207,16 +210,26 @@ async function getDB() {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-function json(res, statusCode, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(statusCode, {
+function json(res, statusCode, data, extraHeaders = {}) {
+  const raw = Buffer.from(JSON.stringify(data));
+  const acceptEnc = String(res._reqAcceptEncoding || '');
+  const useGzip = raw.length > 1024 && acceptEnc.includes('gzip');
+  const payload = useGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
+  const headers = {
     'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(body),
+    'Content-Length': payload.length,
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-  });
-  res.end(body);
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,If-None-Match',
+    'Access-Control-Expose-Headers': 'ETag',
+    'Vary': 'Accept-Encoding',
+    ...extraHeaders,
+  };
+  if (useGzip) {
+    headers['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(statusCode, headers);
+  res.end(payload);
 }
 
 function readBody(req) {
@@ -550,12 +563,14 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
 
 // ── Vercel Serverless Function Default Export ─────────────────────────────────
 export default async function handler(req, res) {
+  res._reqAcceptEncoding = req.headers['accept-encoding'] || '';
   // CORS Preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,If-None-Match',
+      'Access-Control-Expose-Headers': 'ETag',
     });
     return res.end();
   }
@@ -791,24 +806,63 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, id });
     }
 
-    // ── Get Movements (bounded limit with pagination & projection)
+    // ── Get Movements (bounded limit with pagination, projection & ETag/304)
     if (path_ === '/api/movements' && method === 'GET') {
       const filter = {};
       const statusParam = url.searchParams.get('status');
       if (statusParam) filter.status = statusParam;
       const q = url.searchParams.get('q');
       if (q) filter.vehicle_number = { $regex: q.toUpperCase().replace(/[^A-Z0-9]/g, ''), $options: 'i' };
-      const rawLimit = parseInt(url.searchParams.get('limit') || '1000', 10);
-      const limit = isNaN(rawLimit) ? 1000 : Math.min(Math.max(rawLimit, 1), 2000);
+      const rawLimit = parseInt(url.searchParams.get('limit') || '2500', 10);
+      const limit = isNaN(rawLimit) ? 2500 : Math.min(Math.max(rawLimit, 1), 5000);
       const rawSkip = parseInt(url.searchParams.get('skip') || '0', 10);
       const skip = isNaN(rawSkip) ? 0 : Math.max(rawSkip, 0);
+
+      const hasFilter = Object.keys(filter).length > 0;
+      const [total, latestDoc] = await Promise.all([
+        hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
+        !hasFilter
+          ? movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
+          : Promise.resolve(null),
+      ]);
+
+      const latestTs = latestDoc?.updated_at
+        ? new Date(latestDoc.updated_at).getTime()
+        : (latestDoc?.entry_time ? new Date(latestDoc.entry_time).getTime() : 0);
+      const etag = !hasFilter
+        ? `"mv-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
+        : null;
+
+      if (etag && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, {
+          'ETag': etag,
+          'Cache-Control': 'private, no-cache',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'ETag',
+        });
+        return res.end();
+      }
+
       const movements = await movementsCol
         .find(filter, { projection: { client_op_id: 0, exit_op_id: 0 } })
         .sort({ entry_time: -1 })
         .skip(skip)
         .limit(limit)
         .toArray();
-      return json(res, 200, { success: true, movements: movements.map(serializeDoc) });
+      return json(
+        res,
+        200,
+        {
+          success: true,
+          movements: movements.map(serializeDoc),
+          total,
+          hasMore: skip + movements.length < total,
+        },
+        {
+          'Cache-Control': 'private, no-cache',
+          ...(etag ? { 'ETag': etag } : {}),
+        }
+      );
     }
 
     // ── Check Active Inside Status in DB (for live duplicate validation)

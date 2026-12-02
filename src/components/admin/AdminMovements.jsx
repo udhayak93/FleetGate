@@ -32,21 +32,16 @@ import {
   Loader2
 } from 'lucide-react';
 
-const ADMIN_MOV_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-});
+const IST_OFFSET_MS = 19800000;
 
 const getMovementISTDateFast = (m) => {
-  const time = m.entry_time || m.created_at;
+  if (m?._istDate) return m._istDate;
+  const time = m?.entry_time || m?.in_time || m?.created_at;
   if (!time) return '';
-  try {
-    return ADMIN_MOV_IST_DATE_FMT.format(new Date(time));
-  } catch {
-    return '';
-  }
+  const ms = typeof time === 'number' ? time : Date.parse(time);
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
 };
 
 const MovementTableRow = React.memo(({
@@ -1361,7 +1356,7 @@ export const AdminMovements = ({
 
       {/* ── MANUAL IN MODAL ── */}
       {isManualInModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-black flex items-center space-x-2">
@@ -1465,7 +1460,7 @@ export const AdminMovements = ({
 
       {/* ── EDIT MOVEMENT MODAL ── */}
       {editingMovement && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-black flex items-center space-x-2">

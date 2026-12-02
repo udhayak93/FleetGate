@@ -1,19 +1,6 @@
 import React, { useState, useMemo, useRef, memo } from 'react';
 import { BarChart3, Calendar, ArrowLeftRight } from 'lucide-react';
-import { formatISTDisplayDate } from '../../utils/reportCalculator';
-
-const HOURLY_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-});
-
-const HOURLY_IST_HOUR_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Kolkata',
-  hour: '2-digit',
-  hour12: false
-});
+import { formatISTDisplayDate, getISTDateString, getISTHour } from '../../utils/reportCalculator';
 
 const START_HOUR = 5;  // 5 AM
 const END_HOUR = 19;   // 7 PM
@@ -45,17 +32,16 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
       const rawIn = m?.entry_time || m?.in_time || m?.created_at;
-      if (!rawIn) continue;
-      const d = new Date(rawIn);
-      if (isNaN(d.getTime())) continue;
+      const istDate = m?._istDate || (rawIn ? getISTDateString(rawIn) : '');
+      if (!istDate) continue;
 
-      const istDate = HOURLY_IST_DATE_FMT.format(d);
       const matchA = Boolean(dateA && istDate === dateA);
       const matchB = Boolean(dateB && istDate === dateB);
       if (!matchA && !matchB) continue;
 
-      const rawHr = parseInt(HOURLY_IST_HOUR_FMT.format(d), 10);
-      const hr = Number.isFinite(rawHr) ? rawHr % 24 : 0;
+      const hr = typeof m?._istHour === 'number' && m._istHour >= 0
+        ? m._istHour
+        : getISTHour(rawIn);
       if (hr < START_HOUR || hr > END_HOUR) continue;
 
       if (matchA) countsA[hr] += 1;
@@ -104,11 +90,9 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 
 export const HourlyLorryComparison = memo(({ movements = [], className = '' }) => {
   const defaultDates = useMemo(() => {
-    const now = new Date();
-    const today = HOURLY_IST_DATE_FMT.format(now);
-    const yestDate = new Date(now);
-    yestDate.setDate(yestDate.getDate() - 1);
-    const yesterday = HOURLY_IST_DATE_FMT.format(yestDate);
+    const nowMs = Date.now();
+    const today = getISTDateString(nowMs);
+    const yesterday = getISTDateString(nowMs - 86400000);
     return { today, yesterday };
   }, []);
 

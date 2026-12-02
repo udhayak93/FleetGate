@@ -32,12 +32,24 @@ function isMovementActiveInside(m) {
   return status === 'IN' || status === 'INSIDE' || m.is_active_inside === true;
 }
 
+const IST_OFFSET_MS = 19800000;
+
 function normalizeMovementRecord(m) {
   if (!m) return null;
   const entryTime = m.entry_time || m.in_time || m.created_at;
   const exitTime = m.exit_time || m.out_time || null;
   const isInside = isMovementActiveInside(m);
   const rawPlate = m.plate_number || m.vehicle_number || '';
+  let _istDate = m._istDate || '';
+  let _istHour = typeof m._istHour === 'number' ? m._istHour : -1;
+  if ((!_istDate || _istHour < 0) && entryTime) {
+    const ms = typeof entryTime === 'number' ? entryTime : Date.parse(entryTime);
+    if (!isNaN(ms)) {
+      const ist = new Date(ms + IST_OFFSET_MS);
+      _istDate = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+      _istHour = ist.getUTCHours();
+    }
+  }
   return {
     ...m,
     entry_time: entryTime,
@@ -53,6 +65,8 @@ function normalizeMovementRecord(m) {
     plate_number: rawPlate,
     vehicle_number: rawPlate,
     compact_plate: normalizeCompactPlate(rawPlate || m.compact_plate),
+    _istDate,
+    _istHour,
     is_active_inside: Boolean(isInside),
     status: isInside ? 'IN' : 'OUT'
   };
@@ -61,11 +75,48 @@ function normalizeMovementRecord(m) {
 const LorryDataContext = createContext(undefined);
 
 const LOCAL_CACHE_KEY = 'fleetgate_cached_movements';
+const LOCAL_CACHE_META_KEY = 'fleetgate_cache_meta';
 const LOCAL_TEAMS_KEY = 'fleetgate_cached_teams';
 const LOCAL_STATES_KEY = 'fleetgate_cached_states';
 const LOCAL_TRIP_TIERS_KEY = 'fleetgate_cached_trip_tiers';
 const LOCAL_UNDO_SNAPSHOT_KEY = 'fleetgate_undo_snapshot';
 const LOCAL_OFFLINE_QUEUE_KEY = 'fleetgate_offline_queue';
+const CACHE_SCHEMA_VERSION = 2;
+const MAX_PERSISTED_CACHE_RECORDS = 1500;
+
+function readValidatedMovementCache() {
+  try {
+    const activeUserRaw = localStorage.getItem('fleetgate_active_user');
+    const activeUser = activeUserRaw ? JSON.parse(activeUserRaw) : null;
+    if (!activeUser?.id) {
+      return [];
+    }
+    const metaRaw = localStorage.getItem(LOCAL_CACHE_META_KEY);
+    if (metaRaw) {
+      const meta = JSON.parse(metaRaw);
+      if (meta?.schemaVersion !== CACHE_SCHEMA_VERSION || (meta?.userId && meta.userId !== activeUser.id)) {
+        localStorage.removeItem(LOCAL_CACHE_KEY);
+        localStorage.removeItem(LOCAL_CACHE_META_KEY);
+        return [];
+      }
+    }
+    const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+    if (!cached) return [];
+    const parsed = JSON.parse(cached);
+    if (!Array.isArray(parsed)) {
+      localStorage.removeItem(LOCAL_CACHE_KEY);
+      localStorage.removeItem(LOCAL_CACHE_META_KEY);
+      return [];
+    }
+    return parsed.map(normalizeMovementRecord).filter(Boolean);
+  } catch {
+    try {
+      localStorage.removeItem(LOCAL_CACHE_KEY);
+      localStorage.removeItem(LOCAL_CACHE_META_KEY);
+    } catch (_) {}
+    return [];
+  }
+}
 
 function computeMovementsDigest(list) {
   if (!Array.isArray(list) || list.length === 0) return '0';
@@ -129,17 +180,8 @@ export const LorryDataProvider = ({ children }) => {
   const { profile, isAdmin, authToken, isAuthenticated } = useAuth();
   const { isConfigured } = getSupabaseConfig();
 
-  // Primary shared movements state
-  const [movements, setMovements] = useState(() => {
-    try {
-      const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-      if (!cached) return [];
-      const parsed = JSON.parse(cached);
-      return Array.isArray(parsed) ? parsed.map(normalizeMovementRecord).filter(Boolean) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Primary shared movements state (selectively hydrated by schemaVersion & active userId)
+  const [movements, setMovements] = useState(readValidatedMovementCache);
 
   // Primary shared teams state (configured with Team 1 & 2 enabled, Team 3 & 4 disabled)
   const [teams, setTeams] = useState(() => {
@@ -215,6 +257,7 @@ export const LorryDataProvider = ({ children }) => {
   const consecutiveErrorsRef = useRef(0);
   const lastConfigSyncRef = useRef(0);
   const movementsDigestRef = useRef('');
+  const movementsEtagRef = useRef(null);
   const offlineQueueRef = useRef(offlineQueue);
   offlineQueueRef.current = offlineQueue;
 
@@ -238,6 +281,7 @@ export const LorryDataProvider = ({ children }) => {
   const upsertMovementInState = useCallback((rawMov) => {
     const normalized = normalizeMovementRecord(rawMov);
     if (!normalized) return null;
+    movementsEtagRef.current = null;
     setMovements(prev => {
       const idx = prev.findIndex(m => m.id === normalized.id || (m._id && normalized._id && m._id === normalized._id));
       let next;
@@ -246,6 +290,7 @@ export const LorryDataProvider = ({ children }) => {
       } else {
         next = [normalized, ...prev];
       }
+      movementsDigestRef.current = computeMovementsDigest(next);
       return next;
     });
     setSyncStatus('live');
@@ -278,15 +323,25 @@ export const LorryDataProvider = ({ children }) => {
     saveUndoSnapshot(null);
   };
 
-  // Cache locally as an offline fallback (debounced to avoid blocking IN/OUT main-thread paints)
+  // Cache locally as a bounded offline fallback (debounced; capped at 1,500 recent rows to avoid 5MB quota stalls under 10k+ records)
   useEffect(() => {
+    if (!isAuthenticated || !profile?.id) return;
     const timer = setTimeout(() => {
       try {
-        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(movements));
+        const snapshot = movements.length > MAX_PERSISTED_CACHE_RECORDS
+          ? movements.slice(0, MAX_PERSISTED_CACHE_RECORDS)
+          : movements;
+        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(snapshot));
+        localStorage.setItem(LOCAL_CACHE_META_KEY, JSON.stringify({
+          schemaVersion: CACHE_SCHEMA_VERSION,
+          userId: profile.id,
+          totalCount: movements.length,
+          lastSyncAt: Date.now()
+        }));
       } catch (_) {}
     }, 200);
     return () => clearTimeout(timer);
-  }, [movements]);
+  }, [movements, isAuthenticated, profile?.id]);
 
   useEffect(() => {
     try {
@@ -399,13 +454,21 @@ export const LorryDataProvider = ({ children }) => {
 
       const nowMs = Date.now();
       const shouldFetchConfig = includeConfig || force || nowMs - lastConfigSyncRef.current >= 60000;
+      const movementsHeaders = {
+        Authorization: `Bearer ${authToken}`,
+        ...(!force && movementsEtagRef.current ? { 'If-None-Match': movementsEtagRef.current } : {})
+      };
       const fetchOpts = {
         headers: { Authorization: `Bearer ${authToken}` },
         ...(controller ? { signal: controller.signal } : {})
       };
+      const movFetchOpts = {
+        headers: movementsHeaders,
+        ...(controller ? { signal: controller.signal } : {})
+      };
 
       const [resMovements, resTeams, resTiers] = await Promise.all([
-        apiFetch('/api/movements', fetchOpts).catch(err => ({ ok: false, err })),
+        apiFetch('/api/movements?limit=2500&skip=0', movFetchOpts).catch(err => ({ ok: false, err })),
         shouldFetchConfig
           ? apiFetch('/api/teams', fetchOpts).catch(err => ({ ok: false, err }))
           : Promise.resolve(null),
@@ -422,22 +485,36 @@ export const LorryDataProvider = ({ children }) => {
         try {
           localStorage.removeItem('fleetgate_active_user');
           localStorage.removeItem('fleetgate_auth_token');
+          localStorage.removeItem(LOCAL_CACHE_KEY);
+          localStorage.removeItem(LOCAL_CACHE_META_KEY);
         } catch (_) {}
         return;
       }
 
+      if (resMovements && resMovements.status === 304) {
+        consecutiveErrorsRef.current = 0;
+        setSyncStatus('live');
+        setLastSyncTime(new Date());
+        if (shouldFetchConfig) {
+          lastConfigSyncRef.current = nowMs;
+        }
+        return;
+      }
+
       if (resMovements && resMovements.ok) {
+        const nextEtag = resMovements.headers?.get?.('etag') || null;
         const data = await resMovements.json();
         if (seq !== syncRequestSeqRef.current) return;
 
         if (data.success && Array.isArray(data.movements)) {
-          const normalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
-          const nextDigest = computeMovementsDigest(normalized);
+          movementsEtagRef.current = nextEtag;
+          const pageOneNormalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
+          const nextDigest = computeMovementsDigest(pageOneNormalized);
 
           // Avoid cloning/re-rendering entire app or overwriting localStorage when nothing changed
           if (nextDigest !== movementsDigestRef.current && offlineQueueRef.current.length === 0) {
             movementsDigestRef.current = nextDigest;
-            setMovements(normalized);
+            setMovements(pageOneNormalized);
           } else if (offlineQueueRef.current.length > 0) {
             // Merge server records while preserving still-pending local offline queue entries
             const queuedIds = new Set(
@@ -447,10 +524,47 @@ export const LorryDataProvider = ({ children }) => {
             );
             setMovements(prev => {
               const pendingLocal = prev.filter(m => queuedIds.has(m.id));
-              const merged = [...pendingLocal, ...normalized];
+              const merged = [...pendingLocal, ...pageOneNormalized];
               movementsDigestRef.current = computeMovementsDigest(merged);
               return merged;
             });
+          }
+
+          // Background-fetch remaining historical pages if DB contains > 2,500 records (e.g. 10k scale)
+          if (data.hasMore && data.total > pageOneNormalized.length && !controller?.signal?.aborted) {
+            const totalExpected = data.total;
+            const loadRemainingPages = async () => {
+              try {
+                const seenIds = new Set(pageOneNormalized.map(m => m.id));
+                const accumulated = [...pageOneNormalized];
+                let skipOffset = pageOneNormalized.length;
+                while (skipOffset < totalExpected && seq === syncRequestSeqRef.current && !controller?.signal?.aborted) {
+                  const pageRes = await apiFetch(`/api/movements?limit=5000&skip=${skipOffset}`, fetchOpts).catch(() => null);
+                  if (!pageRes || !pageRes.ok || seq !== syncRequestSeqRef.current || controller?.signal?.aborted) break;
+                  const pageJson = await pageRes.json().catch(() => null);
+                  if (!pageJson?.success || !Array.isArray(pageJson.movements) || pageJson.movements.length === 0) break;
+                  for (let i = 0; i < pageJson.movements.length; i++) {
+                    const norm = normalizeMovementRecord(pageJson.movements[i]);
+                    if (norm && !seenIds.has(norm.id)) {
+                      seenIds.add(norm.id);
+                      accumulated.push(norm);
+                    }
+                  }
+                  skipOffset += pageJson.movements.length;
+                  if (!pageJson.hasMore) break;
+                }
+                if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
+                if (accumulated.length > pageOneNormalized.length) {
+                  setMovements(prev => {
+                    const extraFresh = prev.filter(m => !seenIds.has(m.id));
+                    const full = [...extraFresh, ...accumulated];
+                    movementsDigestRef.current = computeMovementsDigest(full);
+                    return full;
+                  });
+                }
+              } catch (_) {}
+            };
+            setTimeout(loadRemainingPages, 40);
           }
 
           consecutiveErrorsRef.current = 0;
@@ -541,6 +655,9 @@ export const LorryDataProvider = ({ children }) => {
       }
       refreshInFlightRef.current = false;
       consecutiveErrorsRef.current = 0;
+      movementsEtagRef.current = null;
+      movementsDigestRef.current = '';
+      setMovements([]);
       setIsSyncing(false);
       return;
     }
@@ -1053,6 +1170,7 @@ export const LorryDataProvider = ({ children }) => {
       });
       const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
+        movementsEtagRef.current = null;
         setMovements(prev => {
           const next = prev.filter(m => m.id !== movementId && m._id !== movementId);
           movementsDigestRef.current = computeMovementsDigest(next);
@@ -1097,6 +1215,7 @@ export const LorryDataProvider = ({ children }) => {
       });
       const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
+        movementsEtagRef.current = null;
         setMovements(prev => {
           const next = prev.filter(m => !idSet.has(m.id));
           movementsDigestRef.current = computeMovementsDigest(next);
@@ -1135,16 +1254,15 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
-  // Assign or update Duty Team on any movement (accessible to Staff and Admin)
+  // Assign or update Duty Team on any movement (await DB result; rollback on failure)
   const assignMovementTeam = async (movementId, teamName, teamId = null) => {
     const raw = (teamName || '').toString().trim();
     const normalizedTeam = raw ? (/^\d+$/.test(raw) ? `Team ${raw}` : raw) : 'Team 1';
 
     let previousList = null;
-    // Optimistic update so UI & localStorage reflect immediately
     setMovements(prev => {
       previousList = prev;
-      const updated = prev.map(m => {
+      return prev.map(m => {
         if (m.id === movementId || m._id === movementId) {
           return {
             ...m,
@@ -1155,10 +1273,6 @@ export const LorryDataProvider = ({ children }) => {
         }
         return m;
       });
-      try {
-        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(updated));
-      } catch (_) {}
-      return updated;
     });
 
     try {
@@ -1172,33 +1286,24 @@ export const LorryDataProvider = ({ children }) => {
         })
       });
 
-      if (res.ok) {
-        const result = await res.json().catch(() => ({}));
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success !== false) {
+        movementsEtagRef.current = null;
         if (result.movement) {
-          setMovements(prev => {
-            const synced = prev.map(m =>
-              m.id === movementId || m._id === movementId ? { ...m, ...result.movement } : m
-            );
-            try {
-              localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(synced));
-            } catch (_) {}
-            return synced;
-          });
+          upsertMovementInState(result.movement);
         }
         return { success: true, team: normalizedTeam };
       }
 
-      const errData = await res.json().catch(() => ({}));
       if (previousList) {
         setMovements(previousList);
-        try {
-          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(previousList));
-        } catch (_) {}
       }
-      return { success: false, error: errData.error || 'Failed to update Duty Team.' };
+      return { success: false, error: result.error || 'Failed to update Duty Team.' };
     } catch (err) {
-      console.warn('Offline/local Duty Team update retained:', err.message);
-      return { success: true, team: normalizedTeam };
+      if (previousList) {
+        setMovements(previousList);
+      }
+      return { success: false, error: err.message || 'Network error while updating Duty Team.' };
     }
   };
 
@@ -1210,35 +1315,32 @@ export const LorryDataProvider = ({ children }) => {
     const todayIST = getTodayISTStr();
     const recordsToClear = movements.filter(m => getMovementISTDate(m) === todayIST);
 
-    // Save snapshot of cleared records for Undo recovery
-    if (recordsToClear.length > 0) {
-      saveUndoSnapshot({
-        action: 'CLEAR_TODAY',
-        label: "Today's Data",
-        timestamp: Date.now(),
-        records: recordsToClear,
-        count: recordsToClear.length
-      });
-    }
-
-    // 1. Immediately wipe today's records from React state (zero lag)
-    setMovements(prev => {
-      const remaining = prev.filter(m => getMovementISTDate(m) !== todayIST);
-      movementsDigestRef.current = computeMovementsDigest(remaining);
-      return remaining;
-    });
-
-    // 2. Request cloud backend to delete strictly today's records from MongoDB
     try {
       const res = await apiFetch('/api/clear-today', { method: 'POST' });
       const result = await res.json().catch(() => ({}));
-      if (res.ok && result.success) {
-        return { success: true, count: result.cleared ?? recordsToClear.length };
+      if (!res.ok || !result.success) {
+        return { success: false, error: result.error || 'Failed to clear daily data.' };
       }
-      return { success: false, error: result.error || 'Failed to clear daily data.' };
+
+      if (recordsToClear.length > 0) {
+        saveUndoSnapshot({
+          action: 'CLEAR_TODAY',
+          label: "Today's Data",
+          timestamp: Date.now(),
+          records: recordsToClear,
+          count: recordsToClear.length
+        });
+      }
+
+      movementsEtagRef.current = null;
+      setMovements(prev => {
+        const remaining = prev.filter(m => getMovementISTDate(m) !== todayIST);
+        movementsDigestRef.current = computeMovementsDigest(remaining);
+        return remaining;
+      });
+      return { success: true, count: result.cleared ?? recordsToClear.length };
     } catch (err) {
-      console.warn('Backend clear-today completed in memory:', err.message);
-      return { success: true, count: recordsToClear.length };
+      return { success: false, error: err.message || 'Network error while clearing daily data.' };
     }
   };
 
@@ -1248,29 +1350,29 @@ export const LorryDataProvider = ({ children }) => {
     }
 
     const recordsToClear = [...movements];
-    if (recordsToClear.length > 0) {
-      saveUndoSnapshot({
-        action: 'RESET_ALL',
-        label: 'All Movements Database',
-        timestamp: Date.now(),
-        records: recordsToClear,
-        count: recordsToClear.length
-      });
-    }
-
-    // 1. Immediately wipe from React state
-    movementsDigestRef.current = computeMovementsDigest([]);
-    setMovements([]);
-
     try {
       const res = await apiFetch('/api/reset-all', { method: 'POST' });
       const result = await res.json().catch(() => ({}));
-      if (res.ok && result.success) {
-        return { success: true, count: recordsToClear.length };
+      if (!res.ok || !result.success) {
+        return { success: false, error: result.error || 'Failed to reset records.' };
       }
-      return { success: false, error: result.error || 'Failed to reset records.' };
+
+      if (recordsToClear.length > 0) {
+        saveUndoSnapshot({
+          action: 'RESET_ALL',
+          label: 'All Movements Database',
+          timestamp: Date.now(),
+          records: recordsToClear,
+          count: recordsToClear.length
+        });
+      }
+
+      movementsEtagRef.current = null;
+      movementsDigestRef.current = computeMovementsDigest([]);
+      setMovements([]);
+      return { success: true, count: recordsToClear.length };
     } catch (err) {
-      return { success: false, error: err.message };
+      return { success: false, error: err.message || 'Network error while resetting records.' };
     }
   };
 
@@ -1285,38 +1387,37 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: 'No backup records found to restore.' };
     }
 
-    // 1. Immediately merge restored records into React state & local storage
-    setMovements(prev => {
-      const map = new Map(prev.map(m => [m.id, m]));
-      recordsToRestore.forEach(m => map.set(m.id, m));
-      const merged = Array.from(map.values()).sort(
-        (a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0)
-      );
-      try {
-        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(merged));
-      } catch (_) {}
-      return merged;
-    });
-
-    // 2. Request backend bulk-restore
     try {
       const res = await apiFetch('/api/movements/bulk-restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ movements: recordsToRestore })
       });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) {
+        return { success: false, error: result.error || 'Failed to restore movements.' };
+      }
+
+      movementsEtagRef.current = null;
+      setMovements(prev => {
+        const map = new Map(prev.map(m => [m.id, m]));
+        recordsToRestore.forEach(m => map.set(m.id, normalizeMovementRecord(m)));
+        const merged = Array.from(map.values()).sort(
+          (a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0)
+        );
+        movementsDigestRef.current = computeMovementsDigest(merged);
+        return merged;
+      });
       saveUndoSnapshot(null);
-      await refreshData();
-      return { success: true, count: recordsToRestore.length };
+      return { success: true, count: result.restoredCount ?? recordsToRestore.length };
     } catch (err) {
-      console.warn('Backend bulk restore completed in memory:', err.message);
-      saveUndoSnapshot(null);
-      return { success: true, count: recordsToRestore.length };
+      return { success: false, error: err.message || 'Network error while restoring movements.' };
     }
   };
 
   // ============================================================================
   // TEAM MANAGEMENT (Add, Edit, Delete, Toggle Enable/Disable)
+  // Authoritative DB confirmation before reporting success
   // ============================================================================
   const addTeam = async (teamData) => {
     const name = (teamData.name || '').trim();
@@ -1324,71 +1425,53 @@ export const LorryDataProvider = ({ children }) => {
     const members = (teamData.members || '').trim() || 'Unassigned';
     const isActive = teamData.is_active !== undefined ? Boolean(teamData.is_active) : (teamData.isActive !== undefined ? Boolean(teamData.isActive) : true);
 
-    const tempId = `team-${Date.now()}`;
-    const newTeamObj = {
-      id: tempId,
-      name,
-      members,
-      is_active: isActive,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-
-    setTeams(prev => [...prev, newTeamObj]);
-
     try {
       const res = await apiFetch('/api/teams', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, members, is_active: isActive })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.team) {
-        setTeams(prev => prev.map(t => t.id === tempId ? data.team : t));
+        setTeams(prev => [...prev, data.team]);
         return { success: true, team: data.team };
       }
-    } catch (_) {}
-
-    return { success: true, team: newTeamObj };
+      return { success: false, error: data.error || 'Failed to create team.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while creating team.' };
+    }
   };
 
   const updateTeam = async (id, updateData) => {
-    setTeams(prev => prev.map(t => {
-      if (t.id === id) {
-        return {
-          ...t,
-          ...(updateData.name ? { name: updateData.name.trim() } : {}),
-          ...(updateData.members !== undefined ? { members: updateData.members.trim() } : {}),
-          ...(updateData.is_active !== undefined ? { is_active: Boolean(updateData.is_active) } : {}),
-          ...(updateData.isActive !== undefined ? { is_active: Boolean(updateData.isActive) } : {}),
-          updated_at: new Date().toISOString()
-        };
-      }
-      return t;
-    }));
-
     try {
       const res = await apiFetch(`/api/teams/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updateData)
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.team) {
-        setTeams(prev => prev.map(t => t.id === id ? data.team : t));
+        setTeams(prev => prev.map(t => (t.id === id ? data.team : t)));
         return { success: true, team: data.team };
       }
-    } catch (_) {}
-
-    return { success: true };
+      return { success: false, error: data.error || 'Failed to update team.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while updating team.' };
+    }
   };
 
   const deleteTeam = async (id) => {
-    setTeams(prev => prev.filter(t => t.id !== id));
     try {
-      await apiFetch(`/api/teams/${id}`, { method: 'DELETE' });
-    } catch (_) {}
-    return { success: true };
+      const res = await apiFetch(`/api/teams/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setTeams(prev => prev.filter(t => t.id !== id));
+        return { success: true };
+      }
+      return { success: false, error: data.error || 'Failed to delete team.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while deleting team.' };
+    }
   };
 
   const toggleTeamStatus = async (id) => {

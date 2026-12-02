@@ -515,7 +515,7 @@ export const StaffSimpleScreen = () => {
 
     return movements.filter(m => {
       try {
-        const entryDate = getISTDateString(m.entry_time || m.in_time || m.created_at);
+        const entryDate = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
         const isMatch = entryDate === selectedRecordsDate;
         const isTodaySelected = selectedRecordsDate === todayIST;
         return isMatch || (isTodaySelected && m.is_active_inside && m.status === 'IN');
@@ -686,8 +686,32 @@ export const StaffSimpleScreen = () => {
       });
     }
 
-    return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
-  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, teamFilter, debouncedSearchQuery]);
+    return [...list].sort((a, b) => {
+      const ta = a.entry_time || a.in_time || '';
+      const tb = b.entry_time || b.in_time || '';
+      return tb > ta ? 1 : (tb < ta ? -1 : 0);
+    });
+  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
+
+  // Progressive windowing for 10,000+ records so DOM stays light and responsive
+  const [visibleRowsLimit, setVisibleRowsLimit] = useState(50);
+
+  useEffect(() => {
+    setVisibleRowsLimit(50);
+  }, [selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
+
+  const visibleMovements = useMemo(
+    () => displayedMovements.slice(0, visibleRowsLimit),
+    [displayedMovements, visibleRowsLimit]
+  );
+
+  const handleRecordsTableScroll = useCallback((e) => {
+    const el = e.currentTarget;
+    if (!el || visibleRowsLimit >= displayedMovements.length) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+      setVisibleRowsLimit(prev => Math.min(prev + 100, displayedMovements.length));
+    }
+  }, [visibleRowsLimit, displayedMovements.length]);
 
   // Precompute trip numbers in O(N log N) instead of O(N^2) per rendered row
   const movementTripNumberMap = useMemo(() => {
@@ -1480,7 +1504,7 @@ export const StaffSimpleScreen = () => {
         <div id="lorry-records-section" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           
           {/* LEFT: Today's Lorry Records Table */}
-          <div className="lg:col-span-7 xl:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
+          <div className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
           <div className="p-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3">
@@ -1687,7 +1711,10 @@ export const StaffSimpleScreen = () => {
             </div>
           </div>
 
-          <div className="overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
+          <div
+            onScroll={handleRecordsTableScroll}
+            className="overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700"
+          >
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs shadow-xs">
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] sm:text-xs tracking-wider">
@@ -1753,7 +1780,7 @@ export const StaffSimpleScreen = () => {
                     </td>
                   </tr>
                 ) : (
-                  displayedMovements.map((mov) => {
+                  visibleMovements.map((mov) => {
                     const isPending = mov.status === 'IN' && mov.is_active_inside;
                     const inTimeStr = formatTime(mov.entry_time);
                     const outTimeStr = mov.exit_time ? formatTime(mov.exit_time) : null;
@@ -1963,13 +1990,15 @@ export const StaffSimpleScreen = () => {
 
           {displayedMovements.length > 10 && (
             <div className="px-4 py-2 bg-slate-50/90 dark:bg-slate-950/80 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 text-center font-medium">
-              Showing first 10 records. Scroll vertically to view all {displayedMovements.length} records.
+              {visibleMovements.length < displayedMovements.length
+                ? `Showing first ${visibleMovements.length} of ${displayedMovements.length} records. Scroll vertically to load more.`
+                : `Showing first 10 records. Scroll vertically to view all ${displayedMovements.length} records.`}
             </div>
           )}
           </div>
 
           {/* RIGHT: Trip Frequency Breakdown, 7-Day Throughput Trend & Shift Duty Performance */}
-          <div className="lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
+          <div className="min-w-0 lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
             <TripFrequencyBreakdown 
               movements={staffDayMovements} 
               onSelectTripBucket={handleSideTripBucket}

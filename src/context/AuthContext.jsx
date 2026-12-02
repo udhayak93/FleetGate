@@ -8,6 +8,15 @@ const AuthContext = createContext(undefined);
 const LOCAL_STORAGE_ACTIVE_USER_KEY = 'fleetgate_active_user';
 const LOCAL_STORAGE_TOKEN_KEY = 'fleetgate_auth_token';
 
+// Selectively invalidate only session-bound data caches on user switch, logout, or 401 expiry
+function clearSessionDataCaches() {
+  try {
+    localStorage.removeItem('fleetgate_cached_movements');
+    localStorage.removeItem('fleetgate_cache_meta');
+    localStorage.removeItem('fleetgate_undo_snapshot');
+  } catch (_) {}
+}
+
 export const DEFAULT_STAFF_PROFILE = {
   id: 'usr_staff_gate',
   email: 'staff@gmail.com',
@@ -44,6 +53,7 @@ export const AuthProvider = ({ children }) => {
           localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
           localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
         } catch (_) {}
+        clearSessionDataCaches();
         setAuthToken('');
         setProfile(null);
         return;
@@ -136,6 +146,11 @@ export const AuthProvider = ({ children }) => {
 
   const commitAuthSession = useCallback((userObj, tokenStr) => {
     try {
+      const prevRaw = localStorage.getItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
+      const prevUser = prevRaw ? JSON.parse(prevRaw) : null;
+      if (prevUser?.id && (!userObj || prevUser.id !== userObj.id)) {
+        clearSessionDataCaches();
+      }
       if (userObj) {
         localStorage.setItem(LOCAL_STORAGE_ACTIVE_USER_KEY, JSON.stringify(userObj));
       } else {
@@ -296,6 +311,7 @@ export const AuthProvider = ({ children }) => {
     setAuthToken('');
     localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
     localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
+    clearSessionDataCaches();
   };
 
   // Staff Account Management (Admin only — update state directly from authoritative API response)

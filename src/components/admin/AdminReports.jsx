@@ -20,18 +20,12 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-const REPORTS_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-});
+import { getISTDateString } from '../../utils/reportCalculator';
 
 function getReportMovementISTDate(m) {
+  if (m?._istDate) return m._istDate;
   const time = m?.entry_time || m?.in_time || m?.created_at;
-  if (!time) return '';
-  const d = new Date(time);
-  return isNaN(d.getTime()) ? '' : REPORTS_IST_DATE_FMT.format(d);
+  return time ? getISTDateString(time) : '';
 }
 
 export const AdminReports = ({ movements = [], teams = [] }) => {
@@ -103,7 +97,11 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
 
-    return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
+    return [...list].sort((a, b) => {
+      const ta = a.entry_time || a.in_time || '';
+      const tb = b.entry_time || b.in_time || '';
+      return tb > ta ? 1 : (tb < ta ? -1 : 0);
+    });
   }, [movements, rangePreset, customStartDate, customEndDate, teamFilter, todayIST, yesterdayIST]);
 
   // Summary Metrics for this Report

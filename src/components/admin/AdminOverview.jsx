@@ -17,20 +17,12 @@ import {
   Filter
 } from 'lucide-react';
 import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
-import { formatISTDisplayDate } from '../../utils/reportCalculator';
-
-const OVERVIEW_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit'
-});
+import { formatISTDisplayDate, getISTDateString } from '../../utils/reportCalculator';
 
 function formatMovementISTDate(m) {
+  if (m?._istDate) return m._istDate;
   const time = m?.entry_time || m?.in_time || m?.created_at;
-  if (!time) return '';
-  const d = new Date(time);
-  return isNaN(d.getTime()) ? '' : OVERVIEW_IST_DATE_FMT.format(d);
+  return time ? getISTDateString(time) : '';
 }
 
 export const AdminOverview = memo(({ 

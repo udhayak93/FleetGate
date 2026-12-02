@@ -6,6 +6,7 @@ import 'dotenv/config';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { MongoClient } from 'mongodb';
 import crypto, { randomUUID } from 'crypto';
@@ -106,9 +107,11 @@ async function connectDB() {
     movementsCol.createIndex({ compact_plate: 1, status: 1, exit_time: 1 }).catch(() => {}),
     movementsCol.createIndex({ is_active_inside: 1, exit_time: 1, entry_time: -1 }).catch(() => {}),
     movementsCol.createIndex({ client_op_id: 1 }, { sparse: true }).catch(() => {}),
+    movementsCol.createIndex({ exit_op_id: 1 }, { sparse: true }).catch(() => {}),
     movementsCol.createIndex({ vehicle_number: 1 }).catch(() => {}),
     movementsCol.createIndex({ status: 1 }).catch(() => {}),
     movementsCol.createIndex({ entry_time: -1 }).catch(() => {}),
+    movementsCol.createIndex({ updated_at: -1 }).catch(() => {}),
     staffCol.createIndex({ email: 1 }, { unique: true }).catch(() => {}),
     weeklySummariesCol.createIndex({ week_id: 1 }, { unique: true }).catch(() => {}),
     weeklySummariesCol.createIndex({ week_start: -1 }).catch(() => {}),
@@ -230,10 +233,17 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
-// ── SSE Clients ───────────────────────────────────────────────────────────────
+// ── SSE Clients & Revision Counter ────────────────────────────────────────────
 const sseClients = new Set();
+let movementsRevision = Date.now();
+function bumpMovementsRevision() {
+  movementsRevision += 1;
+}
 
 function broadcast(event, data) {
+  if (event === 'movement_update' || (event === 'SYNC' && data?.entity === 'movements')) {
+    bumpMovementsRevision();
+  }
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of sseClients) {
     try { res.write(msg); } catch {}
@@ -241,16 +251,26 @@ function broadcast(event, data) {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-function json(res, statusCode, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(statusCode, {
+function json(res, statusCode, data, extraHeaders = {}) {
+  const raw = Buffer.from(JSON.stringify(data));
+  const acceptEnc = String(res._reqAcceptEncoding || '');
+  const useGzip = raw.length > 1024 && acceptEnc.includes('gzip');
+  const payload = useGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
+  const headers = {
     'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(body),
+    'Content-Length': payload.length,
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,Authorization',
-  });
-  res.end(body);
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,If-None-Match',
+    'Access-Control-Expose-Headers': 'ETag',
+    'Vary': 'Accept-Encoding',
+    ...extraHeaders,
+  };
+  if (useGzip) {
+    headers['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(statusCode, headers);
+  res.end(payload);
 }
 
 function readBody(req) {
@@ -618,7 +638,8 @@ async function handleAPI(req, res) {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type,Authorization,If-None-Match',
+      'Access-Control-Expose-Headers': 'ETag',
     });
     return res.end();
   }
@@ -925,24 +946,64 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true });
   }
 
-  // ── Get All Movements (bounded limit with pagination & projection)
+  // ── Get All Movements (bounded limit with pagination, projection, ETag/304)
   if (path_ === '/api/movements' && method === 'GET') {
     const filter = {};
     const statusParam = url.searchParams.get('status');
     if (statusParam) filter.status = statusParam;
     const q = url.searchParams.get('q');
     if (q) filter.vehicle_number = { $regex: q.toUpperCase().replace(/[^A-Z0-9]/g, ''), $options: 'i' };
-    const rawLimit = parseInt(url.searchParams.get('limit') || '1000', 10);
-    const limit = isNaN(rawLimit) ? 1000 : Math.min(Math.max(rawLimit, 1), 2000);
+    const rawLimit = parseInt(url.searchParams.get('limit') || '2500', 10);
+    const limit = isNaN(rawLimit) ? 2500 : Math.min(Math.max(rawLimit, 1), 5000);
     const rawSkip = parseInt(url.searchParams.get('skip') || '0', 10);
     const skip = isNaN(rawSkip) ? 0 : Math.max(rawSkip, 0);
+
+    const hasFilter = Object.keys(filter).length > 0;
+    const [total, latestDoc] = await Promise.all([
+      hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
+      !hasFilter
+        ? movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
+        : Promise.resolve(null),
+    ]);
+
+    const latestTs = latestDoc?.updated_at
+      ? new Date(latestDoc.updated_at).getTime()
+      : (latestDoc?.entry_time ? new Date(latestDoc.entry_time).getTime() : 0);
+    const etag = !hasFilter
+      ? `"mv-${movementsRevision}-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
+      : null;
+
+    if (etag && req.headers['if-none-match'] === etag) {
+      res.writeHead(304, {
+        'ETag': etag,
+        'Cache-Control': 'private, no-cache',
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Expose-Headers': 'ETag',
+      });
+      return res.end();
+    }
+
     const movements = await movementsCol
       .find(filter, { projection: { client_op_id: 0, exit_op_id: 0 } })
       .sort({ entry_time: -1 })
       .skip(skip)
       .limit(limit)
       .toArray();
-    return json(res, 200, { success: true, movements: movements.map(serializeDoc) });
+    const extraHeaders = {
+      'Cache-Control': 'private, no-cache',
+      ...(etag ? { 'ETag': etag } : {}),
+    };
+    return json(
+      res,
+      200,
+      {
+        success: true,
+        movements: movements.map(serializeDoc),
+        total,
+        hasMore: skip + movements.length < total,
+      },
+      extraHeaders
+    );
   }
 
   // ── Check Active Inside Status in DB
@@ -1433,31 +1494,68 @@ async function handleAPI(req, res) {
   return json(res, 404, { success: false, error: 'API endpoint not found' });
 }
 
-// ── Static File Server ────────────────────────────────────────────────────────
+// ── Static File Server (ETag + 304 + Gzip + Selective Cache-Control) ─────────
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest']);
+const staticCache = new Map();
+
 function serveStatic(req, res) {
-  let filePath = path.join(DIST_DIR, req.url === '/' ? 'index.html' : req.url);
-  // Strip query params
-  filePath = filePath.split('?')[0];
+  let reqPath = (req.url || '/').split('?')[0];
+  let filePath = path.join(DIST_DIR, reqPath === '/' ? 'index.html' : reqPath);
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(DIST_DIR, 'index.html');
   }
 
+  const stat = fs.statSync(filePath);
+  const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
   const ext  = path.extname(filePath).toLowerCase();
-  const mime = MIME[ext] || 'application/octet-stream';
-  const data = fs.readFileSync(filePath);
+  const isHtml = ext === '.html';
+  const cacheControl = isHtml
+    ? 'no-cache, must-revalidate'
+    : 'public, max-age=31536000, immutable';
 
-  res.writeHead(200, {
+  if (req.headers['if-none-match'] === etag) {
+    res.writeHead(304, {
+      'ETag': etag,
+      'Cache-Control': cacheControl,
+      'Vary': 'Accept-Encoding',
+      'Access-Control-Allow-Origin': '*',
+    });
+    return res.end();
+  }
+
+  const mime = MIME[ext] || 'application/octet-stream';
+  let entry = staticCache.get(filePath);
+  if (!entry || entry.etag !== etag) {
+    const raw = fs.readFileSync(filePath);
+    const gzip = COMPRESSIBLE_EXTS.has(ext) && raw.length > 1024
+      ? zlib.gzipSync(raw, { level: 6 })
+      : null;
+    entry = { etag, raw, gzip };
+    staticCache.set(filePath, entry);
+  }
+
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  const useGzip = Boolean(entry.gzip && acceptEnc.includes('gzip'));
+  const body = useGzip ? entry.gzip : entry.raw;
+
+  const headers = {
     'Content-Type': mime,
-    'Content-Length': data.length,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000',
+    'Content-Length': body.length,
+    'Cache-Control': cacheControl,
+    'ETag': etag,
+    'Vary': 'Accept-Encoding',
     'Access-Control-Allow-Origin': '*',
-  });
-  res.end(data);
+  };
+  if (useGzip) headers['Content-Encoding'] = 'gzip';
+
+  res.writeHead(200, headers);
+  res.end(body);
 }
 
 // ── HTTP Server ───────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {
+  res._reqAcceptEncoding = req.headers['accept-encoding'] || '';
   try {
     if (req.url.startsWith('/api/')) {
       await handleAPI(req, res);

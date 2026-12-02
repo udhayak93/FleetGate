@@ -25,14 +25,34 @@ const IST_DISPLAY_DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
   year: 'numeric'
 });
 
+const IST_OFFSET_MS = 19800000; // Fixed UTC+05:30 (no DST)
+
 /**
  * Returns YYYY-MM-DD string in Indian Standard Time (Asia/Kolkata)
  */
 export function getISTDateString(dateInput) {
   if (!dateInput) return '';
-  const d = new Date(dateInput);
-  if (isNaN(d.getTime())) return '';
-  return IST_DATE_FORMATTER.format(d); // YYYY-MM-DD
+  const ms = typeof dateInput === 'number'
+    ? dateInput
+    : (dateInput instanceof Date ? dateInput.getTime() : Date.parse(dateInput));
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns hour (0-23) in Indian Standard Time (Asia/Kolkata)
+ */
+export function getISTHour(dateInput) {
+  if (!dateInput) return -1;
+  const ms = typeof dateInput === 'number'
+    ? dateInput
+    : (dateInput instanceof Date ? dateInput.getTime() : Date.parse(dateInput));
+  if (isNaN(ms)) return -1;
+  return new Date(ms + IST_OFFSET_MS).getUTCHours();
 }
 
 /**
