@@ -645,10 +645,9 @@ export const AdminMovements = ({
     setCurrentPage(1);
   };
 
-  // Handle Quick Force OUT (1-click exit)
+  // Handle Quick Force OUT (1-click exit, no confirmation popup)
   const handleQuickCheckout = useCallback(async (mov) => {
     if (checkingOutId) return;
-    if (!confirm(`Clock OUT vehicle ${mov.plate_number} now?`)) return;
     setCheckingOutId(mov.id);
     const nowIso = new Date().toISOString();
 

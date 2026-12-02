@@ -96,10 +96,10 @@ export const StaffSimpleScreen = () => {
   const [quickOutSearch, setQuickOutSearch] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [exitingMovementId, setExitingMovementId] = useState(null);
   const submittingInRef = useRef(false);
   const submittingOutRef = useRef(false);
   const [errorMsg, setErrorMsg] = useState(null);
-  const [outModalError, setOutModalError] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
   const [lastSavedOutTime, setLastSavedOutTime] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'MULTI_TRIP' | 'INSIDE'
@@ -110,9 +110,6 @@ export const StaffSimpleScreen = () => {
     const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
     return () => clearTimeout(t);
   }, [searchQuery]);
-
-  // State for Check-Out (OUT) Modal
-  const [exitModalMovement, setExitModalMovement] = useState(null);
 
   // Inline Duty Team Editor State in Lorry Records
   const [editingTeamMovId, setEditingTeamMovId] = useState(null);
@@ -853,39 +850,32 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Open OUT modal
-  const handleStartRecordOut = (movement) => {
-    setErrorMsg(null);
-    setOutModalError(null);
-    setExitModalMovement(movement);
-  };
-
-  // Confirm Lorry OUT using exact mobile time
-  const handleConfirmRecordOut = async () => {
-    if (!exitModalMovement || submittingOutRef.current || isSubmitting) return;
+  // Direct one-click Vehicle OUT using exact mobile time (no extra confirmation modal)
+  const handleDirectRecordOut = async (movement) => {
+    if (!movement || submittingOutRef.current || isSubmitting) return;
 
     setErrorMsg(null);
-    setOutModalError(null);
     submittingOutRef.current = true;
     setIsSubmitting(true);
+    setExitingMovementId(movement.id);
 
     const mobileExitNow = new Date();
     const exactMobileExitIso = mobileExitNow.toISOString();
     const exactOutFormatted = format(mobileExitNow, 'hh:mm a');
-    const exitedPlate = exitModalMovement.plate_number;
-    const exitedTripNumber = getMovementTripNumber(exitModalMovement);
+    const exitedPlate = movement.plate_number;
+    const exitedTripNumber = getMovementTripNumber(movement);
     const exitedTripLabel = getTripLabel(exitedTripNumber);
 
     try {
       const res = await recordExit({
-        movementId: exitModalMovement.id,
+        movementId: movement.id,
         plateNumber: exitedPlate,
         exitGate: 'Main Gate',
         exitTime: exactMobileExitIso,
       });
 
       if (!res.success) {
-        setOutModalError(res.error || 'Failed to record exit.');
+        setErrorMsg(res.error || 'Failed to record exit.');
       } else {
         setLastSavedInTime(null);
         setLastSavedOutTime({
@@ -894,11 +884,13 @@ export const StaffSimpleScreen = () => {
           tripLabel: exitedTripLabel,
           queuedOffline: Boolean(res.queuedOffline),
         });
-        setExitModalMovement(null);
+        setIsQuickOutPickerOpen(false);
+        setQuickOutSearch('');
       }
     } finally {
       submittingOutRef.current = false;
       setIsSubmitting(false);
+      setExitingMovementId(null);
     }
   };
 
@@ -1425,23 +1417,32 @@ export const StaffSimpleScreen = () => {
                 onClick={() => {
                   const activeMov = duplicateCheck.activeMovement || duplicateCheck.movement;
                   if (duplicateCheck.isInside && activeMov) {
-                    handleStartRecordOut(activeMov);
+                    handleDirectRecordOut(activeMov);
                   } else {
                     setIsQuickOutPickerOpen(true);
                   }
                 }}
                 disabled={isSubmitting}
-                className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer ${
+                className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-70 ${
                   duplicateCheck.isInside
                     ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30 ring-2 ring-sky-400 animate-pulse'
                     : 'bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 shadow-slate-900/30'
                 }`}
               >
-                <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
-                {duplicateCheck.isInside ? (
-                  <span>RECORD OUT — {lorryNumber} (Ready to Exit)</span>
+                {duplicateCheck.isInside && exitingMovementId === (duplicateCheck.activeMovement?.id || duplicateCheck.movement?.id) ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Saving OUT...</span>
+                  </>
                 ) : (
-                  <span>RECORD OUT ({activeLorries.length} Inside)</span>
+                  <>
+                    <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
+                    {duplicateCheck.isInside ? (
+                      <span>RECORD OUT — {lorryNumber} (Ready to Exit)</span>
+                    ) : (
+                      <span>RECORD OUT ({activeLorries.length} Inside)</span>
+                    )}
+                  </>
                 )}
               </button>
             </div>
@@ -1912,11 +1913,18 @@ export const StaffSimpleScreen = () => {
                                 Pending
                               </span>
                               <button
-                                onClick={() => handleStartRecordOut(mov)}
+                                onClick={() => handleDirectRecordOut(mov)}
                                 disabled={isSubmitting}
-                                className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 active:scale-95 text-white font-bold text-xs shadow-xs transition"
+                                className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
                               >
-                                OUT
+                                {exitingMovementId === mov.id ? (
+                                  <>
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                    <span>Saving...</span>
+                                  </>
+                                ) : (
+                                  <span>OUT</span>
+                                )}
                               </button>
                             </div>
                           ) : (
@@ -2309,93 +2317,25 @@ export const StaffSimpleScreen = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setIsQuickOutPickerOpen(false);
-                          setQuickOutSearch('');
-                          handleStartRecordOut(mov);
-                        }}
-                        className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
+                        disabled={isSubmitting}
+                        onClick={() => handleDirectRecordOut(mov)}
+                        className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
                       >
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                        <span>OUT</span>
+                        {exitingMovementId === mov.id ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <>
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                            <span>OUT</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   ))
               )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MODAL: RECORD OUT ================= */}
-      {exitModalMovement && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-sm w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Lorry OUT</h3>
-                <p className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">{exitModalMovement.plate_number}</p>
-              </div>
-              <button
-                onClick={() => setExitModalMovement(null)}
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs space-y-1.5">
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>IN Time:</span>
-                <span className="font-mono font-bold text-slate-900 dark:text-slate-200">{formatTime(exitModalMovement.entry_time)}</span>
-              </div>
-              <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>Trip:</span>
-                <span className="font-bold text-blue-600 dark:text-blue-400 font-mono">Trip {getMovementTripNumber(exitModalMovement)}</span>
-              </div>
-              {(exitModalMovement.remarks || exitModalMovement.entry_notes) && (
-                <div className="flex justify-between text-slate-600 dark:text-slate-400 pt-1 border-t border-slate-200 dark:border-slate-800">
-                  <span>IN Remarks:</span>
-                  <span className="text-slate-800 dark:text-slate-300 truncate max-w-[180px]">
-                    {exitModalMovement.remarks || exitModalMovement.entry_notes}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {outModalError && (
-              <div className="bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-700 rounded-xl p-2.5 text-rose-700 dark:text-rose-300 text-xs font-semibold">
-                {outModalError}
-              </div>
-            )}
-
-            <div className="flex space-x-2 pt-1">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => {
-                  setOutModalError(null);
-                  setExitModalMovement(null);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 font-bold text-xs transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRecordOut}
-                disabled={isSubmitting}
-                className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-md transition inline-flex items-center justify-center space-x-1.5"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Saving OUT...</span>
-                  </>
-                ) : (
-                  <span>Confirm OUT</span>
-                )}
-              </button>
             </div>
           </div>
         </div>
