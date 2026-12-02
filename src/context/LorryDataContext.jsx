@@ -1221,24 +1221,21 @@ export const LorryDataProvider = ({ children }) => {
       });
     }
 
-    // 1. Immediately wipe today's records from React state & local storage (zero lag)
+    // 1. Immediately wipe today's records from React state (zero lag)
     setMovements(prev => {
       const remaining = prev.filter(m => getMovementISTDate(m) !== todayIST);
-      try {
-        localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(remaining));
-      } catch (_) {}
+      movementsDigestRef.current = computeMovementsDigest(remaining);
       return remaining;
     });
 
     // 2. Request cloud backend to delete strictly today's records from MongoDB
     try {
       const res = await apiFetch('/api/clear-today', { method: 'POST' });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
-        await refreshData();
-        return { success: true, count: result.cleared || recordsToClear.length };
+        return { success: true, count: result.cleared ?? recordsToClear.length };
       }
-      return { success: true, count: recordsToClear.length };
+      return { success: false, error: result.error || 'Failed to clear daily data.' };
     } catch (err) {
       console.warn('Backend clear-today completed in memory:', err.message);
       return { success: true, count: recordsToClear.length };
@@ -1261,17 +1258,14 @@ export const LorryDataProvider = ({ children }) => {
       });
     }
 
-    // 1. Immediately wipe from React state & local storage
+    // 1. Immediately wipe from React state
+    movementsDigestRef.current = computeMovementsDigest([]);
     setMovements([]);
-    try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify([]));
-    } catch (_) {}
 
     try {
       const res = await apiFetch('/api/reset-all', { method: 'POST' });
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
-        await refreshData();
         return { success: true, count: recordsToClear.length };
       }
       return { success: false, error: result.error || 'Failed to reset records.' };

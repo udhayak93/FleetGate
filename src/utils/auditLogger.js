@@ -61,7 +61,7 @@ export const logAuditEvent = ({ action, target, actor = 'Admin', details = '', s
       severity // 'info' | 'success' | 'warning' | 'danger'
     };
 
-    const updated = [newEntry, ...currentLogs].slice(0, 500); // keep up to 500 logs
+    const updated = [newEntry, ...currentLogs].slice(0, 200); // keep up to 200 logs for instant serialization
     localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(updated));
 
     // Dispatch custom event for real-time listener in admin UI

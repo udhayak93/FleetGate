@@ -1,5 +1,5 @@
 // src/components/admin/AdminMovements.jsx
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { format, isToday } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicleFormatter';
@@ -32,6 +32,253 @@ import {
   Loader2
 } from 'lucide-react';
 
+const ADMIN_MOV_IST_DATE_FMT = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+const getMovementISTDateFast = (m) => {
+  const time = m.entry_time || m.created_at;
+  if (!time) return '';
+  try {
+    return ADMIN_MOV_IST_DATE_FMT.format(new Date(time));
+  } catch {
+    return '';
+  }
+};
+
+const MovementTableRow = React.memo(({
+  mov,
+  isRowSelected,
+  teams,
+  assignMovementTeam,
+  isEditingTeamRow,
+  draftRowTeam,
+  isSavingTeam,
+  isCheckingOut,
+  onToggleRow,
+  onSelectVehicleHistory,
+  onStartEditTeam,
+  onDraftRowTeamChange,
+  onSaveTeamRow,
+  onCancelEditTeam,
+  onQuickCheckout,
+  onOpenGatePass,
+  onStartEditMovement,
+  onRequestDelete
+}) => {
+  const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
+  const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
+  const isInside = mov.status === 'IN' && mov.is_active_inside;
+  const tripNum = mov.trip_number || mov.visit_number || 1;
+
+  let dwell = '-';
+  let isLongStay = false;
+  if (mov.entry_time) {
+    const s = new Date(mov.entry_time).getTime();
+    const e = mov.exit_time ? new Date(mov.exit_time).getTime() : Date.now();
+    const diffM = Math.floor((e - s) / (1000 * 60));
+    dwell = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
+    if (isInside && diffM >= 240) {
+      isLongStay = true;
+    }
+  }
+
+  let canonicalTeam = mov.team_name || mov.team || 'Team 1';
+  if (canonicalTeam.includes(':')) {
+    canonicalTeam = canonicalTeam.split(':')[0].trim();
+  }
+  const numMatch = canonicalTeam.match(/\d+/);
+  const compactNum = numMatch ? numMatch[0] : canonicalTeam.replace(/team/i, '').trim() || '1';
+  const hasTeamInList = teams.some(t => t.name === canonicalTeam);
+
+  return (
+    <tr className={`transition ${isRowSelected ? 'bg-amber-500/10 dark:bg-amber-500/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
+      <td className="py-3.5 px-3 text-center whitespace-nowrap">
+        <input
+          type="checkbox"
+          checked={isRowSelected}
+          onChange={() => onToggleRow(mov.id)}
+          className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+        />
+      </td>
+
+      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+        <button
+          type="button"
+          onClick={() => onSelectVehicleHistory(mov.plate_number)}
+          className="hover:text-amber-500 hover:underline flex items-center space-x-1.5 cursor-pointer text-left"
+          title="Click to view full visit history"
+        >
+          <TipperTruckIcon className="w-4 h-4 text-slate-400" />
+          <span>{mov.plate_number}</span>
+        </button>
+      </td>
+
+      <td className="py-3.5 px-4 whitespace-nowrap text-center">
+        {assignMovementTeam && isEditingTeamRow ? (
+          <div
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onCancelEditTeam();
+            }}
+            className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
+          >
+            <CustomSelect
+              value={draftRowTeam}
+              disabled={isSavingTeam}
+              onChange={(e) => onDraftRowTeamChange(e.target.value)}
+              className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
+              iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
+              title={`Select Duty Team for ${mov.plate_number}`}
+            >
+              {!hasTeamInList && (
+                <option value={canonicalTeam}>{canonicalTeam}</option>
+              )}
+              {teams.map(t => (
+                <option key={t.id} value={t.name}>{t.name}</option>
+              ))}
+            </CustomSelect>
+            <button
+              type="button"
+              onClick={() => onSaveTeamRow(mov, canonicalTeam)}
+              disabled={isSavingTeam}
+              className="h-6 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+              title="Save Duty Team"
+              aria-label={`Save Duty Team for ${mov.plate_number}`}
+            >
+              <Check className="w-3 h-3 stroke-[3]" />
+              <span>Save</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCancelEditTeam}
+              disabled={isSavingTeam}
+              className="h-6 w-6 inline-flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer disabled:opacity-50"
+              title="Cancel"
+              aria-label={`Cancel Duty Team edit for ${mov.plate_number}`}
+            >
+              <X className="w-3 h-3 stroke-[2.5]" />
+            </button>
+          </div>
+        ) : (
+          <div className="inline-flex items-center rounded-lg border overflow-hidden shadow-2xs bg-blue-50/70 dark:bg-slate-800/80 border-blue-200/80 dark:border-slate-700">
+            <span
+              className="inline-flex items-center justify-center min-w-[26px] h-7 px-2 text-xs font-black font-mono text-blue-700 dark:text-blue-300"
+              title={canonicalTeam}
+            >
+              {compactNum}
+            </span>
+            {assignMovementTeam && (
+              <button
+                type="button"
+                onClick={() => onStartEditTeam(mov.id, canonicalTeam)}
+                className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
+                title={`Edit Duty Team (${canonicalTeam})`}
+                aria-label={`Edit Duty Team for ${mov.plate_number}`}
+              >
+                <Edit3 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        )}
+      </td>
+
+      <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+        #{tripNum}
+      </td>
+
+      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+        {inTimeFormatted}
+      </td>
+
+      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
+        {mov.exit_time ? (
+          <span className="text-slate-600 dark:text-slate-400">{outTimeFormatted}</span>
+        ) : (
+          <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center space-x-1">
+            <Clock className="w-3 h-3 animate-spin" />
+            <span>Pending OUT</span>
+          </span>
+        )}
+      </td>
+
+      <td className="py-3.5 px-4 text-xs font-mono font-semibold whitespace-nowrap">
+        <span className={isLongStay ? 'text-rose-600 font-bold' : 'text-slate-700 dark:text-slate-300'}>
+          {dwell}
+        </span>
+      </td>
+
+      <td className="py-3.5 px-4 whitespace-nowrap">
+        {isInside ? (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
+            ● Inside Yard
+          </span>
+        ) : (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+            ✓ Cleared OUT
+          </span>
+        )}
+      </td>
+
+      <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
+        {mov.remarks || mov.entry_notes || '-'}
+      </td>
+
+      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+        <div className="flex items-center justify-end space-x-1.5">
+          {isInside && (
+            <button
+              type="button"
+              onClick={() => onQuickCheckout(mov)}
+              disabled={isCheckingOut}
+              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-400 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
+              title="Force OUT (Clock out now)"
+            >
+              {isCheckingOut ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>Exiting...</span>
+                </>
+              ) : (
+                <span>Quick OUT</span>
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onOpenGatePass(mov)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            title="Generate Gate Pass Slip"
+          >
+            <FileText className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onStartEditMovement(mov)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+            title="Edit Record"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onRequestDelete(mov.id)}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+            title="Delete Record"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
+
 export const AdminMovements = ({
   movements = [],
   teams = [],
@@ -61,6 +308,11 @@ export const AdminMovements = ({
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [isSelectAll, setIsSelectAll] = useState(true);
   const [selectedStatuses, setSelectedStatuses] = useState(ALL_STATUS_IDS);
   const [teamFilter, setTeamFilter] = useState('ALL');
@@ -110,8 +362,12 @@ export const AdminMovements = ({
   const manualInLockRef = useRef(false);
   const editLockRef = useRef(false);
   const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
+  const [isClearingDaily, setIsClearingDaily] = useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
+  const [isResettingAll, setIsResettingAll] = useState(false);
   const [resetConfirmationText, setResetConfirmationText] = useState('');
+  const clearDailyLockRef = useRef(false);
+  const resetAllLockRef = useRef(false);
   const [isRestoringUndo, setIsRestoringUndo] = useState(false);
   const [undoSuccessMsg, setUndoSuccessMsg] = useState(null);
 
@@ -122,13 +378,12 @@ export const AdminMovements = ({
 
   // IST Date String for Today
   const todayIST = useMemo(() => {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date());
+    return ADMIN_MOV_IST_DATE_FMT.format(new Date());
   }, []);
+
+  const movementByIdMap = useMemo(() => {
+    return new Map(movements.map(m => [m.id, m]));
+  }, [movements]);
 
   // Apply external date navigation filter (e.g. clicking a date in 7-Day Throughput Trend)
   useEffect(() => {
@@ -142,21 +397,6 @@ export const AdminMovements = ({
     setSelectedRowIds(new Set());
     setCurrentPage(1);
   }, [selectedDateFilter, todayIST]);
-
-  const getMovementISTDate = (m) => {
-    const time = m.entry_time || m.created_at;
-    if (!time) return '';
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date(time));
-    } catch {
-      return '';
-    }
-  };
 
   // Multi-Trip Map for filtering
   const vehicleTripsMap = useMemo(() => {
@@ -174,9 +414,9 @@ export const AdminMovements = ({
 
     // Date Filter
     if (dateFilterMode === 'TODAY') {
-      list = list.filter(m => getMovementISTDate(m) === todayIST);
+      list = list.filter(m => getMovementISTDateFast(m) === todayIST);
     } else if (dateFilterMode === 'CUSTOM' && customDate) {
-      list = list.filter(m => getMovementISTDate(m) === customDate);
+      list = list.filter(m => getMovementISTDateFast(m) === customDate);
     }
 
     // Status Filter (Multi-select checkbox supported with Select All)
@@ -192,7 +432,7 @@ export const AdminMovements = ({
           const isMulti = (vehicleTripsMap[p] || 0) >= 2;
           let isLongStay = false;
           if (m.is_active_inside && m.status === 'IN' && m.entry_time) {
-            const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
+            const hours = (now - Date.parse(m.entry_time)) / (1000 * 60 * 60);
             isLongStay = hours >= 4;
           }
 
@@ -211,18 +451,23 @@ export const AdminMovements = ({
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
 
-    // Search Query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toUpperCase().replace(/\s+/g, '');
+    // Debounced Search Query
+    if (debouncedSearchQuery.trim()) {
+      const q = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
+      const rawUpper = debouncedSearchQuery.toUpperCase();
       list = list.filter(m => {
         const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         const r = (m.remarks || m.entry_notes || '').toUpperCase();
-        return p.includes(q) || r.includes(searchQuery.toUpperCase());
+        return p.includes(q) || r.includes(rawUpper);
       });
     }
 
-    return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
-  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, selectedStatuses, teamFilter, searchQuery, vehicleTripsMap]);
+    return [...list].sort((a, b) => {
+      const ta = a.entry_time || '';
+      const tb = b.entry_time || '';
+      return tb > ta ? 1 : tb < ta ? -1 : 0;
+    });
+  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, selectedStatuses, teamFilter, debouncedSearchQuery, vehicleTripsMap]);
 
   // Pagination calculation
   const totalPages = Math.ceil(filteredMovements.length / pageSize) || 1;
@@ -267,7 +512,7 @@ export const AdminMovements = ({
     }
   };
 
-  const handleToggleRow = (id) => {
+  const handleToggleRow = useCallback((id) => {
     setSelectedRowIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -277,7 +522,52 @@ export const AdminMovements = ({
       }
       return next;
     });
-  };
+  }, []);
+
+  const handleStartEditTeam = useCallback((movId, canonicalTeam) => {
+    setEditingTeamRowId(movId);
+    setDraftRowTeam(canonicalTeam);
+  }, []);
+
+  const handleCancelEditTeam = useCallback(() => {
+    setEditingTeamRowId(null);
+  }, []);
+
+  const handleSaveTeamRow = useCallback(async (mov, canonicalTeam) => {
+    if (!assignMovementTeam) return;
+    const nextTeamName = draftRowTeam || canonicalTeam;
+    const targetTeam = teams.find(t => t.name === nextTeamName);
+    setSavingTeamRowId(mov.id);
+    const res = await assignMovementTeam(mov.id, nextTeamName, targetTeam?.id || null);
+    setSavingTeamRowId(null);
+    setEditingTeamRowId(null);
+    if (res?.success) {
+      logAuditEvent({
+        action: 'MOVEMENT_TEAM_UPDATED',
+        target: mov.plate_number,
+        details: `Updated Duty Team from ${canonicalTeam} to ${nextTeamName}.`,
+        severity: 'info'
+      });
+    }
+  }, [assignMovementTeam, draftRowTeam, teams]);
+
+  const handleStartEditMovement = useCallback((mov) => {
+    setEditingMovement(mov);
+    setEditForm({
+      plateNumber: mov.plate_number,
+      team: mov.team_name || mov.team || 'Team 1',
+      entryTime: mov.entry_time ? mov.entry_time.slice(0, 16) : '',
+      exitTime: mov.exit_time ? mov.exit_time.slice(0, 16) : '',
+      remarks: mov.remarks || mov.entry_notes || '',
+      status: mov.status || 'IN'
+    });
+    setEditError(null);
+  }, []);
+
+  const handleRequestDelete = useCallback((id) => {
+    setDeleteError(null);
+    setDeletingId(id);
+  }, []);
 
   const handleSelectAllAcrossPages = () => {
     setSelectedRowIds(new Set(filteredMovements.map(m => m.id)));
@@ -356,7 +646,7 @@ export const AdminMovements = ({
   };
 
   // Handle Quick Force OUT (1-click exit)
-  const handleQuickCheckout = async (mov) => {
+  const handleQuickCheckout = useCallback(async (mov) => {
     if (checkingOutId) return;
     if (!confirm(`Clock OUT vehicle ${mov.plate_number} now?`)) return;
     setCheckingOutId(mov.id);
@@ -383,7 +673,7 @@ export const AdminMovements = ({
     } finally {
       setCheckingOutId(null);
     }
-  };
+  }, [checkingOutId, updateMovement]);
 
   // Handle Manual Entry
   const handleManualInSubmit = async (e) => {
@@ -493,7 +783,7 @@ export const AdminMovements = ({
     setIsDeletingSingle(true);
     setDeleteError(null);
 
-    const mov = movements.find(m => m.id === deletingId);
+    const mov = movementByIdMap.get(deletingId);
     const targetPlate = mov ? mov.plate_number : deletingId;
 
     try {
@@ -524,38 +814,58 @@ export const AdminMovements = ({
 
   // Handle Clear Today's Data
   const handleClearTodayConfirm = async () => {
-    const res = await clearDailyData();
-    if (res.success) {
-      logAuditEvent({
-        action: 'CLEAR_TODAY_EXECUTED',
-        target: `Today (${todayIST})`,
-        details: `Admin cleared today's gate entries strictly after 12:00 AM IST. Yesterday and earlier historical records preserved.`,
-        severity: 'warning'
-      });
-      setIsClearDailyModalOpen(false);
-    } else {
-      alert(res.error || 'Failed to clear daily data.');
+    if (clearDailyLockRef.current) return;
+    clearDailyLockRef.current = true;
+    setIsClearingDaily(true);
+    try {
+      const res = await clearDailyData();
+      if (res.success) {
+        logAuditEvent({
+          action: 'CLEAR_TODAY_EXECUTED',
+          target: `Today (${todayIST})`,
+          details: `Admin cleared today's gate entries strictly after 12:00 AM IST. Yesterday and earlier historical records preserved.`,
+          severity: 'warning'
+        });
+        setSelectedRowIds(new Set());
+        setIsClearDailyModalOpen(false);
+        setDeleteSuccessMsg(`Cleared ${res.count ?? 0} records from today (${todayIST}).`);
+      } else {
+        alert(res.error || 'Failed to clear daily data.');
+      }
+    } finally {
+      setIsClearingDaily(false);
+      clearDailyLockRef.current = false;
     }
   };
 
   // Handle Master Reset All
   const handleResetAllConfirm = async () => {
+    if (resetAllLockRef.current) return;
     if (resetConfirmationText !== 'DELETE ALL') {
       alert('Confirmation phrase does not match. Please type DELETE ALL.');
       return;
     }
-    const res = await resetAllRecords();
-    if (res.success) {
-      logAuditEvent({
-        action: 'MASTER_RESET_EXECUTED',
-        target: 'Database',
-        details: 'Admin performed Master Reset. All movements wiped permanently.',
-        severity: 'danger'
-      });
-      setIsResetAllModalOpen(false);
-      setResetConfirmationText('');
-    } else {
-      alert(res.error || 'Failed to reset all records.');
+    resetAllLockRef.current = true;
+    setIsResettingAll(true);
+    try {
+      const res = await resetAllRecords();
+      if (res.success) {
+        logAuditEvent({
+          action: 'MASTER_RESET_EXECUTED',
+          target: 'Database',
+          details: 'Admin performed Master Reset. All movements wiped permanently.',
+          severity: 'danger'
+        });
+        setSelectedRowIds(new Set());
+        setIsResetAllModalOpen(false);
+        setResetConfirmationText('');
+        setDeleteSuccessMsg('All movement records wiped. Undo snapshot saved.');
+      } else {
+        alert(res.error || 'Failed to reset all records.');
+      }
+    } finally {
+      setIsResettingAll(false);
+      resetAllLockRef.current = false;
     }
   };
 
@@ -976,278 +1286,29 @@ export const AdminMovements = ({
                   </td>
                 </tr>
               ) : (
-                paginatedMovements.map((mov) => {
-                  const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
-                  const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
-                  const isInside = mov.status === 'IN' && mov.is_active_inside;
-                  const tripNum = mov.trip_number || mov.visit_number || 1;
-
-                  let dwell = '-';
-                  let isLongStay = false;
-                  if (mov.entry_time) {
-                    const s = new Date(mov.entry_time).getTime();
-                    const e = mov.exit_time ? new Date(mov.exit_time).getTime() : Date.now();
-                    const diffM = Math.floor((e - s) / (1000 * 60));
-                    dwell = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
-                    if (isInside && diffM >= 240) {
-                      isLongStay = true;
-                    }
-                  }
-
-                  const isRowSelected = selectedRowIds.has(mov.id);
-
-                  return (
-                    <tr key={mov.id} className={`transition ${isRowSelected ? 'bg-amber-500/10 dark:bg-amber-500/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
-                      
-                      {/* Row Checkbox */}
-                      <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                        <input
-                          type="checkbox"
-                          checked={isRowSelected}
-                          onChange={() => handleToggleRow(mov.id)}
-                          className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
-                        />
-                      </td>
-
-                      {/* Plate */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onSelectVehicleHistory(mov.plate_number)}
-                          className="hover:text-amber-500 hover:underline flex items-center space-x-1.5 cursor-pointer text-left"
-                          title="Click to view full visit history"
-                        >
-                          <TipperTruckIcon className="w-4 h-4 text-slate-400" />
-                          <span>{mov.plate_number}</span>
-                        </button>
-                      </td>
-
-                      {/* Team — Non-editable by default; editable only via Edit icon */}
-                      <td className="py-3.5 px-4 whitespace-nowrap text-center">
-                        {(() => {
-                          let canonicalTeam = mov.team_name || mov.team || 'Team 1';
-                          if (canonicalTeam.includes(':')) {
-                            canonicalTeam = canonicalTeam.split(':')[0].trim();
-                          }
-                          const numMatch = canonicalTeam.match(/\d+/);
-                          const compactNum = numMatch ? numMatch[0] : canonicalTeam.replace(/team/i, '').trim() || '1';
-                          const hasTeamInList = teams.some(t => t.name === canonicalTeam);
-
-                          if (assignMovementTeam && editingTeamRowId === mov.id) {
-                            const isSaving = savingTeamRowId === mov.id;
-                            const saveAdminTeam = async () => {
-                              const nextTeamName = draftRowTeam || canonicalTeam;
-                              const targetTeam = teams.find(t => t.name === nextTeamName);
-                              setSavingTeamRowId(mov.id);
-                              const res = await assignMovementTeam(mov.id, nextTeamName, targetTeam?.id || null);
-                              setSavingTeamRowId(null);
-                              setEditingTeamRowId(null);
-                              if (res?.success) {
-                                logAuditEvent({
-                                  action: 'MOVEMENT_TEAM_UPDATED',
-                                  target: mov.plate_number,
-                                  details: `Updated Duty Team from ${canonicalTeam} to ${nextTeamName}.`,
-                                  severity: 'info'
-                                });
-                              }
-                            };
-                            return (
-                              <div
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Escape') {
-                                    setEditingTeamRowId(null);
-                                  }
-                                }}
-                                className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
-                              >
-                                <CustomSelect
-                                  value={draftRowTeam}
-                                  disabled={isSaving}
-                                  onChange={(e) => setDraftRowTeam(e.target.value)}
-                                  className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
-                                  iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
-                                  title={`Select Duty Team for ${mov.plate_number}`}
-                                >
-                                  {!hasTeamInList && (
-                                    <option value={canonicalTeam}>{canonicalTeam}</option>
-                                  )}
-                                  {teams.map(t => (
-                                    <option key={t.id} value={t.name}>
-                                      {t.name}
-                                    </option>
-                                  ))}
-                                </CustomSelect>
-                                <button
-                                  type="button"
-                                  onClick={saveAdminTeam}
-                                  disabled={isSaving}
-                                  className="h-6 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
-                                  title="Save Duty Team"
-                                  aria-label={`Save Duty Team for ${mov.plate_number}`}
-                                >
-                                  <Check className="w-3 h-3 stroke-[3]" />
-                                  <span>Save</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingTeamRowId(null)}
-                                  disabled={isSaving}
-                                  className="h-6 w-6 inline-flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer disabled:opacity-50"
-                                  title="Cancel"
-                                  aria-label={`Cancel Duty Team edit for ${mov.plate_number}`}
-                                >
-                                  <X className="w-3 h-3 stroke-[2.5]" />
-                                </button>
-                              </div>
-                            );
-                          }
-
-                          return (
-                            <div className="inline-flex items-center rounded-lg border overflow-hidden shadow-2xs bg-blue-50/70 dark:bg-slate-800/80 border-blue-200/80 dark:border-slate-700">
-                              <span
-                                className="inline-flex items-center justify-center min-w-[26px] h-7 px-2 text-xs font-black font-mono text-blue-700 dark:text-blue-300"
-                                title={canonicalTeam}
-                              >
-                                {compactNum}
-                              </span>
-                              {assignMovementTeam && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingTeamRowId(mov.id);
-                                    setDraftRowTeam(canonicalTeam);
-                                  }}
-                                  className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
-                                  title={`Edit Duty Team (${canonicalTeam})`}
-                                  aria-label={`Edit Duty Team for ${mov.plate_number}`}
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </td>
-
-                      {/* Trip # */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                        #{tripNum}
-                      </td>
-
-                      {/* IN Time */}
-                      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {inTimeFormatted}
-                      </td>
-
-                      {/* OUT Time */}
-                      <td className="py-3.5 px-4 text-xs whitespace-nowrap">
-                        {mov.exit_time ? (
-                          <span className="text-slate-600 dark:text-slate-400">{outTimeFormatted}</span>
-                        ) : (
-                          <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center space-x-1">
-                            <Clock className="w-3 h-3 animate-spin" />
-                            <span>Pending OUT</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Dwell */}
-                      <td className="py-3.5 px-4 text-xs font-mono font-semibold whitespace-nowrap">
-                        <span className={isLongStay ? 'text-rose-600 font-bold' : 'text-slate-700 dark:text-slate-300'}>
-                          {dwell}
-                        </span>
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        {isInside ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
-                            ● Inside Yard
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-                            ✓ Cleared OUT
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Remarks */}
-                      <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
-                        {mov.remarks || mov.entry_notes || '-'}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end space-x-1.5">
-                          {/* Quick Force OUT Button (Only if inside) */}
-                          {isInside && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickCheckout(mov)}
-                              disabled={checkingOutId === mov.id}
-                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-400 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
-                              title="Force OUT (Clock out now)"
-                            >
-                              {checkingOutId === mov.id ? (
-                                <>
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                  <span>Exiting...</span>
-                                </>
-                              ) : (
-                                <span>Quick OUT</span>
-                              )}
-                            </button>
-                          )}
-
-                          {/* Gate Pass Modal */}
-                          <button
-                            type="button"
-                            onClick={() => onOpenGatePass(mov)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                            title="Generate Gate Pass Slip"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Edit Movement */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMovement(mov);
-                              setEditForm({
-                                plateNumber: mov.plate_number,
-                                team: mov.team_name || mov.team || 'Team 1',
-                                entryTime: mov.entry_time ? mov.entry_time.slice(0, 16) : '',
-                                exitTime: mov.exit_time ? mov.exit_time.slice(0, 16) : '',
-                                remarks: mov.remarks || mov.entry_notes || '',
-                                status: mov.status || 'IN'
-                              });
-                              setEditError(null);
-                            }}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
-                            title="Edit Record"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Delete Movement */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeletingId(mov.id);
-                            }}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                            title="Delete Record"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-
-                    </tr>
-                  );
-                })
+                paginatedMovements.map((mov) => (
+                  <MovementTableRow
+                    key={mov.id}
+                    mov={mov}
+                    isRowSelected={selectedRowIds.has(mov.id)}
+                    teams={teams}
+                    assignMovementTeam={assignMovementTeam}
+                    isEditingTeamRow={editingTeamRowId === mov.id}
+                    draftRowTeam={editingTeamRowId === mov.id ? draftRowTeam : ''}
+                    isSavingTeam={savingTeamRowId === mov.id}
+                    isCheckingOut={checkingOutId === mov.id}
+                    onToggleRow={handleToggleRow}
+                    onSelectVehicleHistory={onSelectVehicleHistory}
+                    onStartEditTeam={handleStartEditTeam}
+                    onDraftRowTeamChange={setDraftRowTeam}
+                    onSaveTeamRow={handleSaveTeamRow}
+                    onCancelEditTeam={handleCancelEditTeam}
+                    onQuickCheckout={handleQuickCheckout}
+                    onOpenGatePass={onOpenGatePass}
+                    onStartEditMovement={handleStartEditMovement}
+                    onRequestDelete={handleRequestDelete}
+                  />
+                ))
               )}
             </tbody>
           </table>
@@ -1510,10 +1571,14 @@ export const AdminMovements = ({
 
       {/* ── BATCH DELETE ALL SELECTED CONFIRMATION MODAL ── */}
       {isDeleteSelectedModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-4">
-              <Trash2 className="w-6 h-6" />
+              {isDeletingSelected ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <Trash2 className="w-6 h-6" />
+              )}
             </div>
             <h3 className="text-base font-black text-center">
               Delete All {selectedRowIds.size} Selected Movements?
@@ -1526,7 +1591,7 @@ export const AdminMovements = ({
               <div className="font-bold text-slate-700 dark:text-slate-300">Selected Lorries Preview:</div>
               <div className="flex flex-wrap gap-1">
                 {Array.from(selectedRowIds).slice(0, 15).map(id => {
-                  const mov = movements.find(m => m.id === id);
+                  const mov = movementByIdMap.get(id);
                   return (
                     <span key={id} className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold">
                       {mov ? mov.plate_number : id}
@@ -1546,7 +1611,7 @@ export const AdminMovements = ({
                 type="button"
                 onClick={() => setIsDeleteSelectedModalOpen(false)}
                 disabled={isDeletingSelected}
-                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                className="flex-1 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
               >
                 Cancel
               </button>
@@ -1575,7 +1640,7 @@ export const AdminMovements = ({
 
       {/* ── DELETE CONFIRMATION MODAL ── */}
       {deletingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-4">
               {isDeletingSingle ? (
@@ -1634,10 +1699,14 @@ export const AdminMovements = ({
 
       {/* ── CLEAR TODAY'S DATA CONFIRMATION MODAL ── */}
       {isClearDailyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto mb-4">
-              <RotateCcw className="w-6 h-6" />
+              {isClearingDaily ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <RotateCcw className="w-6 h-6" />
+              )}
             </div>
             <h3 className="text-base font-black text-center">Clear Today's Data Only?</h3>
             <div className="mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-xs text-amber-800 dark:text-amber-300 space-y-1">
@@ -1655,16 +1724,27 @@ export const AdminMovements = ({
             </div>
             <div className="flex items-center space-x-2 mt-5">
               <button
+                type="button"
+                disabled={isClearingDaily}
                 onClick={() => setIsClearDailyModalOpen(false)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
+                disabled={isClearingDaily}
                 onClick={handleClearTodayConfirm}
-                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black transition shadow-sm"
+                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:bg-amber-300 text-slate-950 rounded-xl text-xs font-black transition shadow-sm cursor-pointer inline-flex items-center justify-center space-x-1.5"
               >
-                Confirm Clear Today
+                {isClearingDaily ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Clearing...</span>
+                  </>
+                ) : (
+                  <span>Confirm Clear Today</span>
+                )}
               </button>
             </div>
           </div>
@@ -1673,10 +1753,14 @@ export const AdminMovements = ({
 
       {/* ── RESET ALL RECORDS MODAL ── */}
       {isResetAllModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle className="w-6 h-6" />
+              {isResettingAll ? (
+                <Loader2 className="w-6 h-6 animate-spin" />
+              ) : (
+                <AlertTriangle className="w-6 h-6" />
+              )}
             </div>
             <h3 className="text-base font-black text-center text-rose-600">MASTER DATABASE RESET</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2">
@@ -1696,23 +1780,34 @@ export const AdminMovements = ({
                 placeholder="DELETE ALL"
                 value={resetConfirmationText}
                 onChange={(e) => setResetConfirmationText(e.target.value)}
+                disabled={isResettingAll}
                 className="w-full px-3 py-2 rounded-xl border border-rose-300 dark:border-rose-900 bg-white dark:bg-slate-800 font-mono font-black text-center text-rose-600 focus:outline-none"
               />
             </div>
 
             <div className="flex items-center space-x-2 mt-5">
               <button
+                type="button"
+                disabled={isResettingAll}
                 onClick={() => { setIsResetAllModalOpen(false); setResetConfirmationText(''); }}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 transition"
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 disabled:opacity-50 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleResetAllConfirm}
-                disabled={resetConfirmationText !== 'DELETE ALL'}
-                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white rounded-xl text-xs font-black transition shadow-sm"
+                disabled={isResettingAll || resetConfirmationText !== 'DELETE ALL'}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white rounded-xl text-xs font-black transition shadow-sm cursor-pointer inline-flex items-center justify-center space-x-1.5"
               >
-                Permanently Wipe All
+                {isResettingAll ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Wiping...</span>
+                  </>
+                ) : (
+                  <span>Permanently Wipe All</span>
+                )}
               </button>
             </div>
           </div>
