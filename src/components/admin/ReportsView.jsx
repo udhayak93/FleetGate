@@ -25,7 +25,8 @@ import {
   getISTDateString, 
   formatISTDisplayDate, 
   calculateDailyReport, 
-  calculateWeeklyReport 
+  calculateWeeklyReport,
+  reconstructArchivedMovements
 } from '../../utils/reportCalculator';
 import { generateDailyReportPDF, generateWeeklyReportPDF } from '../../utils/pdfGenerator';
 import { CustomSelect } from '../common/CustomSelect';
@@ -123,10 +124,15 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     setSelectedDate(getISTDateString(cur));
   };
 
-  // ── Daily Report Calculations for Selected Date ─────────────────────────────
+  // ── Daily Report Calculations for Selected Date (merges live + archived without duplicates)
+  const combinedHistoricalMovements = useMemo(
+    () => reconstructArchivedMovements(savedWeeklySummaries, movements),
+    [savedWeeklySummaries, movements]
+  );
+
   const dailyReport = useMemo(() => {
-    return calculateDailyReport(movements, selectedDate, tripTiers);
-  }, [movements, selectedDate, tripTiers]);
+    return calculateDailyReport(combinedHistoricalMovements, selectedDate, tripTiers);
+  }, [combinedHistoricalMovements, selectedDate, tripTiers]);
 
   // Matching vehicles for clicked trip category in Date-Wise Report History
   const selectedTierVehicles = useMemo(() => {

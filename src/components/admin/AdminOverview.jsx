@@ -17,7 +17,7 @@ import {
   Filter
 } from 'lucide-react';
 import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
-import { formatISTDisplayDate, getISTDateString } from '../../utils/reportCalculator';
+import { formatISTDisplayDate, getISTDateString, reconstructArchivedMovements } from '../../utils/reportCalculator';
 
 function formatMovementISTDate(m) {
   if (m?._istDate) return m._istDate;
@@ -27,6 +27,8 @@ function formatMovementISTDate(m) {
 
 export const AdminOverview = memo(({ 
   movements = [], 
+  weeklySummaries = [],
+  locationFilter = 'ALL',
   teams = [],
   onNavigateToMovements,
   onSelectVehicleHistory,
@@ -570,6 +572,8 @@ export const AdminOverview = memo(({
           {!hideThroughputTrend && (
             <ThroughputTrend7Days
               movements={movements}
+              weeklySummaries={weeklySummaries}
+              locationFilter={locationFilter}
               selectedDate={
                 dateRangePreset === 'PARTICULAR_DATE'
                   ? particularDate
@@ -740,23 +744,41 @@ const THROUGHPUT_BAR_COLORS = [
   'bg-indigo-500'   // Day 7 (Indigo)
 ];
 
-export const ThroughputTrend7Days = memo(({ movements = [], onSelectDate, selectedDate = null, className = '' }) => {
+const IST_WEEKDAY_FMT = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  timeZone: 'Asia/Kolkata'
+});
+const IST_SHORT_DAY_FMT = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'Asia/Kolkata'
+});
+
+export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = [], locationFilter = 'ALL', onSelectDate, selectedDate = null, className = '' }) => {
+  const combinedSourceMovements = useMemo(
+    () => (Array.isArray(weeklySummaries) && weeklySummaries.length > 0
+      ? reconstructArchivedMovements(weeklySummaries, movements, locationFilter)
+      : movements),
+    [weeklySummaries, movements, locationFilter]
+  );
+
   const trend7Days = useMemo(() => {
     const days = [];
     const bucketMap = new Map();
+    const nowMs = Date.now();
     for (let i = 6; i >= 0; i--) {
-      const targetDate = subDays(new Date(), i);
-      const dateStr = format(targetDate, 'yyyy-MM-dd');
-      const label = format(targetDate, 'EEE, d MMM');
+      const dateStr = getISTDateString(nowMs - i * 86400000);
+      const istNoon = new Date(`${dateStr}T12:00:00+05:30`);
+      const label = `${IST_WEEKDAY_FMT.format(istNoon)}, ${IST_SHORT_DAY_FMT.format(istNoon)}`;
       const barColorClass = THROUGHPUT_BAR_COLORS[(6 - i) % THROUGHPUT_BAR_COLORS.length];
-      const entry = { dateStr, label, trips: 0, plates: new Set(), barColorClass };
+      const entry = { dateStr, label, trips: 0, plates: new Set(), legacyUniqueLorries: 0, barColorClass };
       bucketMap.set(dateStr, entry);
       days.push(entry);
     }
 
-    // Single O(N) pass across movements using hoisted formatter
-    for (let j = 0; j < movements.length; j++) {
-      const m = movements[j];
+    // Single O(N) pass across deduplicated live + archived movements
+    for (let j = 0; j < combinedSourceMovements.length; j++) {
+      const m = combinedSourceMovements[j];
       const dStr = formatMovementISTDate(m);
       const bucket = dStr ? bucketMap.get(dStr) : null;
       if (bucket) {
@@ -766,14 +788,30 @@ export const ThroughputTrend7Days = memo(({ movements = [], onSelectDate, select
       }
     }
 
-    return days.map(({ dateStr, label, trips, plates, barColorClass }) => ({
+    // Legacy fallback: if a pre-upgrade weekly summary has daily_breakdown counts for a purged date with no reconstructed records
+    if ((!locationFilter || locationFilter === 'ALL') && Array.isArray(weeklySummaries)) {
+      for (let w = 0; w < weeklySummaries.length; w++) {
+        const dbList = weeklySummaries[w]?.daily_breakdown;
+        if (!Array.isArray(dbList)) continue;
+        for (let k = 0; k < dbList.length; k++) {
+          const dSum = dbList[k];
+          const bucket = dSum?.date ? bucketMap.get(dSum.date) : null;
+          if (bucket && bucket.trips === 0 && dSum.totalTrips > 0) {
+            bucket.trips = dSum.totalTrips;
+            bucket.legacyUniqueLorries = dSum.uniqueVehicles || 0;
+          }
+        }
+      }
+    }
+
+    return days.map(({ dateStr, label, trips, plates, legacyUniqueLorries, barColorClass }) => ({
       dateStr,
       label,
       trips,
-      uniqueLorries: plates.size,
+      uniqueLorries: plates.size > 0 ? plates.size : legacyUniqueLorries,
       barColorClass
     }));
-  }, [movements]);
+  }, [combinedSourceMovements, weeklySummaries, locationFilter]);
 
   const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
 

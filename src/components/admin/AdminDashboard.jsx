@@ -29,6 +29,8 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   const { profile } = useAuth();
   const {
     movements,
+    weeklySummaries = [],
+    historicalMovements = [],
     teams,
     states,
     stats,
@@ -70,6 +72,13 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     return movements.filter(m => (m.location || 'Site A') === locationFilter);
   }, [movements, locationFilter]);
 
+  // Deduplicated live + archived movements for Admin Reports
+  const filteredHistoricalMovements = useMemo(() => {
+    const src = historicalMovements.length > 0 ? historicalMovements : movements;
+    if (locationFilter === 'ALL') return src;
+    return src.filter(m => (m.location || 'Site A') === locationFilter);
+  }, [historicalMovements, movements, locationFilter]);
+
   // Modal / Drawer Selection States
   const [selectedGatePassMovement, setSelectedGatePassMovement] = useState(null);
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
@@ -95,6 +104,8 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {activeTab === 'overview' && (
             <AdminOverview
               movements={filteredLocationMovements}
+              weeklySummaries={weeklySummaries}
+              locationFilter={locationFilter}
               teams={teams}
               onNavigateToMovements={() => {
                 setMovementsDateFilter(null);
@@ -143,7 +154,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {/* TAB 4: REPORTS, ANALYTICS & EXPORTS */}
           {activeTab === 'reports' && (
             <AdminReports
-              movements={filteredLocationMovements}
+              movements={filteredHistoricalMovements}
               teams={teams}
             />
           )}

@@ -14,6 +14,7 @@ function clearSessionDataCaches() {
     localStorage.removeItem('fleetgate_cached_movements');
     localStorage.removeItem('fleetgate_cache_meta');
     localStorage.removeItem('fleetgate_undo_snapshot');
+    localStorage.removeItem('fleetgate_cached_weekly_summaries');
   } catch (_) {}
 }
 

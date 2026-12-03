@@ -439,3 +439,115 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     vehicleSummaries
   };
 }
+
+/**
+ * Reconstructs historical movement rows from archived weekly_summaries and merges them
+ * non-destructively with live movements, preventing duplicate counting across live/archive
+ * boundaries and across overlapping archived week snapshots.
+ */
+export function reconstructArchivedMovements(weeklySummaries = [], liveMovements = [], locationFilter = null) {
+  const normFilter =
+    locationFilter && String(locationFilter).toUpperCase() !== 'ALL'
+      ? (String(locationFilter).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB' ? 'Site B' : 'Site A')
+      : null;
+
+  const baseLive = normFilter
+    ? (liveMovements || []).filter(m => (m.location || 'Site A') === normFilter)
+    : (liveMovements || []);
+
+  if (!Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
+    return baseLive;
+  }
+
+  const seenIds = new Set();
+  const seenCompTimeKeys = new Set();
+  const reconstructedCountByDate = new Map();
+
+  for (let i = 0; i < (liveMovements || []).length; i++) {
+    const m = liveMovements[i];
+    if (!m) continue;
+    if (m.id) seenIds.add(m.id);
+    const compact = normalizePlate(m.compact_plate || m.plate_number || m.vehicle_number || '');
+    const rawIn = m.entry_time || m.in_time || m.created_at;
+    const ms = rawIn ? (typeof rawIn === 'number' ? rawIn : Date.parse(rawIn)) : NaN;
+    if (compact && !isNaN(ms)) {
+      seenCompTimeKeys.add(`${compact}:${ms}`);
+    }
+    const dStr = m._istDate || getISTDateString(rawIn);
+    if (dStr && (!normFilter || (m.location || 'Site A') === normFilter)) {
+      reconstructedCountByDate.set(dStr, (reconstructedCountByDate.get(dStr) || 0) + 1);
+    }
+  }
+
+  const archivedRows = [];
+
+  for (let w = 0; w < weeklySummaries.length; w++) {
+    const summary = weeklySummaries[w];
+    const vehicles = summary?.vehicle_summaries;
+    if (!Array.isArray(vehicles)) continue;
+
+    for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+      const v = vehicles[vIdx];
+      const rawPlate = (v?.plate_number || v?.compact || '').trim();
+      const compact = normalizePlate(v?.compact || rawPlate);
+      const recs = v?.records;
+      if (!Array.isArray(recs)) continue;
+
+      for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+        const rec = recs[rIdx];
+        if (!rec) continue;
+        const entryRaw = rec.entry_time || rec.in_time;
+        const ms = entryRaw ? (typeof entryRaw === 'number' ? entryRaw : Date.parse(entryRaw)) : NaN;
+        if (isNaN(ms)) continue;
+
+        const key = compact ? `${compact}:${ms}` : null;
+        if ((rec.id && seenIds.has(rec.id)) || (key && seenCompTimeKeys.has(key))) {
+          continue;
+        }
+        if (rec.id) seenIds.add(rec.id);
+        if (key) seenCompTimeKeys.add(key);
+
+        const recLoc = String(rec.location || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB'
+          ? 'Site B'
+          : 'Site A';
+        if (normFilter && recLoc !== normFilter) continue;
+
+        const exitRaw = rec.exit_time || rec.out_time || null;
+        const hasExited = Boolean(exitRaw) && rec.status !== 'inside' && rec.status !== 'IN' && rec.is_active_inside !== true;
+        const dStr = getISTDateString(ms);
+        const hr = getISTHour(ms);
+
+        archivedRows.push({
+          id: rec.id || `arch_${compact}_${ms}`,
+          plate_number: rec.plate_number || rawPlate || compact,
+          vehicle_number: rec.plate_number || rawPlate || compact,
+          compact_plate: compact,
+          location: recLoc,
+          entry_time: new Date(ms).toISOString(),
+          in_time: new Date(ms).toISOString(),
+          exit_time: exitRaw,
+          out_time: exitRaw,
+          status: hasExited ? 'OUT' : 'IN',
+          is_active_inside: !hasExited,
+          team: rec.team || 'Team 1',
+          team_name: rec.team_name || rec.team || 'Team 1',
+          wheel_type: rec.wheel_type || rec.vehicle_type || '12 Wheel',
+          vehicle_type: rec.vehicle_type || rec.wheel_type || '12 Wheel Tipper',
+          staff_name: rec.staff_name || 'Gate Staff',
+          remarks: rec.remarks || '',
+          entry_notes: rec.remarks || '',
+          exit_remarks: rec.exit_remarks || '',
+          exit_notes: rec.exit_remarks || '',
+          _istDate: dStr,
+          _istHour: hr,
+          is_archived: true
+        });
+        if (dStr) {
+          reconstructedCountByDate.set(dStr, (reconstructedCountByDate.get(dStr) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  return archivedRows.length > 0 ? [...baseLive, ...archivedRows] : baseLive;
+}

@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext';
 import { isToday } from 'date-fns';
 import { formatLorryNumber } from '../utils/vehicleFormatter';
 import { apiFetch, apiUrl } from '../utils/api';
+import { reconstructArchivedMovements } from '../utils/reportCalculator';
 
 function createClientOpId(prefix = 'op') {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -88,6 +89,7 @@ const LOCAL_CACHE_META_KEY = 'fleetgate_cache_meta';
 const LOCAL_TEAMS_KEY = 'fleetgate_cached_teams';
 const LOCAL_STATES_KEY = 'fleetgate_cached_states';
 const LOCAL_TRIP_TIERS_KEY = 'fleetgate_cached_trip_tiers';
+const LOCAL_WEEKLY_SUMMARIES_KEY = 'fleetgate_cached_weekly_summaries';
 const LOCAL_UNDO_SNAPSHOT_KEY = 'fleetgate_undo_snapshot';
 const LOCAL_OFFLINE_QUEUE_KEY = 'fleetgate_offline_queue';
 const CACHE_SCHEMA_VERSION = 2;
@@ -260,6 +262,20 @@ export const LorryDataProvider = ({ children }) => {
     } catch (_) {}
   }, []);
 
+  // Archived Weekly Summaries (persisted cleanly so 7-Day Trend & Daily Reports never drop archived dates)
+  const [weeklySummaries, setWeeklySummaries] = useState(() => {
+    try {
+      const activeUserRaw = localStorage.getItem('fleetgate_active_user');
+      if (!activeUserRaw) return [];
+      const cached = localStorage.getItem(LOCAL_WEEKLY_SUMMARIES_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
+
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState(() =>
@@ -390,6 +406,13 @@ export const LorryDataProvider = ({ children }) => {
     } catch (_) {}
   }, [tripTiers]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    try {
+      localStorage.setItem(LOCAL_WEEKLY_SUMMARIES_KEY, JSON.stringify(weeklySummaries));
+    } catch (_) {}
+  }, [weeklySummaries, isAuthenticated]);
+
   // ============================================================================
   // SHARED CLOUD FETCH & SYNC (Auth-gated, race-safe, visibility-aware)
   // ============================================================================
@@ -497,15 +520,18 @@ export const LorryDataProvider = ({ children }) => {
       };
 
       const isColdLoad = movementsDigestRef.current === '';
-      const initialLimit = isColdLoad ? 500 : 1500;
+      const initialLimit = isColdLoad ? 1500 : 2000;
 
-      const [resMovements, resTeams, resTiers] = await Promise.all([
+      const [resMovements, resTeams, resTiers, resWeekly] = await Promise.all([
         apiFetch(`/api/movements?limit=${initialLimit}&skip=0`, movFetchOpts).catch(err => ({ ok: false, err })),
         shouldFetchConfig
           ? apiFetch('/api/teams', fetchOpts).catch(err => ({ ok: false, err }))
           : Promise.resolve(null),
         shouldFetchConfig
           ? apiFetch('/api/trip-tiers', fetchOpts).catch(err => ({ ok: false, err }))
+          : Promise.resolve(null),
+        shouldFetchConfig
+          ? apiFetch('/api/reports/weekly', fetchOpts).catch(err => ({ ok: false, err }))
           : Promise.resolve(null)
       ]);
 
@@ -650,6 +676,17 @@ export const LorryDataProvider = ({ children }) => {
             } catch (_) {}
           }
 
+          if (resWeekly && resWeekly.ok) {
+            try {
+              const dWeekly = await resWeekly.json();
+              if (dWeekly.success && Array.isArray(dWeekly.summaries)) {
+                setWeeklySummaries(prev =>
+                  JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                );
+              }
+            } catch (_) {}
+          }
+
           return;
         }
       }
@@ -673,7 +710,7 @@ export const LorryDataProvider = ({ children }) => {
       try {
         const { data: supaData, error: supaError } = await supabase
           .from('lorry_movements')
-          .select('id, lorry_id, plate_number, vehicle_number, driver_name, driver_phone, entry_time, in_time, exit_time, out_time, entry_gate, exit_gate, remarks, entry_notes, exit_notes, status, is_active_inside, visit_number, trip_number, created_at, updated_at')
+          .select('id, lorry_id, plate_number, vehicle_number, location, driver_name, driver_phone, entry_time, in_time, exit_time, out_time, entry_gate, exit_gate, remarks, entry_notes, exit_notes, status, is_active_inside, visit_number, trip_number, created_at, updated_at')
           .order('entry_time', { ascending: false })
           .limit(500);
 
@@ -711,6 +748,7 @@ export const LorryDataProvider = ({ children }) => {
       movementsEtagRef.current = null;
       movementsDigestRef.current = '';
       setMovements([]);
+      setWeeklySummaries([]);
       setIsSyncing(false);
       return;
     }
@@ -1672,6 +1710,12 @@ export const LorryDataProvider = ({ children }) => {
     syncTripTiersToBackend(INITIAL_TRIP_TIERS);
   };
 
+  // Deduplicated live + archived movements for historical reports, 7-day trend, and audit PDFs
+  const historicalMovements = useMemo(
+    () => reconstructArchivedMovements(weeklySummaries, movements),
+    [weeklySummaries, movements]
+  );
+
   // Lorries mock list for directory fallback
   const lorries = useMemo(() => {
     const map = new Map();
@@ -1693,6 +1737,8 @@ export const LorryDataProvider = ({ children }) => {
     <LorryDataContext.Provider
       value={{
         movements,
+        weeklySummaries,
+        historicalMovements,
         activeLorries,
         activeLocation,
         setActiveLocation,

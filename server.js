@@ -422,6 +422,69 @@ function formatISTDisplay(dateInput) {
   }).format(d);
 }
 
+function getISTWeekRange(dStr) {
+  const [y, m, d] = String(dStr || '').split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const utcDay = new Date(Date.UTC(y, m - 1, d));
+  const dow = utcDay.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  const mon = new Date(utcDay.getTime() + diffToMon * 86400000);
+  const sun = new Date(mon.getTime() + 6 * 86400000);
+  const fmt = dt => `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+  const start = fmt(mon);
+  const end = fmt(sun);
+  return { start, end, id: `WEEK_${start}_${end}` };
+}
+
+function extractArchiveRecordsFromSummary(summaryDoc) {
+  if (!summaryDoc || !Array.isArray(summaryDoc.vehicle_summaries)) return [];
+  const extracted = [];
+  for (const v of summaryDoc.vehicle_summaries) {
+    const plate = v.plate_number || v.compact || '';
+    const compact = normalizeVehicle(v.compact || plate);
+    for (const r of (v.records || [])) {
+      const entryIso = r.entry_time || r.in_time;
+      if (!entryIso) continue;
+      extracted.push({
+        id: r.id || `arch_${compact}_${new Date(entryIso).getTime()}`,
+        plate_number: r.plate_number || plate,
+        vehicle_number: r.plate_number || plate,
+        compact_plate: compact,
+        location: normalizeLocation(r.location),
+        entry_time: entryIso,
+        in_time: entryIso,
+        exit_time: r.exit_time || r.out_time || null,
+        out_time: r.exit_time || r.out_time || null,
+        status: r.exit_time || r.out_time ? 'exited' : (r.status || 'exited'),
+        is_active_inside: Boolean(r.is_active_inside && !(r.exit_time || r.out_time)),
+        team: r.team || 'Team 1',
+        team_name: r.team_name || r.team || 'Team 1',
+        wheel_type: r.wheel_type || r.vehicle_type || '12 Wheel',
+        vehicle_type: r.vehicle_type || r.wheel_type || '12 Wheel Tipper',
+        staff_name: r.staff_name || 'Gate Staff',
+        remarks: r.remarks || '',
+        exit_remarks: r.exit_remarks || ''
+      });
+    }
+  }
+  return extracted;
+}
+
+function deduplicateArchivePool(movementsList) {
+  const seen = new Set();
+  const out = [];
+  for (const m of (movementsList || [])) {
+    const rawIn = m.entry_time || m.in_time || m.created_at;
+    const ms = rawIn ? new Date(rawIn).getTime() : NaN;
+    const compact = normalizeVehicle(m.compact_plate || m.plate_number || m.vehicle_number || '');
+    const key = compact && !isNaN(ms) ? `${compact}:${ms}` : m.id;
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(m);
+  }
+  return out;
+}
+
 function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
   const weekMovements = (rawMovements || []).filter(m => {
     const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
@@ -430,12 +493,11 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
 
   // 7 Days breakdown
   const dailyBreakdown = [];
-  const startObj = new Date(weekStartStr + 'T00:00:00+05:30');
+  const startUtcMs = Date.parse(`${weekStartStr}T00:00:00.000Z`);
   for (let i = 0; i < 7; i++) {
-    const cur = new Date(startObj);
-    cur.setDate(startObj.getDate() + i);
-    const curStr = getISTDateStr(cur);
-    const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(cur);
+    const curUtc = new Date(startUtcMs + i * 86400000);
+    const curStr = `${curUtc.getUTCFullYear()}-${String(curUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(curUtc.getUTCDate()).padStart(2, '0')}`;
+    const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${curStr}T00:00:00+05:30`));
 
     const dayMovs = weekMovements.filter(m => getISTDateStr(m.entry_time || m.in_time || m.created_at) === curStr);
     const vMap = {};
@@ -465,7 +527,7 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
     dailyBreakdown.push({
       date: curStr,
       dayName,
-      displayDate: formatISTDisplay(cur),
+      displayDate: formatISTDisplay(`${curStr}T00:00:00+05:30`),
       uniqueVehicles: Object.keys(vMap).length,
       totalTrips: dayMovs.length,
       totalIn,
@@ -475,7 +537,7 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
     });
   }
 
-  // Vehicle-wise weekly breakdown
+  // Vehicle-wise weekly breakdown preserving rich record fields for Daily Reports & PDFs
   const vehicleMap = {};
   weekMovements.forEach(m => {
     const rawPlate = m.plate_number || m.vehicle_number || '';
@@ -491,12 +553,25 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
       };
     }
     const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
+    const hasExited = (m.exit_time || m.out_time) && m.status !== 'inside' && m.status !== 'IN' && !m.is_active_inside;
     vehicleMap[norm].day_counts[dStr] = (vehicleMap[norm].day_counts[dStr] || 0) + 1;
     vehicleMap[norm].total_trips++;
     vehicleMap[norm].records.push({
-      entry_time: m.entry_time,
-      exit_time: m.exit_time,
-      remarks: m.remarks || ''
+      id: m.id || '',
+      plate_number: rawPlate.trim() || norm,
+      compact_plate: norm,
+      location: normalizeLocation(m.location),
+      entry_time: m.entry_time ? new Date(m.entry_time).toISOString() : null,
+      exit_time: m.exit_time ? new Date(m.exit_time).toISOString() : null,
+      status: hasExited ? 'exited' : 'inside',
+      is_active_inside: !hasExited,
+      team: m.team || 'Team 1',
+      team_name: m.team_name || m.team || 'Team 1',
+      wheel_type: m.wheel_type || m.vehicle_type || '12 Wheel',
+      vehicle_type: m.vehicle_type || m.wheel_type || '12 Wheel Tipper',
+      staff_name: m.staff_name || m.created_by || 'Gate Staff',
+      remarks: m.remarks || m.entry_notes || '',
+      exit_remarks: m.exit_remarks || m.exit_notes || ''
     });
   });
 
@@ -515,8 +590,8 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
     week_id: `WEEK_${weekStartStr}_${weekEndStr}`,
     week_start: weekStartStr,
     week_end: weekEndStr,
-    display_start: formatISTDisplay(weekStartStr),
-    display_end: formatISTDisplay(weekEndStr),
+    display_start: formatISTDisplay(`${weekStartStr}T00:00:00+05:30`),
+    display_end: formatISTDisplay(`${weekEndStr}T00:00:00+05:30`),
     total_unique_vehicles: vehicleSummaries.length,
     total_trips: weekMovements.length,
     trip_categories: { trips1, trips2, trips3, trips4, trips5Plus },
@@ -526,7 +601,7 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
   };
 }
 
-// ── Automated Server-side Weekly Data Archival & 7-Day Cleanup ────────────────
+// ── Automated Server-side Weekly Data Archival & Verified 7-Day Cleanup ───────
 async function runWeeklyMaintenance() {
   try {
     lastMaintenanceTime = new Date().toISOString();
@@ -534,84 +609,112 @@ async function runWeeklyMaintenance() {
 
     const now = new Date();
     const todayIST = getISTDateStr(now);
-    // 7-day retention cutoff in IST
+    // Strict 7-day retention cutoff in IST
     const cutoffDateObj = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const cutoffIST = getISTDateStr(cutoffDateObj);
+    const cutoffUtc = new Date(`${cutoffIST}T00:00:00+05:30`);
 
     const allMovements = await movementsCol.find({}).toArray();
 
-    // Group movements by ISO week (Monday-Sunday)
+    // Group movements by IST ISO week (Monday-Sunday)
     const weeksToArchive = new Map();
+    const expiredWeeks = new Set();
     for (const m of allMovements) {
       const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
       if (!dStr) continue;
+      const range = getISTWeekRange(dStr);
+      if (!range) continue;
 
-      const d = new Date(dStr + 'T00:00:00+05:30');
-      const day = d.getDay();
-      const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(d);
-      monday.setDate(diff);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
-
-      const wStart = getISTDateStr(monday);
-      const wEnd = getISTDateStr(sunday);
-      const wId = `WEEK_${wStart}_${wEnd}`;
-
-      // If this week is already completed (wEnd < todayIST), check if it needs archival
-      if (wEnd < todayIST && !weeksToArchive.has(wId)) {
-        weeksToArchive.set(wId, { start: wStart, end: wEnd });
+      if (dStr < cutoffIST) {
+        expiredWeeks.add(range.id);
+      }
+      // Archive completed weeks OR any week containing records past 7-day cutoff
+      if ((range.end < todayIST || dStr < cutoffIST) && !weeksToArchive.has(range.id)) {
+        weeksToArchive.set(range.id, range);
       }
     }
 
     let archivedCount = 0;
+    const verifiedArchivedWeeks = new Set();
     for (const [weekId, range] of weeksToArchive.entries()) {
       const existing = await weeklySummariesCol.findOne({ week_id: weekId });
-      if (!existing) {
-        const summary = computeWeeklySummaryData(range.start, range.end, allMovements);
-        if (summary.total_trips > 0) {
+      // Merge existing archived records with live week movements non-destructively so purged days are never lost
+      const liveInWeek = allMovements.filter(m => {
+        const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
+        return dStr && dStr >= range.start && dStr <= range.end;
+      });
+      const existingRecs = extractArchiveRecordsFromSummary(existing);
+      const combined = deduplicateArchivePool([...liveInWeek, ...existingRecs]);
+      const summary = computeWeeklySummaryData(range.start, range.end, combined);
+
+      if (summary.total_trips > 0) {
+        const shouldSave = !existing || summary.total_trips > existing.total_trips || !existing.vehicle_summaries?.[0]?.records?.[0]?.plate_number;
+        if (shouldSave) {
           await weeklySummariesCol.updateOne(
             { week_id: weekId },
             { $set: summary },
             { upsert: true }
           );
           archivedCount++;
-          console.log(`[Maintenance] Archived weekly summary ${weekId} (${summary.total_trips} trips, ${summary.total_unique_vehicles} vehicles).`);
+        }
+
+        // Verify archive was successfully persisted before permitting deletion of expired rows in this week
+        const verified = await weeklySummariesCol.findOne(
+          { week_id: weekId },
+          { projection: { week_id: 1, total_trips: 1, daily_breakdown: 1 } }
+        );
+        if (verified && verified.total_trips >= summary.total_trips && Array.isArray(verified.daily_breakdown) && verified.daily_breakdown.length > 0) {
+          verifiedArchivedWeeks.add(weekId);
         }
       }
     }
 
-    // ── Safe Cleanup of Expired Daily Records (> 7 days) ──
-    // STRICT SAFETY CONDITIONS:
-    // 1. NEVER delete records with pending OUT status (status == 'inside' || status == 'IN')
-    // 2. NEVER delete records where is_active_inside is true
-    // 3. NEVER delete incomplete transactions (exit_time == null)
-    // 4. NEVER delete weekly summary reports (stored in separate collection)
-    const deletionFilter = {
-      entry_time: { $lt: new Date(cutoffIST + 'T00:00:00+05:30') },
-      status: { $nin: ['inside', 'IN'] },
-      is_active_inside: { $ne: true },
-      exit_time: { $ne: null }
-    };
+    // Build safe deletion filter strictly limited to expired completed records inside VERIFIED archives
+    const eligibleIds = [];
+    let protectedPendingCount = 0;
+    let skippedUnverifiedCount = 0;
+    for (const m of allMovements) {
+      const entryRaw = m.entry_time || m.in_time || m.created_at;
+      if (!entryRaw) continue;
+      const entryDate = new Date(entryRaw);
+      if (isNaN(entryDate.getTime()) || entryDate >= cutoffUtc) continue;
 
-    const protectedPendingCount = await movementsCol.countDocuments({
-      entry_time: { $lt: new Date(cutoffIST + 'T00:00:00+05:30') },
-      $or: [
-        { status: { $in: ['inside', 'IN'] } },
-        { is_active_inside: true },
-        { exit_time: null }
-      ]
-    });
+      const isPending = isMovementActiveInside(m) || !m.exit_time;
+      if (isPending) {
+        protectedPendingCount++;
+        continue;
+      }
 
-    const deleteResult = await movementsCol.deleteMany(deletionFilter);
-    console.log(`[Maintenance] Maintenance complete. Archived ${archivedCount} weeks. Deleted ${deleteResult.deletedCount} expired completed records. Protected ${protectedPendingCount} pending OUT records.`);
+      const dStr = getISTDateStr(entryDate);
+      const range = dStr ? getISTWeekRange(dStr) : null;
+      if (range && verifiedArchivedWeeks.has(range.id)) {
+        eligibleIds.push(m.id);
+      } else {
+        skippedUnverifiedCount++;
+      }
+    }
+
+    let deletedCount = 0;
+    if (eligibleIds.length > 0) {
+      const deleteResult = await movementsCol.deleteMany({
+        id: { $in: eligibleIds },
+        status: { $nin: ['inside', 'IN'] },
+        is_active_inside: { $ne: true },
+        exit_time: { $ne: null }
+      });
+      deletedCount = deleteResult.deletedCount;
+    }
+
+    console.log(`[Maintenance] Complete. Archived/updated ${archivedCount} weeks (${verifiedArchivedWeeks.size} verified). Deleted ${deletedCount} expired completed records. Protected ${protectedPendingCount} pending OUT & ${skippedUnverifiedCount} unverified records.`);
 
     return {
       success: true,
       cutoffDate: cutoffIST,
       archivedWeeksCount: archivedCount,
-      deletedCount: deleteResult.deletedCount,
+      verifiedWeeksCount: verifiedArchivedWeeks.size,
+      deletedCount,
       protectedPendingCount,
+      skippedUnverifiedCount,
       lastMaintenanceTime
     };
   } catch (err) {

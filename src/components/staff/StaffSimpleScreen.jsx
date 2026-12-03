@@ -25,13 +25,14 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
 import { HourlyLorryComparison } from '../admin/HourlyLorryComparison';
-import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
+import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 
 export const StaffSimpleScreen = () => {
   const { 
     movements, 
+    weeklySummaries = [],
     activeLorries = [],
     activeLocation = 'Site A',
     setActiveLocation,
@@ -64,6 +65,11 @@ export const StaffSimpleScreen = () => {
   const siteActiveLorries = useMemo(
     () => (activeLorries || []).filter(m => (m.location || 'Site A') === activeLocation),
     [activeLorries, activeLocation]
+  );
+
+  const siteHistoricalMovements = useMemo(
+    () => reconstructArchivedMovements(weeklySummaries, siteMovements, activeLocation),
+    [weeklySummaries, siteMovements, activeLocation]
   );
 
   // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
@@ -366,15 +372,15 @@ export const StaffSimpleScreen = () => {
   const [dailyReportDate, setDailyReportDate] = useState(todayIST);
   const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
 
-  // Available historical report dates for the active location
+  // Available historical report dates for the active location (live + archived)
   const availableDates = useMemo(() => {
     const set = new Set();
-    (siteMovements || []).forEach(m => {
+    (siteHistoricalMovements || []).forEach(m => {
       const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
       if (d) set.add(d);
     });
     return Array.from(set).sort().reverse();
-  }, [siteMovements]);
+  }, [siteHistoricalMovements]);
 
   const handlePrevReportDay = () => {
     const base = dailyReportDate === 'ALL' ? todayIST : dailyReportDate;
@@ -413,8 +419,8 @@ export const StaffSimpleScreen = () => {
   };
 
   const staffDailyReport = useMemo(() => {
-    return calculateDailyReport(siteMovements, dailyReportDate, tripTiers);
-  }, [siteMovements, dailyReportDate, tripTiers]);
+    return calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers);
+  }, [siteHistoricalMovements, dailyReportDate, tripTiers]);
 
   const handleDownloadStaffDailyPDF = async () => {
     try {
@@ -2058,6 +2064,8 @@ export const StaffSimpleScreen = () => {
             />
             <ThroughputTrend7Days
               movements={siteMovements}
+              weeklySummaries={weeklySummaries}
+              locationFilter={activeLocation}
               selectedDate={selectedRecordsDate}
               onSelectDate={handleThroughputSelectDate}
             />
