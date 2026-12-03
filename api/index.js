@@ -640,7 +640,21 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
         const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
         return dStr && dStr >= range.start && dStr <= range.end;
       });
-      const existingRecs = extractArchiveRecordsFromSummary(existing);
+      const liveDayCounts = new Map();
+      for (const m of liveInWeek) {
+        const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
+        if (dStr) liveDayCounts.set(dStr, (liveDayCounts.get(dStr) || 0) + 1);
+      }
+      const existingDayCounts = new Map();
+      for (const dbItem of (existing?.daily_breakdown || [])) {
+        if (dbItem?.date) existingDayCounts.set(dbItem.date, Number(dbItem.totalTrips || 0));
+      }
+      const existingRecs = extractArchiveRecordsFromSummary(existing).filter(rec => {
+        const dStr = getISTDateStr(rec.entry_time || rec.in_time);
+        const liveCnt = dStr ? (liveDayCounts.get(dStr) || 0) : 0;
+        const existingCnt = dStr ? (existingDayCounts.get(dStr) || 0) : 0;
+        return liveCnt === 0 || liveCnt < existingCnt;
+      });
       const combined = deduplicateArchivePool([...liveInWeek, ...existingRecs]);
       const summary = computeWeeklySummaryData(range.start, range.end, combined);
 
