@@ -206,15 +206,24 @@ const MovementTableRow = React.memo(({
       </td>
 
       <td className="py-3.5 px-4 whitespace-nowrap">
-        {isInside ? (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
-            ● Inside Yard
+        <div className="flex items-center space-x-1.5">
+          {isInside ? (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
+              ● Inside Yard
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+              ✓ Cleared OUT
+            </span>
+          )}
+          <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
+            (mov.location || 'Site A') === 'Site B'
+              ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800'
+              : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+          }`}>
+            {mov.location || 'Site A'}
           </span>
-        ) : (
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
-            ✓ Cleared OUT
-          </span>
-        )}
+        </div>
       </td>
 
       <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
@@ -277,6 +286,7 @@ const MovementTableRow = React.memo(({
 export const AdminMovements = ({
   movements = [],
   teams = [],
+  activeLocationFilter = 'ALL',
   selectedDateFilter = null,
   recordEntry,
   recordExit,
@@ -326,9 +336,11 @@ export const AdminMovements = ({
 
   // Modals
   const [isManualInModalOpen, setIsManualInModalOpen] = useState(false);
+  const defaultManualLoc = activeLocationFilter === 'Site B' ? 'Site B' : 'Site A';
   const [manualInForm, setManualInForm] = useState({
     plateNumber: '',
     team: 'Team 1',
+    location: defaultManualLoc,
     remarks: '',
     entryTime: ''
   });
@@ -373,7 +385,7 @@ export const AdminMovements = ({
 
   // IST Date String for Today
   const todayIST = useMemo(() => {
-    return ADMIN_MOV_IST_DATE_FMT.format(new Date());
+    return getMovementISTDateFast({ entry_time: Date.now() });
   }, []);
 
   const movementByIdMap = useMemo(() => {
@@ -686,8 +698,11 @@ export const AdminMovements = ({
     const entryTime = manualInForm.entryTime ? new Date(manualInForm.entryTime).toISOString() : new Date().toISOString();
 
     try {
+      const targetLoc = manualInForm.location || defaultManualLoc;
       const res = await recordEntry({
         plateNumber: norm,
+        location: targetLoc,
+        entryGate: targetLoc,
         wheelType: '12 Wheel',
         vehicleType: '12 Wheel',
         remarks: manualInForm.remarks.trim(),
@@ -700,11 +715,11 @@ export const AdminMovements = ({
         logAuditEvent({
           action: 'MANUAL_ENTRY_RECORDED',
           target: norm,
-          details: `Admin recorded manual gate IN. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
+          details: `Admin recorded manual gate IN at ${targetLoc}. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
         });
         setIsManualInModalOpen(false);
-        setManualInForm({ plateNumber: '', team: 'Team 1', remarks: '', entryTime: '' });
-        setDeleteSuccessMsg(`Manual IN entry recorded for ${norm}.`);
+        setManualInForm({ plateNumber: '', team: 'Team 1', location: defaultManualLoc, remarks: '', entryTime: '' });
+        setDeleteSuccessMsg(`Manual IN entry recorded for ${norm} (${targetLoc}).`);
       } else {
         setManualInError(res.error || 'Failed to record entry.');
       }
@@ -1389,19 +1404,35 @@ export const AdminMovements = ({
                 />
               </div>
 
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Duty Team Assignment
-                </label>
-                <CustomSelect
-                  value={manualInForm.team}
-                  onChange={(e) => setManualInForm({ ...manualInForm, team: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                >
-                  {teams.filter(t => t.is_active).map(t => (
-                    <option key={t.id} value={t.name}>{t.name} ({t.members || 'Active'})</option>
-                  ))}
-                </CustomSelect>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Duty Team Assignment
+                  </label>
+                  <CustomSelect
+                    value={manualInForm.team}
+                    onChange={(e) => setManualInForm({ ...manualInForm, team: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                  >
+                    {teams.filter(t => t.is_active).map(t => (
+                      <option key={t.id} value={t.name}>{t.name} ({t.members || 'Active'})</option>
+                    ))}
+                  </CustomSelect>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                    Gate Location
+                  </label>
+                  <CustomSelect
+                    value={manualInForm.location || defaultManualLoc}
+                    onChange={(e) => setManualInForm({ ...manualInForm, location: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                  >
+                    <option value="Site A">Site A</option>
+                    <option value="Site B">Site B</option>
+                  </CustomSelect>
+                </div>
               </div>
 
               <div>

@@ -104,6 +104,8 @@ async function connectDB() {
   // Create verified indexes cleanly
   await Promise.all([
     movementsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
+    movementsCol.createIndex({ compact_plate: 1, location: 1, status: 1, exit_time: 1 }).catch(() => {}),
+    movementsCol.createIndex({ location: 1, entry_time: -1 }).catch(() => {}),
     movementsCol.createIndex({ compact_plate: 1, status: 1, exit_time: 1 }).catch(() => {}),
     movementsCol.createIndex({ is_active_inside: 1, exit_time: 1, entry_time: -1 }).catch(() => {}),
     movementsCol.createIndex({ client_op_id: 1 }, { sparse: true }).catch(() => {}),
@@ -289,6 +291,17 @@ function normalizeVehicle(v) {
   return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
 }
 
+function normalizeLocation(val) {
+  const raw = String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2' ? 'Site B' : 'Site A';
+}
+
+function buildLocationFilter(loc) {
+  const normalized = normalizeLocation(loc);
+  if (normalized === 'Site B') return { location: 'Site B' };
+  return { $or: [{ location: 'Site A' }, { location: { $exists: false } }, { location: null }, { location: '' }] };
+}
+
 function isMovementActiveInside(doc) {
   if (!doc) return false;
   const exitTime = doc.exit_time || doc.out_time;
@@ -315,16 +328,22 @@ const ACTIVE_INSIDE_DB_FILTER = {
   ]
 };
 
-async function findActiveInsideMovement(col, rawPlate) {
+async function findActiveInsideMovement(col, rawPlate, location = null) {
   const compactPlate = normalizeVehicle(rawPlate);
   if (!compactPlate || compactPlate.length <= 2) return null;
 
-  // Fast indexed lookup by compact_plate / vehicle_number first
+  const normalizedLoc = location ? normalizeLocation(location) : null;
+  const baseAnd = [
+    ACTIVE_INSIDE_DB_FILTER,
+    { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
+  ];
+  if (normalizedLoc) {
+    baseAnd.push(buildLocationFilter(normalizedLoc));
+  }
+
+  // Fast indexed lookup by compact_plate / location first
   const indexedMatches = await col
-    .find({
-      ...ACTIVE_INSIDE_DB_FILTER,
-      $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }]
-    })
+    .find({ $and: baseAnd })
     .sort({ entry_time: -1 })
     .limit(5)
     .toArray();
@@ -332,17 +351,22 @@ async function findActiveInsideMovement(col, rawPlate) {
   if (validIndexed) return validIndexed;
 
   // Legacy fallback only for records missing normalized compact_plate
+  const legacyAnd = [
+    ACTIVE_INSIDE_DB_FILTER,
+    { compact_plate: { $exists: false } }
+  ];
+  if (normalizedLoc) {
+    legacyAnd.push(buildLocationFilter(normalizedLoc));
+  }
   const legacyActive = await col
-    .find({
-      ...ACTIVE_INSIDE_DB_FILTER,
-      compact_plate: { $exists: false }
-    })
+    .find({ $and: legacyAnd })
     .sort({ entry_time: -1 })
     .limit(50)
     .toArray();
   return (
     legacyActive.find(doc => {
       if (!isMovementActiveInside(doc)) return false;
+      if (normalizedLoc && normalizeLocation(doc.location) !== normalizedLoc) return false;
       return (
         normalizeVehicle(doc.plate_number) === compactPlate ||
         normalizeVehicle(doc.vehicle_number) === compactPlate
@@ -590,6 +614,7 @@ function serializeDoc(doc) {
     out_time: exitTime ? new Date(exitTime).toISOString() : null,
     plate_number: rawPlate,
     vehicle_number: rawPlate,
+    location: normalizeLocation(rest.location),
     is_active_inside: Boolean(isInside),
     status: isInside ? 'inside' : 'exited',
   };
@@ -951,6 +976,10 @@ async function handleAPI(req, res) {
     const filter = {};
     const statusParam = url.searchParams.get('status');
     if (statusParam) filter.status = statusParam;
+    const locParam = url.searchParams.get('location');
+    if (locParam && locParam.toUpperCase() !== 'ALL') {
+      Object.assign(filter, buildLocationFilter(locParam));
+    }
     const q = url.searchParams.get('q');
     if (q) filter.vehicle_number = { $regex: q.toUpperCase().replace(/[^A-Z0-9]/g, ''), $options: 'i' };
     const rawLimit = parseInt(url.searchParams.get('limit') || '2500', 10);
@@ -1006,23 +1035,28 @@ async function handleAPI(req, res) {
     );
   }
 
-  // ── Check Active Inside Status in DB
+  // ── Check Active Inside Status in DB (independent per location)
   if (path_ === '/api/movements/check-inside' && method === 'GET') {
     const rawPlate = url.searchParams.get('plate') || '';
-    const open = await findActiveInsideMovement(movementsCol, rawPlate);
+    const locParam = url.searchParams.get('location');
+    const location = locParam ? normalizeLocation(locParam) : 'Site A';
+    const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
     return json(res, 200, {
       success: true,
+      location,
       isInside: Boolean(open),
       activeMovement: open ? serializeDoc(open) : null
     });
   }
 
-  // ── Vehicle IN (Entry)
+  // ── Vehicle IN (Entry — independent per location)
   if (path_ === '/api/movements/in' && method === 'POST') {
     const body = await readBody(req);
     const rawPlate = body.plate_number || body.plateNumber || body.vehicleNumber || body.vehicle_number || '';
     const compactPlate = normalizeVehicle(rawPlate);
     if (!compactPlate || compactPlate.length <= 2) return json(res, 400, { success: false, error: 'Vehicle number required' });
+
+    const location = normalizeLocation(body.location || body.site || body.entryGate);
 
     const clientOpId = typeof body.client_op_id === 'string' && body.client_op_id.trim()
       ? body.client_op_id.trim()
@@ -1035,12 +1069,12 @@ async function handleAPI(req, res) {
       }
     }
 
-    // Check for open visit (active IN with no OUT timestamp)
-    const open = await findActiveInsideMovement(movementsCol, rawPlate);
+    // Check for open visit at THIS location only (Site A & Site B operate independently)
+    const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
     if (open) {
       return json(res, 409, {
         success: false,
-        error: `${rawPlate.trim()} already inside (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
+        error: `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
       });
     }
 
@@ -1054,6 +1088,7 @@ async function handleAPI(req, res) {
       compact_plate: compactPlate,
       vehicle_number: compactPlate,
       plate_number: rawPlate.trim(),
+      location,
       entry_time: safeEntryDate,
       exit_time: null,
       out_time: null,
@@ -1067,7 +1102,7 @@ async function handleAPI(req, res) {
       team_id: body.team_id || body.teamId || null,
       team_name: (body.team_name || body.teamName || body.team || '').trim() || null,
       team: (body.team || body.team_name || 'Team 1').trim(),
-      entry_gate: body.entryGate || 'Main Gate',
+      entry_gate: body.entryGate || location,
       exit_gate: null,
       status: 'inside',
       is_active_inside: true,
@@ -1079,8 +1114,11 @@ async function handleAPI(req, res) {
 
     const concurrentActive = await movementsCol
       .find({
-        ...ACTIVE_INSIDE_DB_FILTER,
-        $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }]
+        $and: [
+          ACTIVE_INSIDE_DB_FILTER,
+          buildLocationFilter(location),
+          { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
+        ]
       })
       .sort({ created_at: 1, _id: 1 })
       .toArray();
@@ -1089,7 +1127,7 @@ async function handleAPI(req, res) {
       await movementsCol.deleteOne({ id: movement.id });
       return json(res, 409, {
         success: false,
-        error: `${rawPlate.trim()} already inside (concurrent entry rejected)`
+        error: `${rawPlate.trim()} already inside ${location} (concurrent entry rejected)`
       });
     }
 
@@ -1195,6 +1233,7 @@ async function handleAPI(req, res) {
       updateData.team = updateData.team_name;
     }
     if (body.team_id !== undefined) updateData.team_id = body.team_id;
+    if (body.location !== undefined) updateData.location = normalizeLocation(body.location);
     if (body.in_time || body.entry_time) updateData.entry_time = new Date(body.in_time || body.entry_time);
     if (body.out_time || body.exit_time) {
       updateData.exit_time = new Date(body.out_time || body.exit_time);

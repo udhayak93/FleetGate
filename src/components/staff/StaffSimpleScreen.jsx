@@ -33,6 +33,9 @@ export const StaffSimpleScreen = () => {
   const { 
     movements, 
     activeLorries = [],
+    activeLocation = 'Site A',
+    setActiveLocation,
+    siteLocations = ['Site A', 'Site B'],
     teams = [],
     states = [],
     tripTiers = [],
@@ -51,6 +54,17 @@ export const StaffSimpleScreen = () => {
     addTeam
   } = useLorryData();
   const { login, logout, profile, isAdmin } = useAuth();
+
+  // Pure in-memory location scoping (Site A vs Site B): 0 extra network/DB queries
+  const siteMovements = useMemo(
+    () => (movements || []).filter(m => (m.location || 'Site A') === activeLocation),
+    [movements, activeLocation]
+  );
+
+  const siteActiveLorries = useMemo(
+    () => (activeLorries || []).filter(m => (m.location || 'Site A') === activeLocation),
+    [activeLorries, activeLocation]
+  );
 
   // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
   const activeStates = useMemo(() => {
@@ -352,15 +366,15 @@ export const StaffSimpleScreen = () => {
   const [dailyReportDate, setDailyReportDate] = useState(todayIST);
   const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
 
-  // Available historical report dates
+  // Available historical report dates for the active location
   const availableDates = useMemo(() => {
     const set = new Set();
-    (movements || []).forEach(m => {
-      const d = getISTDateString(m.entry_time || m.in_time || m.created_at);
+    (siteMovements || []).forEach(m => {
+      const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
       if (d) set.add(d);
     });
     return Array.from(set).sort().reverse();
-  }, [movements]);
+  }, [siteMovements]);
 
   const handlePrevReportDay = () => {
     const base = dailyReportDate === 'ALL' ? todayIST : dailyReportDate;
@@ -399,8 +413,8 @@ export const StaffSimpleScreen = () => {
   };
 
   const staffDailyReport = useMemo(() => {
-    return calculateDailyReport(movements, dailyReportDate, tripTiers);
-  }, [movements, dailyReportDate, tripTiers]);
+    return calculateDailyReport(siteMovements, dailyReportDate, tripTiers);
+  }, [siteMovements, dailyReportDate, tripTiers]);
 
   const handleDownloadStaffDailyPDF = async () => {
     try {
@@ -450,7 +464,7 @@ export const StaffSimpleScreen = () => {
   const isValidPlate = isValidLorryNumber(lorryNumber);
   const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  // Verify against live database records before displaying duplicate warning
+  // Verify against live database records before displaying duplicate warning (scoped per activeLocation)
   const [dbInsideState, setDbInsideState] = useState(null);
   useEffect(() => {
     if (!isValidPlate || !compactLorryNumber) {
@@ -458,12 +472,14 @@ export const StaffSimpleScreen = () => {
       return;
     }
     let cancelled = false;
-    const activeSnapshotCount = activeLorries.length;
+    const activeSnapshotCount = siteActiveLorries.length;
+    const checkedLocation = activeLocation;
     const timer = setTimeout(async () => {
-      const res = await verifyLorryInsideStatusInDB(lorryNumber);
+      const res = await verifyLorryInsideStatusInDB(lorryNumber, checkedLocation);
       if (!cancelled) {
         setDbInsideState({
           compact: compactLorryNumber,
+          location: checkedLocation,
           isInside: Boolean(res?.isInside),
           activeMovement: res?.activeMovement || null,
           movement: res?.activeMovement || null,
@@ -477,7 +493,7 @@ export const StaffSimpleScreen = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLorries.length, verifyLorryInsideStatusInDB]);
+  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, siteActiveLorries.length, verifyLorryInsideStatusInDB]);
 
   const duplicateCheck = useMemo(() => {
     if (!isValidPlate || !compactLorryNumber) {
@@ -486,16 +502,17 @@ export const StaffSimpleScreen = () => {
     if (
       dbInsideState &&
       dbInsideState.compact === compactLorryNumber &&
-      dbInsideState.activeSnapshotCount === activeLorries.length
+      dbInsideState.location === activeLocation &&
+      dbInsideState.activeSnapshotCount === siteActiveLorries.length
     ) {
       return dbInsideState;
     }
     // Never flash a stale local "Already Inside" warning before DB verification finishes
     return { isInside: false, activeMovement: null, movement: null };
-  }, [isValidPlate, compactLorryNumber, dbInsideState, activeLorries.length]);
+  }, [isValidPlate, compactLorryNumber, activeLocation, dbInsideState, siteActiveLorries.length]);
 
-  // Check trip history for the entered lorry (intimation for 2nd Trip, 3rd Trip, etc.)
-  const tripInfo = getLorryTripInfo(lorryNumber);
+  // Check trip history for the entered lorry at the active location (intimation for 2nd Trip, 3rd Trip, etc.)
+  const tripInfo = getLorryTripInfo(lorryNumber, activeLocation);
 
   // Helper to format timestamp to hh:mm a (e.g. 08:30 AM)
   const formatTime = (isoString) => {
@@ -507,13 +524,13 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Staff Movements Filter: Supports viewing Today, Yesterday, Any Past Date, or All Records
+  // Staff Movements Filter: Supports viewing Today, Yesterday, Any Past Date, or All Records for activeLocation
   const staffDayMovements = useMemo(() => {
     if (selectedRecordsDate === 'ALL') {
-      return movements;
+      return siteMovements;
     }
 
-    return movements.filter(m => {
+    return siteMovements.filter(m => {
       try {
         const entryDate = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
         const isMatch = entryDate === selectedRecordsDate;
@@ -523,7 +540,7 @@ export const StaffSimpleScreen = () => {
         return false;
       }
     });
-  }, [movements, selectedRecordsDate, todayIST]);
+  }, [siteMovements, selectedRecordsDate, todayIST]);
 
   // Breakdown of vehicles by their exact trip counts (1st Trip, 2nd Trip, 3rd Trip, etc.)
   const vehicleTripBreakdown = useMemo(() => {
@@ -698,7 +715,7 @@ export const StaffSimpleScreen = () => {
 
   useEffect(() => {
     setVisibleRowsLimit(50);
-  }, [selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
+  }, [activeLocation, selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
 
   const visibleMovements = useMemo(
     () => displayedMovements.slice(0, visibleRowsLimit),
@@ -716,7 +733,7 @@ export const StaffSimpleScreen = () => {
   // Precompute trip numbers in O(N log N) instead of O(N^2) per rendered row
   const movementTripNumberMap = useMemo(() => {
     const map = new Map();
-    const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (movements || []);
+    const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (siteMovements || []);
     const byPlate = new Map();
     for (let i = 0; i < pool.length; i++) {
       const m = pool[i];
@@ -741,7 +758,7 @@ export const StaffSimpleScreen = () => {
       }
     });
     return map;
-  }, [staffDayMovements, movements]);
+  }, [staffDayMovements, siteMovements]);
 
   // Helper to determine exact trip number for any row in O(1)
   const getMovementTripNumber = (mov) => {
@@ -841,6 +858,8 @@ export const StaffSimpleScreen = () => {
     try {
       const res = await recordEntry({
         plateNumber: normPlate,
+        location: activeLocation,
+        entryGate: activeLocation,
         wheelType: '12 Wheel',
         vehicleType: '12 Wheel',
         remarks: remarks.trim(),
@@ -894,7 +913,8 @@ export const StaffSimpleScreen = () => {
       const res = await recordExit({
         movementId: movement.id,
         plateNumber: exitedPlate,
-        exitGate: 'Main Gate',
+        location: movement.location || activeLocation,
+        exitGate: movement.location || activeLocation,
         exitTime: exactMobileExitIso,
       });
 
@@ -938,7 +958,7 @@ export const StaffSimpleScreen = () => {
       
       {/* Top Header */}
       <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 safe-top shadow-xs transition-colors">
-        <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex items-center justify-between">
+        <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-500/40 flex items-center justify-center text-white shadow-md shadow-emerald-950/20">
               <TipperTruckIcon className="w-5 h-5 text-emerald-300" />
@@ -958,8 +978,40 @@ export const StaffSimpleScreen = () => {
             </div>
           </div>
 
-          {/* Top Right: Theme Toggle + Staff Profile / Logout */}
+          {/* Top Right: Site Location Switcher + Theme Toggle + Staff Profile / Logout */}
           <div className="flex items-center space-x-2">
+            {/* Zero-refetch Site A / Site B Pill Switcher */}
+            <div
+              role="group"
+              aria-label="Select Gate Location"
+              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+            >
+              {siteLocations.map((loc) => {
+                const isSelected = activeLocation === loc;
+                return (
+                  <button
+                    key={loc}
+                    type="button"
+                    onClick={() => {
+                      if (loc !== activeLocation) {
+                        setErrorMsg(null);
+                        setLastSavedInTime(null);
+                        setLastSavedOutTime(null);
+                        setActiveLocation?.(loc);
+                      }
+                    }}
+                    className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                      isSelected
+                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {loc}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Light / Dark Mode Toggle */}
             <ThemeToggle className="w-9 h-9" />
 
@@ -1464,7 +1516,7 @@ export const StaffSimpleScreen = () => {
                     {duplicateCheck.isInside ? (
                       <span>RECORD OUT — {lorryNumber} (Ready to Exit)</span>
                     ) : (
-                      <span>RECORD OUT ({activeLorries.length} Inside)</span>
+                      <span>RECORD OUT ({siteActiveLorries.length} Inside)</span>
                     )}
                   </>
                 )}
@@ -1481,7 +1533,7 @@ export const StaffSimpleScreen = () => {
             ========================================================================= */}
         <div id="staff-executive-dashboard">
           <AdminOverview
-            movements={movements}
+            movements={siteMovements}
             teams={teams}
             selectedDate={selectedRecordsDate}
             onNavigateToMovements={scrollToLorryRecords}
@@ -1771,7 +1823,7 @@ export const StaffSimpleScreen = () => {
                                 onClick={() => setSelectedRecordsDate('ALL')}
                                 className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs border border-slate-200 dark:border-slate-700 transition active:scale-95"
                               >
-                                <span>View All Records ({movements.length})</span>
+                                <span>View All Records ({siteMovements.length})</span>
                               </button>
                             </div>
                           )}
@@ -2005,7 +2057,7 @@ export const StaffSimpleScreen = () => {
               selectedTripFilter={selectedTripFilter}
             />
             <ThroughputTrend7Days
-              movements={movements}
+              movements={siteMovements}
               selectedDate={selectedRecordsDate}
               onSelectDate={handleThroughputSelectDate}
             />
@@ -2021,7 +2073,7 @@ export const StaffSimpleScreen = () => {
         {/* =========================================================================
             HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
             ========================================================================= */}
-        <HourlyLorryComparison movements={movements} />
+        <HourlyLorryComparison movements={siteMovements} />
 
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
@@ -2290,9 +2342,9 @@ export const StaffSimpleScreen = () => {
                   <ArrowUpRight className="w-5 h-5" />
                 </span>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Vehicle OUT</h3>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Vehicle OUT ({activeLocation})</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {activeLorries.length} vehicle{activeLorries.length === 1 ? '' : 's'} currently inside facility
+                    {siteActiveLorries.length} vehicle{siteActiveLorries.length === 1 ? '' : 's'} currently inside {activeLocation}
                   </p>
                 </div>
               </div>
@@ -2307,7 +2359,7 @@ export const StaffSimpleScreen = () => {
               </button>
             </div>
 
-            {activeLorries.length > 3 && (
+            {siteActiveLorries.length > 3 && (
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -2321,12 +2373,12 @@ export const StaffSimpleScreen = () => {
             )}
 
             <div className="max-h-64 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
-              {activeLorries.length === 0 ? (
+              {siteActiveLorries.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No vehicles are currently inside.
+                  No vehicles are currently inside {activeLocation}.
                 </div>
               ) : (
-                activeLorries
+                siteActiveLorries
                   .filter(m => !quickOutSearch.trim() || (m.plate_number || '').toLowerCase().includes(quickOutSearch.toLowerCase().replace(/\s+/g, '')))
                   .map(mov => (
                     <div

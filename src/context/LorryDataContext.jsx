@@ -33,6 +33,12 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
+export const SITE_LOCATIONS = ['Site A', 'Site B'];
+
+export function normalizeSiteLocation(val) {
+  const raw = String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2' ? 'Site B' : 'Site A';
+}
 
 function normalizeMovementRecord(m) {
   if (!m) return null;
@@ -65,6 +71,7 @@ function normalizeMovementRecord(m) {
     plate_number: rawPlate,
     vehicle_number: rawPlate,
     compact_plate: normalizeCompactPlate(rawPlate || m.compact_plate),
+    location: normalizeSiteLocation(m.location),
     _istDate,
     _istHour,
     is_active_inside: Boolean(isInside),
@@ -73,6 +80,8 @@ function normalizeMovementRecord(m) {
 }
 
 const LorryDataContext = createContext(undefined);
+
+const LOCAL_ACTIVE_LOCATION_KEY = 'fleetgate_active_location';
 
 const LOCAL_CACHE_KEY = 'fleetgate_cached_movements';
 const LOCAL_CACHE_META_KEY = 'fleetgate_cache_meta';
@@ -232,6 +241,24 @@ export const LorryDataProvider = ({ children }) => {
     } catch (_) {}
     return INITIAL_TRIP_TIERS;
   });
+
+  // Active Gate Site Location ('Site A' | 'Site B'), persisted per device without triggering API refetches
+  const [activeLocation, setActiveLocationState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_ACTIVE_LOCATION_KEY);
+      return saved ? normalizeSiteLocation(saved) : 'Site A';
+    } catch {
+      return 'Site A';
+    }
+  });
+
+  const setActiveLocation = useCallback((nextLoc) => {
+    const normalized = normalizeSiteLocation(nextLoc);
+    setActiveLocationState(normalized);
+    try {
+      localStorage.setItem(LOCAL_ACTIVE_LOCATION_KEY, normalized);
+    } catch (_) {}
+  }, []);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -743,15 +770,17 @@ export const LorryDataProvider = ({ children }) => {
     return movements.filter(m => isMovementActiveInside(m));
   }, [movements]);
 
-  // Check if a lorry is currently inside (active IN record with no OUT timestamp)
-  const checkLorryInsideStatus = useCallback((plateNumber) => {
+  // Check if a lorry is currently inside at the given location (independent per Site A / Site B)
+  const checkLorryInsideStatus = useCallback((plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
       return { isInside: false, activeMovement: null, movement: null };
     }
+    const targetLoc = normalizeSiteLocation(location);
 
     const active = movements.find(m => {
       if (!isMovementActiveInside(m)) return false;
+      if ((m.location || 'Site A') !== targetLoc) return false;
       return (
         normalizeCompactPlate(m.plate_number) === compact ||
         normalizeCompactPlate(m.vehicle_number) === compact ||
@@ -764,27 +793,29 @@ export const LorryDataProvider = ({ children }) => {
       activeMovement: active || null,
       movement: active || null
     };
-  }, [movements]);
+  }, [movements, activeLocation]);
 
-  // Authoritative live DB check (MongoDB API -> Supabase fallback -> local normalized fallback)
-  const verifyLorryInsideStatusInDB = useCallback(async (plateNumber) => {
+  // Authoritative live DB check (MongoDB API -> Supabase fallback -> local normalized fallback), scoped per location
+  const verifyLorryInsideStatusInDB = useCallback(async (plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
       return { isInside: false, activeMovement: null, movement: null, verifiedFromDB: true };
     }
+    const targetLoc = normalizeSiteLocation(location);
 
     try {
-      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}`);
+      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}`);
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
           const isInside = Boolean(data.isInside && active && isMovementActiveInside(active));
           if (!isInside) {
-            // Reconcile stale local cache if local state still marked this lorry inside
+            // Reconcile stale local cache if local state still marked this lorry inside at this location
             const hadStaleLocal = movements.some(
               m =>
                 isMovementActiveInside(m) &&
+                (m.location || 'Site A') === targetLoc &&
                 (normalizeCompactPlate(m.plate_number) === compact ||
                   normalizeCompactPlate(m.vehicle_number) === compact)
             );
@@ -808,13 +839,14 @@ export const LorryDataProvider = ({ children }) => {
       try {
         const { data: openRows, error } = await supabase
           .from('lorry_movements')
-          .select('id, lorry_id, plate_number, vehicle_number, entry_time, in_time, exit_time, out_time, status, is_active_inside, remarks')
+          .select('id, lorry_id, plate_number, vehicle_number, location, entry_time, in_time, exit_time, out_time, status, is_active_inside, remarks')
           .eq('is_active_inside', true)
           .is('exit_time', null);
 
         if (!error && Array.isArray(openRows)) {
           const matchedRow = openRows.find(row => {
             if (!isMovementActiveInside(row)) return false;
+            if (normalizeSiteLocation(row.location) !== targetLoc) return false;
             return (
               normalizeCompactPlate(row.plate_number) === compact ||
               normalizeCompactPlate(row.vehicle_number) === compact
@@ -831,19 +863,21 @@ export const LorryDataProvider = ({ children }) => {
       } catch (_) {}
     }
 
-    const fallback = checkLorryInsideStatus(plateNumber);
+    const fallback = checkLorryInsideStatus(plateNumber, targetLoc);
     return { ...fallback, verifiedFromDB: false };
-  }, [movements, isConfigured, refreshData, checkLorryInsideStatus]);
+  }, [movements, activeLocation, isConfigured, refreshData, checkLorryInsideStatus]);
 
-  // Calculate trip count today for intimating 2nd trip, 3rd trip
-  const getLorryTripInfo = useCallback((plateNumber) => {
+  // Calculate trip count today at target location for intimating 2nd trip, 3rd trip
+  const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
     const raw = (plateNumber || '').trim().toUpperCase();
     const compact = raw.replace(/\s+/g, '');
     if (!compact || compact === 'TN') {
       return { totalTrips: 0, nextTripNumber: 1, isReturning: false, previousMovements: [] };
     }
+    const targetLoc = normalizeSiteLocation(location);
 
     const matched = movements.filter(m => {
+      if ((m.location || 'Site A') !== targetLoc) return false;
       const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
       return p === compact && (isToday(new Date(m.in_time || m.entry_time)));
     });
@@ -858,7 +892,7 @@ export const LorryDataProvider = ({ children }) => {
       isReturning,
       previousMovements: matched
     };
-  }, [movements]);
+  }, [movements, activeLocation]);
 
   // Stats
   const stats = useMemo(() => {
@@ -903,14 +937,15 @@ export const LorryDataProvider = ({ children }) => {
     const rawPlate = data.plateNumber || data.vehicle_number || '';
     const normPlate = formatLorryNumber(rawPlate) || rawPlate.trim().toUpperCase();
     const compactPlate = normalizeCompactPlate(normPlate);
+    const targetLoc = normalizeSiteLocation(data.location || activeLocation);
 
     if (!normPlate || compactPlate.length <= 2) {
       return { success: false, error: 'Vehicle number is required.' };
     }
 
-    const opKey = `in:${compactPlate}`;
+    const opKey = `in:${compactPlate}:${targetLoc}`;
     if (inFlightOpsRef.current.has(opKey)) {
-      return { success: false, error: 'Entry submission already in progress for this vehicle.' };
+      return { success: false, error: `Entry submission already in progress for this vehicle at ${targetLoc}.` };
     }
     inFlightOpsRef.current.add(opKey);
 
@@ -918,7 +953,7 @@ export const LorryDataProvider = ({ children }) => {
     setIsSyncing(true);
 
     try {
-      // Send directly to authoritative cloud API (executes server-side active-IN + concurrency guard)
+      // Send directly to authoritative cloud API (executes location-scoped active-IN + concurrency guard)
       const res = await apiFetch('/api/movements/in', {
         method: 'POST',
         headers: {
@@ -931,6 +966,8 @@ export const LorryDataProvider = ({ children }) => {
           plateNumber: normPlate,
           vehicle_number: normPlate,
           vehicleNumber: normPlate,
+          location: targetLoc,
+          entryGate: data.entryGate || targetLoc,
           wheel_type: data.wheelType || data.wheel_type || '12 Wheel',
           vehicle_type: data.vehicleType || data.vehicle_type || '12 Wheel',
           driver_name: (data.driverName || data.driver_name || '').trim(),
@@ -965,12 +1002,12 @@ export const LorryDataProvider = ({ children }) => {
     } catch (err) {
       console.error('[Record IN] Error:', err);
       // Never silently drop a failed network IN operation: queue idempotently for replay
-      const localCheck = checkLorryInsideStatus(normPlate);
+      const localCheck = checkLorryInsideStatus(normPlate, targetLoc);
       if (localCheck.isInside) {
         setIsSyncing(false);
         return {
           success: false,
-          error: `Duplicate active IN: Vehicle ${normPlate} is already marked inside locally.`
+          error: `Duplicate active IN: Vehicle ${normPlate} is already marked inside ${targetLoc} locally.`
         };
       }
       const pendingMov = normalizeMovementRecord({
@@ -979,6 +1016,8 @@ export const LorryDataProvider = ({ children }) => {
         plate_number: normPlate,
         vehicle_number: compactPlate,
         compact_plate: compactPlate,
+        location: targetLoc,
+        entry_gate: targetLoc,
         entry_time: data.entryTime || new Date().toISOString(),
         exit_time: null,
         out_time: null,
@@ -1000,6 +1039,8 @@ export const LorryDataProvider = ({ children }) => {
           plateNumber: normPlate,
           vehicle_number: normPlate,
           vehicleNumber: normPlate,
+          location: targetLoc,
+          entryGate: targetLoc,
           wheel_type: data.wheelType || data.wheel_type || '12 Wheel',
           vehicle_type: data.vehicleType || data.vehicle_type || '12 Wheel',
           driver_name: (data.driverName || data.driver_name || '').trim(),
@@ -1058,6 +1099,7 @@ export const LorryDataProvider = ({ children }) => {
           plate_number: rawPlate,
           vehicle_number: rawPlate,
           exitTime: data.exitTime,
+          exitGate: data.exitGate || data.location || activeLocation,
           staff_name: profile?.full_name || profile?.name || 'Gate Security Staff',
           remarks: (data.exitRemarks || data.exitNotes || data.remarks || '').trim()
         })
@@ -1131,7 +1173,8 @@ export const LorryDataProvider = ({ children }) => {
           in_time: updatedFields.entry_time || updatedFields.in_time,
           out_time: updatedFields.exit_time || updatedFields.out_time,
           team_name: updatedFields.team_name,
-          team_id: updatedFields.team_id
+          team_id: updatedFields.team_id,
+          ...(updatedFields.location ? { location: normalizeSiteLocation(updatedFields.location) } : {})
         })
       });
 
@@ -1625,6 +1668,9 @@ export const LorryDataProvider = ({ children }) => {
       value={{
         movements,
         activeLorries,
+        activeLocation,
+        setActiveLocation,
+        siteLocations: SITE_LOCATIONS,
         lorries,
         teams,
         states,

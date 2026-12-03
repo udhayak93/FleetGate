@@ -1,5 +1,5 @@
 // src/components/admin/AdminDashboard.jsx
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
 import { AdminHeader } from './AdminHeader';
@@ -62,6 +62,13 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
   const [activeTab, setActiveTab] = useState('overview');
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
+  const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
+
+  // Pure in-memory filter for zero-latency switching across Site A, Site B, or All Sites
+  const filteredLocationMovements = useMemo(() => {
+    if (locationFilter === 'ALL') return movements;
+    return movements.filter(m => (m.location || 'Site A') === locationFilter);
+  }, [movements, locationFilter]);
 
   // Modal / Drawer Selection States
   const [selectedGatePassMovement, setSelectedGatePassMovement] = useState(null);
@@ -75,7 +82,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenStaffView={onOpenStaffView}
-        movements={movements}
+        movements={filteredLocationMovements}
+        locationFilter={locationFilter}
+        onLocationFilterChange={setLocationFilter}
         onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
       />
 
@@ -85,7 +94,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
           {activeTab === 'overview' && (
             <AdminOverview
-              movements={movements}
+              movements={filteredLocationMovements}
               teams={teams}
               onNavigateToMovements={() => {
                 setMovementsDateFilter(null);
@@ -103,8 +112,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {/* TAB 2: GATE MOVEMENTS & LIVE YARD OPERATIONS */}
           {activeTab === 'movements' && (
             <AdminMovements
-              movements={movements}
+              movements={filteredLocationMovements}
               teams={teams}
+              activeLocationFilter={locationFilter}
               selectedDateFilter={movementsDateFilter}
               recordEntry={recordEntry}
               recordExit={recordExit}
@@ -125,7 +135,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {/* TAB 3: CENTRALISED VEHICLE REGISTRY */}
           {activeTab === 'vehicles' && (
             <AdminVehicleRegistry
-              movements={movements}
+              movements={filteredLocationMovements}
               onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
             />
           )}
@@ -133,7 +143,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {/* TAB 4: REPORTS, ANALYTICS & EXPORTS */}
           {activeTab === 'reports' && (
             <AdminReports
-              movements={movements}
+              movements={filteredLocationMovements}
               teams={teams}
             />
           )}
@@ -142,7 +152,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {activeTab === 'states' && (
             <AdminStates
               states={states}
-              movements={movements}
+              movements={filteredLocationMovements}
               addState={addState}
               updateState={updateState}
               deleteState={deleteState}
@@ -158,7 +168,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               addTripTier={addTripTier}
               deleteTripTier={deleteTripTier}
               resetTripTiers={resetTripTiers}
-              movements={movements}
+              movements={filteredLocationMovements}
             />
           )}
 
