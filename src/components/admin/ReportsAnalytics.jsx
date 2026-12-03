@@ -7,8 +7,6 @@ import {
   Building,
   CheckCircle2
 } from 'lucide-react';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 
 export const ReportsAnalytics = () => {
@@ -30,7 +28,11 @@ export const ReportsAnalytics = () => {
     purposeCounts[p] = (purposeCounts[p] || 0) + 1;
   });
 
-  const handleGeneratePDF = () => {
+  const handleGeneratePDF = async () => {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable')
+    ]);
     const doc = new jsPDF();
 
     doc.setFillColor(15, 23, 42);

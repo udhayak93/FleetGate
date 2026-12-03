@@ -4,14 +4,55 @@
  * distinct trip-wise counts, vehicle grouping, and weekly summaries.
  */
 
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit'
+});
+
+const IST_TIME_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true
+});
+
+const IST_DISPLAY_DATE_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric'
+});
+
+const IST_OFFSET_MS = 19800000; // Fixed UTC+05:30 (no DST)
+
 /**
  * Returns YYYY-MM-DD string in Indian Standard Time (Asia/Kolkata)
  */
 export function getISTDateString(dateInput) {
   if (!dateInput) return '';
-  const d = new Date(dateInput);
-  if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
+  const ms = typeof dateInput === 'number'
+    ? dateInput
+    : (dateInput instanceof Date ? dateInput.getTime() : Date.parse(dateInput));
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns hour (0-23) in Indian Standard Time (Asia/Kolkata)
+ */
+export function getISTHour(dateInput) {
+  if (!dateInput) return -1;
+  const ms = typeof dateInput === 'number'
+    ? dateInput
+    : (dateInput instanceof Date ? dateInput.getTime() : Date.parse(dateInput));
+  if (isNaN(ms)) return -1;
+  return new Date(ms + IST_OFFSET_MS).getUTCHours();
 }
 
 /**
@@ -21,12 +62,7 @@ export function formatISTTime(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  return IST_TIME_FORMATTER.format(d);
 }
 
 /**
@@ -36,14 +72,7 @@ export function formatISTDateTime(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return '';
-  const datePart = d.toLocaleDateString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
-  const timePart = formatISTTime(dateInput);
-  return `${datePart}, ${timePart}`;
+  return `${IST_DISPLAY_DATE_FORMATTER.format(d)}, ${IST_TIME_FORMATTER.format(d)}`;
 }
 
 /**
@@ -53,12 +82,7 @@ export function formatISTDisplayDate(dateInput) {
   if (!dateInput) return '';
   const d = new Date(dateInput);
   if (isNaN(d.getTime())) return String(dateInput);
-  return d.toLocaleDateString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  });
+  return IST_DISPLAY_DATE_FORMATTER.format(d);
 }
 
 /**
@@ -414,4 +438,161 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     },
     vehicleSummaries
   };
+}
+
+/**
+ * Reconstructs historical movement rows from archived weekly_summaries and merges them
+ * non-destructively with live movements, preventing duplicate counting across live/archive
+ * boundaries and across overlapping archived week snapshots.
+ */
+export function reconstructArchivedMovements(weeklySummaries = [], liveMovements = [], locationFilter = null) {
+  const normFilter =
+    locationFilter && String(locationFilter).toUpperCase() !== 'ALL'
+      ? (String(locationFilter).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB' ? 'Site B' : 'Site A')
+      : null;
+
+  const baseLive = normFilter
+    ? (liveMovements || []).filter(m => (m.location || 'Site A') === normFilter)
+    : (liveMovements || []);
+
+  if (!Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
+    return baseLive;
+  }
+
+  const seenIds = new Set();
+  const seenCompTimeKeys = new Set();
+  const liveCountByAllDates = new Map();
+
+  for (let i = 0; i < (liveMovements || []).length; i++) {
+    const m = liveMovements[i];
+    if (!m) continue;
+    if (m.id) seenIds.add(m.id);
+    const compact = normalizePlate(m.compact_plate || m.plate_number || m.vehicle_number || '');
+    const rawIn = m.entry_time || m.in_time || m.created_at;
+    const ms = rawIn ? (typeof rawIn === 'number' ? rawIn : Date.parse(rawIn)) : NaN;
+    if (compact && !isNaN(ms)) {
+      seenCompTimeKeys.add(`${compact}:${ms}`);
+    }
+    const dStr = m._istDate || getISTDateString(rawIn);
+    if (dStr) {
+      liveCountByAllDates.set(dStr, (liveCountByAllDates.get(dStr) || 0) + 1);
+    }
+  }
+
+  // Process newest archived snapshots first so edited/re-generated weeks supersede stale legacy snapshots
+  const orderedSummaries = [...weeklySummaries].sort((a, b) => {
+    const ta = Date.parse(a?.archived_at || a?.generated_at || '') || 0;
+    const tb = Date.parse(b?.archived_at || b?.generated_at || '') || 0;
+    if (tb !== ta) return tb - ta;
+    return String(b?.week_end || '').localeCompare(String(a?.week_end || ''));
+  });
+
+  // Compute expected total trips per date from the newest summary covering that date
+  const expectedCountByDate = new Map();
+  for (let w = 0; w < orderedSummaries.length; w++) {
+    const summary = orderedSummaries[w];
+    if (Array.isArray(summary?.daily_breakdown) && summary.daily_breakdown.length > 0) {
+      for (let i = 0; i < summary.daily_breakdown.length; i++) {
+        const d = summary.daily_breakdown[i];
+        if (d?.date && !expectedCountByDate.has(d.date)) {
+          expectedCountByDate.set(d.date, Number(d.totalTrips || 0));
+        }
+      }
+    } else if (Array.isArray(summary?.vehicle_summaries)) {
+      const localCounts = new Map();
+      for (let vIdx = 0; vIdx < summary.vehicle_summaries.length; vIdx++) {
+        const recs = summary.vehicle_summaries[vIdx]?.records || [];
+        for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+          const entryRaw = recs[rIdx]?.entry_time || recs[rIdx]?.in_time;
+          const dStr = entryRaw ? getISTDateString(entryRaw) : '';
+          if (dStr) localCounts.set(dStr, (localCounts.get(dStr) || 0) + 1);
+        }
+      }
+      for (const [dStr, cnt] of localCounts.entries()) {
+        if (!expectedCountByDate.has(dStr)) expectedCountByDate.set(dStr, cnt);
+      }
+    }
+  }
+
+  const archivedCountAllDates = new Map();
+  const archivedRows = [];
+
+  for (let w = 0; w < orderedSummaries.length; w++) {
+    const summary = orderedSummaries[w];
+    const vehicles = summary?.vehicle_summaries;
+    if (!Array.isArray(vehicles)) continue;
+
+    for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+      const v = vehicles[vIdx];
+      const rawPlate = (v?.plate_number || v?.compact || '').trim();
+      const compact = normalizePlate(v?.compact || rawPlate);
+      const recs = v?.records;
+      if (!Array.isArray(recs)) continue;
+
+      for (let rIdx = 0; rIdx < recs.length; rIdx++) {
+        const rec = recs[rIdx];
+        if (!rec) continue;
+        const entryRaw = rec.entry_time || rec.in_time;
+        const ms = entryRaw ? (typeof entryRaw === 'number' ? entryRaw : Date.parse(entryRaw)) : NaN;
+        if (isNaN(ms)) continue;
+
+        const dStr = getISTDateString(ms);
+        const liveForDate = liveCountByAllDates.get(dStr) || 0;
+        const archForDate = archivedCountAllDates.get(dStr) || 0;
+        const expectedForDate = expectedCountByDate.get(dStr);
+        // If live DB + already-reconstructed rows already fulfill this date's expected count,
+        // do not inject stale pre-edit records from an older overlapping weekly archive snapshot.
+        if (dStr && expectedForDate !== undefined && (liveForDate + archForDate) >= expectedForDate) {
+          continue;
+        }
+
+        const key = compact ? `${compact}:${ms}` : null;
+        if ((rec.id && seenIds.has(rec.id)) || (key && seenCompTimeKeys.has(key))) {
+          continue;
+        }
+        if (rec.id) seenIds.add(rec.id);
+        if (key) seenCompTimeKeys.add(key);
+        if (dStr) {
+          archivedCountAllDates.set(dStr, archForDate + 1);
+        }
+
+        const recLoc = String(rec.location || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB'
+          ? 'Site B'
+          : 'Site A';
+        if (normFilter && recLoc !== normFilter) continue;
+
+        const exitRaw = rec.exit_time || rec.out_time || null;
+        const hasExited = Boolean(exitRaw) && rec.status !== 'inside' && rec.status !== 'IN' && rec.is_active_inside !== true;
+        const hr = getISTHour(ms);
+
+        archivedRows.push({
+          id: rec.id || `arch_${compact}_${ms}`,
+          plate_number: rec.plate_number || rawPlate || compact,
+          vehicle_number: rec.plate_number || rawPlate || compact,
+          compact_plate: compact,
+          location: recLoc,
+          entry_time: new Date(ms).toISOString(),
+          in_time: new Date(ms).toISOString(),
+          exit_time: exitRaw,
+          out_time: exitRaw,
+          status: hasExited ? 'OUT' : 'IN',
+          is_active_inside: !hasExited,
+          team: rec.team || 'Team 1',
+          team_name: rec.team_name || rec.team || 'Team 1',
+          wheel_type: rec.wheel_type || rec.vehicle_type || '12 Wheel',
+          vehicle_type: rec.vehicle_type || rec.wheel_type || '12 Wheel Tipper',
+          staff_name: rec.staff_name || 'Gate Staff',
+          remarks: rec.remarks || '',
+          entry_notes: rec.remarks || '',
+          exit_remarks: rec.exit_remarks || '',
+          exit_notes: rec.exit_remarks || '',
+          _istDate: dStr,
+          _istHour: hr,
+          is_archived: true
+        });
+      }
+    }
+  }
+
+  return archivedRows.length > 0 ? [...baseLive, ...archivedRows] : baseLive;
 }

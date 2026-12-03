@@ -1,11 +1,18 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { formatISTDateTime, formatISTDisplayDate, formatISTTime, getISTDateString } from './reportCalculator';
+
+async function loadPdfModules() {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable')
+  ]);
+  return { jsPDF, autoTable };
+}
 
 /**
  * Generate and download a professional A4 Daily Report PDF
  */
-export function generateDailyReportPDF(dailyReport) {
+export async function generateDailyReportPDF(dailyReport) {
+  const { jsPDF, autoTable } = await loadPdfModules();
   const {
     date,
     displayDate,
@@ -331,7 +338,8 @@ export function generateDailyReportPDF(dailyReport) {
 /**
  * Generate and download a professional A4 Weekly Report PDF
  */
-export function generateWeeklyReportPDF(weeklyReport) {
+export async function generateWeeklyReportPDF(weeklyReport) {
+  const { jsPDF, autoTable } = await loadPdfModules();
   const {
     weekStart,
     weekEnd,

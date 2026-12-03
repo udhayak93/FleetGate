@@ -1,0 +1,375 @@
+import React, { useState, useMemo, useRef, memo } from 'react';
+import { BarChart3, Calendar, ArrowLeftRight } from 'lucide-react';
+import { formatISTDisplayDate, getISTDateString, getISTHour } from '../../utils/reportCalculator';
+
+const START_HOUR = 5;  // 5 AM
+const END_HOUR = 19;   // 7 PM
+const Y_AXIS_MAX = 40;
+const Y_AXIS_TICKS = [40, 35, 30, 25, 20, 15, 10, 5, 0];
+
+const HOUR_SLOTS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, idx) => {
+  const h = START_HOUR + idx;
+  const shortLabel = h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`;
+  const rangeStart = h < 12 ? `${h}:00 AM` : h === 12 ? '12:00 PM' : `${h - 12}:00 PM`;
+  const rangeEnd = h < 12 ? `${h}:59 AM` : h === 12 ? '12:59 PM' : `${h - 12}:59 PM`;
+  return {
+    hour: h,
+    shortLabel,
+    fullRange: `${rangeStart} – ${rangeEnd}`
+  };
+});
+
+const HOUR_SLOT_BY_HOUR = new Map(HOUR_SLOTS.map(slot => [slot.hour, slot]));
+
+/**
+ * Compute hourly IN-time counts (5 AM to 7 PM IST) for two selected dates in a single O(N) pass.
+ */
+export function computeHourlyComparisonData(movements = [], dateA, dateB) {
+  const countsA = new Array(24).fill(0);
+  const countsB = new Array(24).fill(0);
+
+  if (Array.isArray(movements) && (dateA || dateB)) {
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      const rawIn = m?.entry_time || m?.in_time || m?.created_at;
+      const istDate = m?._istDate || (rawIn ? getISTDateString(rawIn) : '');
+      if (!istDate) continue;
+
+      const matchA = Boolean(dateA && istDate === dateA);
+      const matchB = Boolean(dateB && istDate === dateB);
+      if (!matchA && !matchB) continue;
+
+      const hr = typeof m?._istHour === 'number' && m._istHour >= 0
+        ? m._istHour
+        : getISTHour(rawIn);
+      if (hr < START_HOUR || hr > END_HOUR) continue;
+
+      if (matchA) countsA[hr] += 1;
+      if (matchB) countsB[hr] += 1;
+    }
+  }
+
+  let totalA = 0;
+  let totalB = 0;
+  let peakHourA = -1;
+  let peakValA = 0;
+  let peakHourB = -1;
+  let peakValB = 0;
+
+  const hours = HOUR_SLOTS.map((meta) => {
+    const a = countsA[meta.hour];
+    const b = countsB[meta.hour];
+    totalA += a;
+    totalB += b;
+    if (a > peakValA) {
+      peakValA = a;
+      peakHourA = meta.hour;
+    }
+    if (b > peakValB) {
+      peakValB = b;
+      peakHourB = meta.hour;
+    }
+    return {
+      ...meta,
+      countA: a,
+      countB: b
+    };
+  });
+
+  return {
+    hours,
+    totalA,
+    totalB,
+    scaleMax: Y_AXIS_MAX,
+    peakHourA,
+    peakValA,
+    peakHourB,
+    peakValB
+  };
+}
+
+export const HourlyLorryComparison = memo(({ movements = [], className = '' }) => {
+  const defaultDates = useMemo(() => {
+    const nowMs = Date.now();
+    const today = getISTDateString(nowMs);
+    const yesterday = getISTDateString(nowMs - 86400000);
+    return { today, yesterday };
+  }, []);
+
+  const [dateA, setDateA] = useState(defaultDates.today);
+  const [dateB, setDateB] = useState(defaultDates.yesterday);
+  const [hoveredHour, setHoveredHour] = useState(null);
+
+  const dateARef = useRef(null);
+  const dateBRef = useRef(null);
+
+  const openPicker = (ref) => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof el.showPicker === 'function') {
+      try {
+        el.showPicker();
+        return;
+      } catch (_) {}
+    }
+    el.focus();
+    el.click();
+  };
+
+  const handleSwapDates = () => {
+    setDateA(dateB);
+    setDateB(dateA);
+  };
+
+  const data = useMemo(() => computeHourlyComparisonData(movements, dateA, dateB), [movements, dateA, dateB]);
+  const delta = data.totalA - data.totalB;
+  const activeHourInfo = hoveredHour !== null ? data.hours.find(h => h.hour === hoveredHour) || null : null;
+  const peakSlotA = data.peakHourA >= 0 ? HOUR_SLOT_BY_HOUR.get(data.peakHourA) : null;
+  const peakSlotB = data.peakHourB >= 0 ? HOUR_SLOT_BY_HOUR.get(data.peakHourB) : null;
+  const displayDateA = formatISTDisplayDate(dateA);
+  const displayDateB = formatISTDisplayDate(dateB);
+
+  return (
+    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
+      {/* Header & Date Pickers */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
+            <BarChart3 className="w-4 h-4 text-emerald-500" />
+            <span>Hourly Lorry Count Comparison</span>
+          </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            Compare actual hourly gate IN entries from 5 AM to 7 PM across two selected dates (IST)
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Primary Date Picker (Date A) */}
+          <div
+            onClick={() => openPicker(dateARef)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPicker(dateARef); }}
+            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/70 hover:border-emerald-500 transition cursor-pointer"
+            title="Select Primary Date (Date A)"
+          >
+            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 shrink-0" />
+            <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">Date A:</span>
+            <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <input
+              ref={dateARef}
+              type="date"
+              aria-label="Comparison Date A"
+              value={dateA}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (typeof e.currentTarget.showPicker === 'function') {
+                  try { e.currentTarget.showPicker(); } catch (_) {}
+                }
+              }}
+              onChange={(e) => e.target.value && setDateA(e.target.value)}
+              className="bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSwapDates}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:border-slate-400 transition cursor-pointer"
+            title="Swap Comparison Dates"
+            aria-label="Swap Comparison Dates"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Secondary Date Picker (Date B) */}
+          <div
+            onClick={() => openPicker(dateBRef)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPicker(dateBRef); }}
+            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-300 dark:border-blue-700/70 hover:border-blue-500 transition cursor-pointer"
+            title="Select Comparison Date (Date B)"
+          >
+            <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 shrink-0" />
+            <span className="text-[10px] font-black uppercase text-blue-700 dark:text-blue-300">Date B:</span>
+            <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <input
+              ref={dateBRef}
+              type="date"
+              aria-label="Comparison Date B"
+              value={dateB}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (typeof e.currentTarget.showPicker === 'function') {
+                  try { e.currentTarget.showPicker(); } catch (_) {}
+                }
+              }}
+              onChange={(e) => e.target.value && setDateB(e.target.value)}
+              className="bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Legend & Summary KPI Strip */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
+            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
+            <span className="font-bold text-emerald-700 dark:text-emerald-300">{displayDateA}:</span>
+            <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalA} IN</span>
+            {peakSlotA && (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                (Peak {peakSlotA.shortLabel}: {data.peakValA})
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/25">
+            <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
+            <span className="font-bold text-blue-700 dark:text-blue-300">{displayDateB}:</span>
+            <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalB} IN</span>
+            {peakSlotB && (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                (Peak {peakSlotB.shortLabel}: {data.peakValB})
+              </span>
+            )}
+          </div>
+
+          <div className={`px-2.5 py-1 rounded-lg font-mono font-bold text-[11px] border ${
+            delta > 0
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300/60 dark:border-emerald-800'
+              : delta < 0
+              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-300/60 dark:border-rose-800'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+          }`}>
+            Diff: {delta > 0 ? `+${delta}` : delta}
+          </div>
+        </div>
+
+        {/* Active Hover Readout */}
+        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 min-h-[20px] flex items-center">
+          {activeHourInfo ? (
+            <span className="px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold">
+              {activeHourInfo.fullRange} • A: {activeHourInfo.countA} | B: {activeHourInfo.countB}
+            </span>
+          ) : (
+            <span>Hover or tap an hour bar for details</span>
+          )}
+        </div>
+      </div>
+
+      {/* Grouped Bar Chart Canvas (X: 5 AM – 7 PM, Y: 0 – 40 step 5) */}
+      <div className="mt-4 overflow-x-auto pb-1">
+        <div className="min-w-[660px] pt-4">
+          <div className="flex items-stretch">
+            {/* Y-Axis Scale Column (0 to 40, interval 5) */}
+            <div className="w-9 pr-2 h-60 relative text-right text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 select-none shrink-0">
+              {Y_AXIS_TICKS.map((tick) => {
+                const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+                return (
+                  <span
+                    key={tick}
+                    className="absolute right-2 -translate-y-1/2 leading-none"
+                    style={{ top: `${topPct}%` }}
+                  >
+                    {tick}
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Plot Area + Exact Interval Gridlines */}
+            <div className="flex-1 flex flex-col">
+              <div className="relative h-60 border-b border-l border-slate-200 dark:border-slate-700/80 flex items-end justify-between gap-1.5 px-2">
+                {/* Horizontal Dashed Gridlines at intervals of 5 (5..40) */}
+                {Y_AXIS_TICKS.filter(t => t > 0).map((tick) => {
+                  const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+                  return (
+                    <div
+                      key={tick}
+                      className="absolute inset-x-0 border-t border-dashed border-slate-200/80 dark:border-slate-800 pointer-events-none"
+                      style={{ top: `${topPct}%` }}
+                    />
+                  );
+                })}
+
+                {data.hours.map((slot) => {
+                  const pctA = Math.min(100, (slot.countA / Y_AXIS_MAX) * 100);
+                  const pctB = Math.min(100, (slot.countB / Y_AXIS_MAX) * 100);
+                  const isHovered = hoveredHour === slot.hour;
+
+                  return (
+                    <div
+                      key={slot.hour}
+                      data-hour={slot.hour}
+                      onMouseEnter={() => setHoveredHour(slot.hour)}
+                      onMouseLeave={() => setHoveredHour(null)}
+                      onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
+                      className={`relative z-10 flex-1 h-full flex items-end justify-center gap-[3px] px-0.5 rounded-t-md transition-colors cursor-pointer ${
+                        isHovered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
+                      }`}
+                      title={`${slot.fullRange}\n${displayDateA}: ${slot.countA} IN\n${displayDateB}: ${slot.countB} IN`}
+                    >
+                      {/* Bar A */}
+                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
+                        {slot.countA > 0 && (
+                          <span className="text-[9px] font-mono font-black text-emerald-600 dark:text-emerald-400 leading-none mb-0.5">
+                            {slot.countA}
+                          </span>
+                        )}
+                        <div
+                          className={`w-full rounded-t-sm transition-all duration-300 ${
+                            slot.countA > 0 ? 'bg-emerald-500 dark:bg-emerald-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
+                          }`}
+                          style={{ height: slot.countA > 0 ? `${Math.max(pctA, 1.5)}%` : '2px' }}
+                        />
+                      </div>
+
+                      {/* Bar B */}
+                      <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
+                        {slot.countB > 0 && (
+                          <span className="text-[9px] font-mono font-black text-blue-600 dark:text-blue-400 leading-none mb-0.5">
+                            {slot.countB}
+                          </span>
+                        )}
+                        <div
+                          className={`w-full rounded-t-sm transition-all duration-300 ${
+                            slot.countB > 0 ? 'bg-blue-500 dark:bg-blue-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
+                          }`}
+                          style={{ height: slot.countB > 0 ? `${Math.max(pctB, 1.5)}%` : '2px' }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* X-Axis Hour Labels (5 AM to 7 PM) */}
+              <div className="flex items-center justify-between gap-1.5 px-2 pt-2">
+                {data.hours.map((slot) => {
+                  const isHovered = hoveredHour === slot.hour;
+                  return (
+                    <button
+                      key={slot.hour}
+                      type="button"
+                      onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
+                      className={`flex-1 text-center text-[10px] font-mono font-bold whitespace-nowrap cursor-pointer ${
+                        isHovered
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {slot.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});

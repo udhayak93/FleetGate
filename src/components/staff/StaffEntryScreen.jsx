@@ -1,5 +1,5 @@
 // src/components/staff/StaffEntryScreen.jsx
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
@@ -53,6 +53,8 @@ export const StaffEntryScreen = () => {
   const [inError, setInError] = useState(null);
   const [inSuccessMsg, setInSuccessMsg] = useState(null);
   const [isSubmittingIn, setIsSubmittingIn] = useState(false);
+  const inLockRef = useRef(false);
+  const outLockRef = useRef(false);
 
   // Form State: Vehicle OUT
   const [outSearchQuery, setOutSearchQuery] = useState('');
@@ -189,6 +191,7 @@ export const StaffEntryScreen = () => {
   // Handle Vehicle IN Submit
   const handleInSubmit = async (e) => {
     e.preventDefault();
+    if (inLockRef.current || isSubmittingIn) return;
     setInError(null);
     setInSuccessMsg(null);
 
@@ -207,36 +210,41 @@ export const StaffEntryScreen = () => {
 
     const activeTeam = teams.find(t => t.id === selectedTeamId) || teams[0];
 
+    inLockRef.current = true;
     setIsSubmittingIn(true);
-    const res = await recordEntry({
-      plateNumber: norm,
-      vehicleType,
-      wheelType,
-      driverName: driverName.trim(),
-      driverPhone: driverPhone.trim(),
-      remarks: remarks.trim(),
-      team: activeTeam ? activeTeam.name : 'Team 1',
-      team_name: activeTeam ? activeTeam.name : 'Team 1',
-      team_id: activeTeam?.id || selectedTeamId,
-      entryTime: new Date().toISOString()
-    });
-    setIsSubmittingIn(false);
+    try {
+      const res = await recordEntry({
+        plateNumber: norm,
+        vehicleType,
+        wheelType,
+        driverName: driverName.trim(),
+        driverPhone: driverPhone.trim(),
+        remarks: remarks.trim(),
+        team: activeTeam ? activeTeam.name : 'Team 1',
+        team_name: activeTeam ? activeTeam.name : 'Team 1',
+        team_id: activeTeam?.id || selectedTeamId,
+        entryTime: new Date().toISOString()
+      });
 
-    if (res.success) {
-      setInSuccessMsg(`✓ Vehicle ${norm} registered IN successfully!`);
-      setInPlateNumber('');
-      setRemarks('');
-      setDriverName('');
-      setDriverPhone('');
-      await refreshData();
-    } else {
-      setInError(res.error || 'Failed to record entry.');
+      if (res.success) {
+        setInSuccessMsg(`✓ Vehicle ${norm} registered IN successfully!`);
+        setInPlateNumber('');
+        setRemarks('');
+        setDriverName('');
+        setDriverPhone('');
+      } else {
+        setInError(res.error || 'Failed to record entry.');
+      }
+    } finally {
+      inLockRef.current = false;
+      setIsSubmittingIn(false);
     }
   };
 
   // Handle Vehicle OUT Submit
   const handleOutSubmit = async (e) => {
     e.preventDefault();
+    if (outLockRef.current || isSubmittingOut) return;
     setOutError(null);
     setOutSuccessMsg(null);
 
@@ -245,22 +253,26 @@ export const StaffEntryScreen = () => {
       return;
     }
 
+    outLockRef.current = true;
     setIsSubmittingOut(true);
-    const res = await recordExit({
-      movementId: selectedInsideLorry.id,
-      plateNumber: selectedInsideLorry.plate_number,
-      exitTime: new Date().toISOString(),
-      exitRemarks: outRemarks.trim()
-    });
-    setIsSubmittingOut(false);
+    try {
+      const res = await recordExit({
+        movementId: selectedInsideLorry.id,
+        plateNumber: selectedInsideLorry.plate_number,
+        exitTime: new Date().toISOString(),
+        exitRemarks: outRemarks.trim()
+      });
 
-    if (res.success) {
-      setOutSuccessMsg(`✓ Vehicle ${selectedInsideLorry.plate_number} cleared OUT successfully!`);
-      setSelectedInsideLorry(null);
-      setOutRemarks('');
-      await refreshData();
-    } else {
-      setOutError(res.error || 'Failed to record exit.');
+      if (res.success) {
+        setOutSuccessMsg(`✓ Vehicle ${selectedInsideLorry.plate_number} cleared OUT successfully!`);
+        setSelectedInsideLorry(null);
+        setOutRemarks('');
+      } else {
+        setOutError(res.error || 'Failed to record exit.');
+      }
+    } finally {
+      outLockRef.current = false;
+      setIsSubmittingOut(false);
     }
   };
 

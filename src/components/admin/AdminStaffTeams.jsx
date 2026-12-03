@@ -1,5 +1,5 @@
 // src/components/admin/AdminStaffTeams.jsx
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { logAuditEvent } from '../../utils/auditLogger';
 import { CustomSelect } from '../common/CustomSelect';
@@ -10,6 +10,7 @@ import {
   Edit3, 
   Trash2, 
   Check, 
+  CheckCircle2,
   X, 
   Shield, 
   Key, 
@@ -17,7 +18,8 @@ import {
   AlertTriangle,
   ToggleLeft,
   ToggleRight,
-  ChevronDown
+  ChevronDown,
+  Loader2
 } from 'lucide-react';
 
 export const AdminStaffTeams = ({
@@ -27,8 +29,23 @@ export const AdminStaffTeams = ({
   deleteTeam,
   toggleTeamStatus
 }) => {
-  const { allStaff, addStaff, updateStaff, deleteStaff, refreshStaffList } = useAuth();
+  const { allStaff, addStaff, updateStaff, deleteStaff } = useAuth();
   const [subTab, setSubTab] = useState('TEAMS'); // 'TEAMS' | 'STAFF'
+
+  // Loading, Lock & Confirmation Feedback
+  const [isSavingTeam, setIsSavingTeam] = useState(false);
+  const [isSavingStaff, setIsSavingStaff] = useState(false);
+  const [deletingTeamId, setDeletingTeamId] = useState(null);
+  const [deletingStaffId, setDeletingStaffId] = useState(null);
+  const [actionSuccessMsg, setActionSuccessMsg] = useState(null);
+  const teamLockRef = useRef(false);
+  const staffLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!actionSuccessMsg) return;
+    const t = setTimeout(() => setActionSuccessMsg(null), 4000);
+    return () => clearTimeout(t);
+  }, [actionSuccessMsg]);
 
   // Team Modals
   const [isAddTeamModalOpen, setIsAddTeamModalOpen] = useState(false);
@@ -65,6 +82,7 @@ export const AdminStaffTeams = ({
 
   const handleSaveTeam = async (e) => {
     e.preventDefault();
+    if (teamLockRef.current) return;
     setTeamError(null);
 
     if (!teamForm.name.trim()) {
@@ -72,39 +90,49 @@ export const AdminStaffTeams = ({
       return;
     }
 
-    let res;
-    if (editingTeam) {
-      res = await updateTeam(editingTeam.id, {
-        name: teamForm.name.trim(),
-        members: teamForm.members.trim(),
-        is_active: teamForm.is_active
-      });
-      if (res.success) {
-        logAuditEvent({
-          action: 'DUTY_TEAM_UPDATED',
-          target: teamForm.name,
-          details: `Duty team ${teamForm.name} updated. Assigned: ${teamForm.members || 'None'}, Active: ${teamForm.is_active}`
-        });
-      }
-    } else {
-      res = await addTeam({
-        name: teamForm.name.trim(),
-        members: teamForm.members.trim(),
-        is_active: teamForm.is_active
-      });
-      if (res.success) {
-        logAuditEvent({
-          action: 'DUTY_TEAM_CREATED',
-          target: teamForm.name,
-          details: `Duty team ${teamForm.name} created. Assigned: ${teamForm.members || 'None'}`
-        });
-      }
-    }
+    teamLockRef.current = true;
+    setIsSavingTeam(true);
 
-    if (res.success) {
-      setIsAddTeamModalOpen(false);
-    } else {
-      setTeamError(res.error || 'Failed to save team');
+    try {
+      let res;
+      if (editingTeam) {
+        res = await updateTeam(editingTeam.id, {
+          name: teamForm.name.trim(),
+          members: teamForm.members.trim(),
+          is_active: teamForm.is_active
+        });
+        if (res.success) {
+          logAuditEvent({
+            action: 'DUTY_TEAM_UPDATED',
+            target: teamForm.name,
+            details: `Duty team ${teamForm.name} updated. Assigned: ${teamForm.members || 'None'}, Active: ${teamForm.is_active}`
+          });
+          setActionSuccessMsg(`Duty team ${teamForm.name.trim()} updated.`);
+        }
+      } else {
+        res = await addTeam({
+          name: teamForm.name.trim(),
+          members: teamForm.members.trim(),
+          is_active: teamForm.is_active
+        });
+        if (res.success) {
+          logAuditEvent({
+            action: 'DUTY_TEAM_CREATED',
+            target: teamForm.name,
+            details: `Duty team ${teamForm.name} created. Assigned: ${teamForm.members || 'None'}`
+          });
+          setActionSuccessMsg(`Duty team ${teamForm.name.trim()} added.`);
+        }
+      }
+
+      if (res.success) {
+        setIsAddTeamModalOpen(false);
+      } else {
+        setTeamError(res.error || 'Failed to save team');
+      }
+    } finally {
+      setIsSavingTeam(false);
+      teamLockRef.current = false;
     }
   };
 
@@ -120,15 +148,22 @@ export const AdminStaffTeams = ({
   };
 
   const handleDeleteTeam = async (t) => {
+    if (deletingTeamId) return;
     if (!confirm(`Permanently delete ${t.name}?`)) return;
-    const res = await deleteTeam(t.id);
-    if (res.success) {
-      logAuditEvent({
-        action: 'DUTY_TEAM_DELETED',
-        target: t.name,
-        details: `Duty team ${t.name} deleted by Admin.`,
-        severity: 'warning'
-      });
+    setDeletingTeamId(t.id);
+    try {
+      const res = await deleteTeam(t.id);
+      if (res.success) {
+        logAuditEvent({
+          action: 'DUTY_TEAM_DELETED',
+          target: t.name,
+          details: `Duty team ${t.name} deleted by Admin.`,
+          severity: 'warning'
+        });
+        setActionSuccessMsg(`Duty team ${t.name} deleted.`);
+      }
+    } finally {
+      setDeletingTeamId(null);
     }
   };
 
@@ -155,6 +190,7 @@ export const AdminStaffTeams = ({
 
   const handleSaveStaff = async (e) => {
     e.preventDefault();
+    if (staffLockRef.current) return;
     setStaffError(null);
 
     if (!staffForm.full_name.trim() || !staffForm.email.trim()) {
@@ -162,58 +198,75 @@ export const AdminStaffTeams = ({
       return;
     }
 
-    let res;
-    if (editingStaff) {
-      res = await updateStaff(editingStaff.id, {
-        full_name: staffForm.full_name.trim(),
-        email: staffForm.email.trim(),
-        role: staffForm.role,
-        is_active: staffForm.is_active,
-        ...(staffForm.password ? { password: staffForm.password } : {})
-      });
-      if (res.success) {
-        logAuditEvent({
-          action: 'STAFF_ACCOUNT_UPDATED',
-          target: staffForm.full_name,
-          details: `Staff member ${staffForm.full_name} (${staffForm.role}) updated.`
-        });
-      }
-    } else {
-      res = await addStaff({
-        full_name: staffForm.full_name.trim(),
-        email: staffForm.email.trim(),
-        password: staffForm.password || 'password123',
-        role: staffForm.role,
-        is_active: staffForm.is_active
-      });
-      if (res.success) {
-        logAuditEvent({
-          action: 'STAFF_ACCOUNT_CREATED',
-          target: staffForm.full_name,
-          details: `Staff member ${staffForm.full_name} (${staffForm.email}) created as ${staffForm.role}.`
-        });
-      }
-    }
+    staffLockRef.current = true;
+    setIsSavingStaff(true);
 
-    if (res.success) {
-      setIsAddStaffModalOpen(false);
-      refreshStaffList();
-    } else {
-      setStaffError(res.error || 'Failed to save staff member');
+    try {
+      let res;
+      if (editingStaff) {
+        res = await updateStaff(editingStaff.id, {
+          full_name: staffForm.full_name.trim(),
+          email: staffForm.email.trim(),
+          role: staffForm.role,
+          is_active: staffForm.is_active,
+          ...(staffForm.password ? { password: staffForm.password } : {})
+        });
+        if (res.success) {
+          logAuditEvent({
+            action: 'STAFF_ACCOUNT_UPDATED',
+            target: staffForm.full_name,
+            details: `Staff member ${staffForm.full_name} (${staffForm.role}) updated.`
+          });
+          setActionSuccessMsg(`Staff account ${staffForm.full_name.trim()} updated.`);
+        }
+      } else {
+        res = await addStaff({
+          full_name: staffForm.full_name.trim(),
+          email: staffForm.email.trim(),
+          password: staffForm.password || 'password123',
+          role: staffForm.role,
+          is_active: staffForm.is_active
+        });
+        if (res.success) {
+          logAuditEvent({
+            action: 'STAFF_ACCOUNT_CREATED',
+            target: staffForm.full_name,
+            details: `Staff member ${staffForm.full_name} (${staffForm.email}) created as ${staffForm.role}.`
+          });
+          setActionSuccessMsg(`Staff account ${staffForm.full_name.trim()} added.`);
+        }
+      }
+
+      if (res.success) {
+        setIsAddStaffModalOpen(false);
+      } else {
+        setStaffError(res.error || 'Failed to save staff member');
+      }
+    } finally {
+      setIsSavingStaff(false);
+      staffLockRef.current = false;
     }
   };
 
   const handleDeleteStaff = async (s) => {
+    if (deletingStaffId) return;
     if (!confirm(`Delete user account ${s.full_name}?`)) return;
-    const res = await deleteStaff(s.id);
-    if (res.success) {
-      logAuditEvent({
-        action: 'STAFF_ACCOUNT_DELETED',
-        target: s.full_name,
-        details: `Staff account ${s.full_name} deleted by Admin.`,
-        severity: 'danger'
-      });
-      refreshStaffList();
+    setDeletingStaffId(s.id);
+    try {
+      const res = await deleteStaff(s.id);
+      if (res.success) {
+        logAuditEvent({
+          action: 'STAFF_ACCOUNT_DELETED',
+          target: s.full_name,
+          details: `Staff account ${s.full_name} deleted by Admin.`,
+          severity: 'danger'
+        });
+        setActionSuccessMsg(`Staff account ${s.full_name} deleted.`);
+      } else if (res.error) {
+        alert(res.error);
+      }
+    } finally {
+      setDeletingStaffId(null);
     }
   };
 
@@ -276,6 +329,26 @@ export const AdminStaffTeams = ({
           )}
         </div>
       </div>
+
+      {actionSuccessMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 rounded-2xl p-3.5 shadow-sm flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-200 font-bold animate-in fade-in"
+        >
+          <div className="flex items-center space-x-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>{actionSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionSuccessMsg(null)}
+            className="p-1 text-emerald-600 hover:text-emerald-800 dark:hover:text-emerald-100 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* ── SUB-TAB 1: DUTY TEAMS ROSTER ── */}
       {subTab === 'TEAMS' && (
@@ -349,10 +422,15 @@ export const AdminStaffTeams = ({
                           </button>
                           <button
                             onClick={() => handleDeleteTeam(t)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            disabled={deletingTeamId === t.id}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition cursor-pointer"
                             title="Delete Team"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {deletingTeamId === t.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -418,10 +496,15 @@ export const AdminStaffTeams = ({
                           </button>
                           <button
                             onClick={() => handleDeleteStaff(s)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            disabled={deletingStaffId === s.id}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition cursor-pointer"
                             title="Delete Account"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {deletingStaffId === s.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </td>
@@ -496,15 +579,24 @@ export const AdminStaffTeams = ({
                 <button
                   type="button"
                   onClick={() => setIsAddTeamModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100"
+                  disabled={isSavingTeam}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl"
+                  disabled={isSavingTeam}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:bg-amber-300 disabled:cursor-not-allowed text-slate-950 font-black rounded-xl cursor-pointer inline-flex items-center space-x-1.5"
                 >
-                  Save Team
+                  {isSavingTeam ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Team</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -599,15 +691,24 @@ export const AdminStaffTeams = ({
                 <button
                   type="button"
                   onClick={() => setIsAddStaffModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100"
+                  disabled={isSavingStaff}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-xl"
+                  disabled={isSavingStaff}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:bg-amber-300 disabled:cursor-not-allowed text-slate-950 font-black rounded-xl cursor-pointer inline-flex items-center space-x-1.5"
                 >
-                  Save Staff Member
+                  {isSavingStaff ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Staff Member</span>
+                  )}
                 </button>
               </div>
             </form>

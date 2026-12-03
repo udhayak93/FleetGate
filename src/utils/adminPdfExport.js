@@ -1,15 +1,17 @@
 // src/utils/adminPdfExport.js
 // Executive A4 Landscape PDF generator for Admin Gate Operations & Analytics
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 
-export function generateAdminCustomReportPDF({
+export async function generateAdminCustomReportPDF({
   title = 'GATE OPERATIONS & VEHICLE MOVEMENT REPORT',
   subtitle = 'Intelligent Gate Logistics & Fleet Transit Control',
   dateRangeStr = 'Today',
   stats = {},
   movements = []
 }) {
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable')
+  ]);
   const doc = new jsPDF({
     orientation: 'landscape',
     unit: 'mm',

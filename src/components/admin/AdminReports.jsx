@@ -20,6 +20,14 @@ import {
   ChevronRight
 } from 'lucide-react';
 
+import { getISTDateString } from '../../utils/reportCalculator';
+
+function getReportMovementISTDate(m) {
+  if (m?._istDate) return m._istDate;
+  const time = m?.entry_time || m?.in_time || m?.created_at;
+  return time ? getISTDateString(time) : '';
+}
+
 export const AdminReports = ({ movements = [], teams = [] }) => {
   const [rangePreset, setRangePreset] = useState('TODAY');
   const [customStartDate, setCustomStartDate] = useState('');
@@ -50,20 +58,7 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
     }).format(d);
   }, []);
 
-  const getMovementISTDate = (m) => {
-    const time = m.entry_time || m.created_at;
-    if (!time) return '';
-    try {
-      return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-      }).format(new Date(time));
-    } catch {
-      return '';
-    }
-  };
+  const getMovementISTDate = getReportMovementISTDate;
 
   // Filtered movements for reports
   const reportMovements = useMemo(() => {
@@ -102,7 +97,11 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
 
-    return [...list].sort((a, b) => new Date(b.entry_time || 0) - new Date(a.entry_time || 0));
+    return [...list].sort((a, b) => {
+      const ta = a.entry_time || a.in_time || '';
+      const tb = b.entry_time || b.in_time || '';
+      return tb > ta ? 1 : (tb < ta ? -1 : 0);
+    });
   }, [movements, rangePreset, customStartDate, customEndDate, teamFilter, todayIST, yesterdayIST]);
 
   // Summary Metrics for this Report
@@ -178,8 +177,8 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
     });
   };
 
-  const handleExportPDF = () => {
-    generateAdminCustomReportPDF({
+  const handleExportPDF = async () => {
+    await generateAdminCustomReportPDF({
       title: 'GATE OPERATIONS & VEHICLE MOVEMENT AUDIT REPORT',
       dateRangeStr: rangeDisplayStr,
       stats: {

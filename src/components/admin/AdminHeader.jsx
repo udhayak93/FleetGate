@@ -26,7 +26,9 @@ export const AdminHeader = ({
   setActiveTab, 
   onOpenStaffView, 
   movements = [],
-  onSelectVehicleHistory 
+  onSelectVehicleHistory,
+  locationFilter = 'ALL',
+  onLocationFilterChange
 }) => {
   const { profile, logout } = useAuth();
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
@@ -71,7 +73,7 @@ export const AdminHeader = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         
         {/* Top Tier: Brand, Actions & Profile */}
-        <div className="flex items-center justify-between h-16 gap-3">
+        <div className="flex flex-wrap items-center justify-between min-h-16 py-2 gap-2 sm:gap-3">
           
           {/* Brand Logo & Tag */}
           <div className="flex items-center space-x-3">
@@ -94,8 +96,39 @@ export const AdminHeader = ({
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
+          <div className="flex flex-wrap items-center gap-2 sm:space-x-3">
             
+            {/* Zero-refetch Location Filter (All Sites | Site A | Site B) */}
+            {onLocationFilterChange && (
+              <div
+                role="group"
+                aria-label="Filter Admin Console by Location"
+                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              >
+                {[
+                  { id: 'ALL', label: 'All Sites' },
+                  { id: 'Site A', label: 'Site A' },
+                  { id: 'Site B', label: 'Site B' }
+                ].map((opt) => {
+                  const isActive = locationFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onLocationFilterChange(opt.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                        isActive
+                          ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* View Staff Screen Switcher (Test / Operator Mode) */}
             <button
               type="button"
