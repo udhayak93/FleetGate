@@ -87,6 +87,8 @@ let staffCol;
 let weeklySummariesCol;
 let teamsCol;
 let lastMaintenanceTime = null;
+let hasActiveUniqueIndex = false;
+let hasLegacyMissingCompactPlate = true;
 
 async function connectDB() {
   console.log('🔗 Connecting to MongoDB Atlas...');
@@ -102,7 +104,7 @@ async function connectDB() {
   teamsCol           = db.collection('teams');
 
   // Create verified indexes cleanly
-  await Promise.all([
+  const [, , , , , , , , , , , , , , , , , legacyCheckDoc, legacyLocDoc, activeUniqOk, opUniqOk] = await Promise.all([
     movementsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
     movementsCol.createIndex({ compact_plate: 1, location: 1, status: 1, exit_time: 1 }).catch(() => {}),
     movementsCol.createIndex({ location: 1, entry_time: -1 }).catch(() => {}),
@@ -119,7 +121,25 @@ async function connectDB() {
     weeklySummariesCol.createIndex({ week_start: -1 }).catch(() => {}),
     teamsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
     db.collection('settings').createIndex({ key: 1 }, { unique: true }).catch(() => {}),
+    movementsCol.findOne({ ...ACTIVE_INSIDE_DB_FILTER, compact_plate: { $exists: false } }, { projection: { _id: 1 } }).catch(() => null),
+    movementsCol.findOne({ is_active_inside: true, $or: [{ compact_plate: { $exists: false } }, { location: { $exists: false } }] }, { projection: { _id: 1 } }).catch(() => null),
+    movementsCol
+      .createIndex(
+        { compact_plate: 1, location: 1 },
+        { unique: true, partialFilterExpression: { is_active_inside: true } }
+      )
+      .then(() => true)
+      .catch(() => false),
+    movementsCol
+      .createIndex(
+        { client_op_id: 1 },
+        { unique: true, partialFilterExpression: { client_op_id: { $type: 'string' } } }
+      )
+      .then(() => true)
+      .catch(() => false),
   ]);
+  hasLegacyMissingCompactPlate = Boolean(legacyCheckDoc);
+  hasActiveUniqueIndex = Boolean(activeUniqOk && opUniqOk && !legacyLocDoc);
 
   // Seed admin if not exists & update password if changed
   const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
@@ -350,7 +370,9 @@ async function findActiveInsideMovement(col, rawPlate, location = null) {
   const validIndexed = indexedMatches.find(isMovementActiveInside);
   if (validIndexed) return validIndexed;
 
-  // Legacy fallback only for records missing normalized compact_plate
+  if (!hasLegacyMissingCompactPlate) return null;
+
+  // Legacy fallback only when active records missing normalized compact_plate exist
   const legacyAnd = [
     ACTIVE_INSIDE_DB_FILTER,
     { compact_plate: { $exists: false } }
@@ -988,7 +1010,38 @@ async function handleAPI(req, res) {
     const skip = isNaN(rawSkip) ? 0 : Math.max(rawSkip, 0);
 
     const hasFilter = Object.keys(filter).length > 0;
-    const [total, latestDoc] = await Promise.all([
+    const ifNoneMatch = req.headers['if-none-match'];
+
+    // Fast path: check lightweight ETag only when client already sent If-None-Match
+    if (!hasFilter && ifNoneMatch) {
+      const [preTotal, preLatestDoc] = await Promise.all([
+        movementsCol.estimatedDocumentCount(),
+        movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
+      ]);
+      const preLatestTs = preLatestDoc?.updated_at
+        ? new Date(preLatestDoc.updated_at).getTime()
+        : (preLatestDoc?.entry_time ? new Date(preLatestDoc.entry_time).getTime() : 0);
+      const preEtag = `"mv-${movementsRevision}-${preTotal}-${preLatestTs}-${preLatestDoc?.id || ''}-${skip}-${limit}"`;
+
+      if (ifNoneMatch === preEtag) {
+        res.writeHead(304, {
+          'ETag': preEtag,
+          'Cache-Control': 'private, no-cache',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'ETag',
+        });
+        return res.end();
+      }
+    }
+
+    // Single parallel DB roundtrip for data + count + latest marker
+    const [movements, total, latestDoc] = await Promise.all([
+      movementsCol
+        .find(filter, { projection: { client_op_id: 0, exit_op_id: 0 } })
+        .sort({ entry_time: -1 })
+        .skip(skip)
+        .limit(limit)
+        .toArray(),
       hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
       !hasFilter
         ? movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
@@ -1002,22 +1055,6 @@ async function handleAPI(req, res) {
       ? `"mv-${movementsRevision}-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
       : null;
 
-    if (etag && req.headers['if-none-match'] === etag) {
-      res.writeHead(304, {
-        'ETag': etag,
-        'Cache-Control': 'private, no-cache',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Expose-Headers': 'ETag',
-      });
-      return res.end();
-    }
-
-    const movements = await movementsCol
-      .find(filter, { projection: { client_op_id: 0, exit_op_id: 0 } })
-      .sort({ entry_time: -1 })
-      .skip(skip)
-      .limit(limit)
-      .toArray();
     const extraHeaders = {
       'Cache-Control': 'private, no-cache',
       ...(etag ? { 'ETag': etag } : {}),
@@ -1062,20 +1099,21 @@ async function handleAPI(req, res) {
       ? body.client_op_id.trim()
       : (typeof body.clientOperationId === 'string' && body.clientOperationId.trim() ? body.clientOperationId.trim() : null);
 
-    if (clientOpId) {
-      const existingOp = await movementsCol.findOne({ client_op_id: clientOpId });
+    // Fallback pre-check only when partial unique indexes couldn't be built (run in parallel)
+    if (!hasActiveUniqueIndex) {
+      const [existingOp, open] = await Promise.all([
+        clientOpId ? movementsCol.findOne({ client_op_id: clientOpId }) : Promise.resolve(null),
+        findActiveInsideMovement(movementsCol, rawPlate, location)
+      ]);
       if (existingOp) {
         return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
       }
-    }
-
-    // Check for open visit at THIS location only (Site A & Site B operate independently)
-    const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
-    if (open) {
-      return json(res, 409, {
-        success: false,
-        error: `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
-      });
+      if (open) {
+        return json(res, 409, {
+          success: false,
+          error: `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
+        });
+      }
     }
 
     const rawEntry = body.entryTime || body.entry_time || body.in_time;
@@ -1084,7 +1122,7 @@ async function handleAPI(req, res) {
     const nowServer = new Date();
     const movement = {
       id: randomUUID(),
-      client_op_id: clientOpId,
+      ...(clientOpId ? { client_op_id: clientOpId } : {}),
       compact_plate: compactPlate,
       vehicle_number: compactPlate,
       plate_number: rawPlate.trim(),
@@ -1110,25 +1148,46 @@ async function handleAPI(req, res) {
       updated_at: nowServer,
     };
 
-    await movementsCol.insertOne(movement);
+    try {
+      await movementsCol.insertOne(movement);
+    } catch (insertErr) {
+      if (insertErr?.code === 11000) {
+        if (clientOpId && (insertErr.keyPattern?.client_op_id || String(insertErr.message).includes('client_op_id'))) {
+          const existingOp = await movementsCol.findOne({ client_op_id: clientOpId });
+          if (existingOp) {
+            return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
+          }
+        }
+        const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
+        return json(res, 409, {
+          success: false,
+          error: open
+            ? `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
+            : `${rawPlate.trim()} already inside ${location}`
+        });
+      }
+      throw insertErr;
+    }
 
-    const concurrentActive = await movementsCol
-      .find({
-        $and: [
-          ACTIVE_INSIDE_DB_FILTER,
-          buildLocationFilter(location),
-          { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
-        ]
-      })
-      .sort({ created_at: 1, _id: 1 })
-      .toArray();
-    const validActive = concurrentActive.filter(isMovementActiveInside);
-    if (validActive.length > 1 && validActive[0].id !== movement.id) {
-      await movementsCol.deleteOne({ id: movement.id });
-      return json(res, 409, {
-        success: false,
-        error: `${rawPlate.trim()} already inside ${location} (concurrent entry rejected)`
-      });
+    if (!hasActiveUniqueIndex) {
+      const concurrentActive = await movementsCol
+        .find({
+          $and: [
+            ACTIVE_INSIDE_DB_FILTER,
+            buildLocationFilter(location),
+            { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
+          ]
+        })
+        .sort({ created_at: 1, _id: 1 })
+        .toArray();
+      const validActive = concurrentActive.filter(isMovementActiveInside);
+      if (validActive.length > 1 && validActive[0].id !== movement.id) {
+        await movementsCol.deleteOne({ id: movement.id });
+        return json(res, 409, {
+          success: false,
+          error: `${rawPlate.trim()} already inside ${location} (concurrent entry rejected)`
+        });
+      }
     }
 
     const serialized = serializeDoc(movement);

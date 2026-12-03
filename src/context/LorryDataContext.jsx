@@ -284,6 +284,8 @@ export const LorryDataProvider = ({ children }) => {
   const consecutiveErrorsRef = useRef(0);
   const lastConfigSyncRef = useRef(0);
   const movementsDigestRef = useRef('');
+  const movementsCountRef = useRef(movements.length);
+  movementsCountRef.current = movements.length;
   const movementsEtagRef = useRef(null);
   const offlineQueueRef = useRef(offlineQueue);
   offlineQueueRef.current = offlineQueue;
@@ -494,8 +496,11 @@ export const LorryDataProvider = ({ children }) => {
         ...(controller ? { signal: controller.signal } : {})
       };
 
+      const isColdLoad = movementsDigestRef.current === '';
+      const initialLimit = isColdLoad ? 500 : 1500;
+
       const [resMovements, resTeams, resTiers] = await Promise.all([
-        apiFetch('/api/movements?limit=2500&skip=0', movFetchOpts).catch(err => ({ ok: false, err })),
+        apiFetch(`/api/movements?limit=${initialLimit}&skip=0`, movFetchOpts).catch(err => ({ ok: false, err })),
         shouldFetchConfig
           ? apiFetch('/api/teams', fetchOpts).catch(err => ({ ok: false, err }))
           : Promise.resolve(null),
@@ -538,10 +543,31 @@ export const LorryDataProvider = ({ children }) => {
           const pageOneNormalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
           const nextDigest = computeMovementsDigest(pageOneNormalized);
 
-          // Avoid cloning/re-rendering entire app or overwriting localStorage when nothing changed
-          if (nextDigest !== movementsDigestRef.current && offlineQueueRef.current.length === 0) {
-            movementsDigestRef.current = nextDigest;
-            setMovements(pageOneNormalized);
+          // Avoid cloning/re-rendering entire app or overwriting localStorage when nothing changed.
+          // When full history is already loaded in memory (>= total), merge page 1 updates cleanly instead of dropping older pages.
+          const alreadyLoadedAll =
+            offlineQueueRef.current.length === 0 &&
+            data.hasMore &&
+            movementsCountRef.current >= data.total - 2 &&
+            movementsCountRef.current > pageOneNormalized.length;
+
+          if (offlineQueueRef.current.length === 0) {
+            setMovements(prev => {
+              if (data.hasMore && prev.length >= data.total - 2 && prev.length > pageOneNormalized.length) {
+                const pageMap = new Map(pageOneNormalized.map(m => [m.id, m]));
+                const merged = [
+                  ...pageOneNormalized,
+                  ...prev.filter(m => !pageMap.has(m.id))
+                ];
+                const mergedDigest = computeMovementsDigest(merged);
+                if (mergedDigest === movementsDigestRef.current) return prev;
+                movementsDigestRef.current = mergedDigest;
+                return merged;
+              }
+              if (nextDigest === movementsDigestRef.current) return prev;
+              movementsDigestRef.current = nextDigest;
+              return pageOneNormalized;
+            });
           } else if (offlineQueueRef.current.length > 0) {
             // Merge server records while preserving still-pending local offline queue entries
             const queuedIds = new Set(
@@ -557,8 +583,8 @@ export const LorryDataProvider = ({ children }) => {
             });
           }
 
-          // Background-fetch remaining historical pages if DB contains > 2,500 records (e.g. 10k scale)
-          if (data.hasMore && data.total > pageOneNormalized.length && !controller?.signal?.aborted) {
+          // Background-fetch remaining historical pages only when not already held in memory
+          if (data.hasMore && !alreadyLoadedAll && data.total > pageOneNormalized.length && !controller?.signal?.aborted) {
             const totalExpected = data.total;
             const loadRemainingPages = async () => {
               try {
