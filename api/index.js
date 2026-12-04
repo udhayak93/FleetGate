@@ -8,6 +8,7 @@ import zlib from 'zlib';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
+let cachedClientPromise = null;
 let cachedDb = null;
 let movementsCol = null;
 let staffCol = null;
@@ -210,21 +211,79 @@ async function ensureDefaultsSeeded(sCol, tCol) {
   } catch (_) {}
 }
 
+function isTopologyClosedError(err) {
+  const msg = String(err?.message || '');
+  return (
+    err?.name === 'MongoTopologyClosedError' ||
+    err?.name === 'MongoNotConnectedError' ||
+    msg.includes('Topology is closed') ||
+    msg.includes('Client must be connected')
+  );
+}
+
+function isClientConnected(client) {
+  const topo = client?.topology;
+  if (!topo) return false;
+  if (typeof topo.isDestroyed === 'function' && topo.isDestroyed()) return false;
+  if (typeof topo.isConnected === 'function' && !topo.isConnected()) return false;
+  return true;
+}
+
+function resetMongoCache(targetClient = null) {
+  if (targetClient && cachedClient && cachedClient !== targetClient) {
+    return;
+  }
+  cachedClient = null;
+  cachedClientPromise = null;
+  cachedDb = null;
+  movementsCol = null;
+  staffCol = null;
+  weeklySummariesCol = null;
+  teamsCol = null;
+  indexesEnsuredPromise = null;
+  defaultsSeeded = false;
+}
+
 async function getDB() {
-  if (cachedDb && movementsCol && staffCol && weeklySummariesCol) {
+  if (isClientConnected(cachedClient) && cachedDb && movementsCol && staffCol && weeklySummariesCol) {
     return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
   }
 
-  if (!cachedClient) {
-    cachedClient = new MongoClient(MONGODB_URI, {
+  if (cachedClient && !isClientConnected(cachedClient)) {
+    const staleClient = cachedClient;
+    resetMongoCache(staleClient);
+    staleClient.close().catch(() => {});
+  }
+
+  if (!cachedClientPromise) {
+    const client = new MongoClient(MONGODB_URI, {
       serverSelectionTimeoutMS: 10000,
       socketTimeoutMS: 45000,
       maxPoolSize: 10,
     });
-    await cachedClient.connect();
+
+    client.on('close', () => resetMongoCache(client));
+    client.on('topologyClosed', () => resetMongoCache(client));
+
+    const connectPromise = client
+      .connect()
+      .then((connectedClient) => {
+        cachedClient = connectedClient;
+        return connectedClient;
+      })
+      .catch((err) => {
+        if (cachedClientPromise === connectPromise) {
+          resetMongoCache();
+        }
+        client.close().catch(() => {});
+        throw err;
+      });
+
+    cachedClientPromise = connectPromise;
   }
 
-  cachedDb = cachedClient.db(DB_NAME);
+  const client = await cachedClientPromise;
+  cachedDb = client.db(DB_NAME);
   movementsCol = cachedDb.collection('movements');
   staffCol = cachedDb.collection('staff');
   weeklySummariesCol = cachedDb.collection('weekly_summaries');
@@ -1596,6 +1655,9 @@ export default async function handler(req, res) {
 
     return json(res, 404, { success: false, error: 'API endpoint not found' });
   } catch (err) {
+    if (isTopologyClosedError(err)) {
+      resetMongoCache();
+    }
     console.error('API Error:', err);
     return json(res, 500, { success: false, error: err.message });
   }
