@@ -461,7 +461,7 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
 
   const seenIds = new Set();
   const seenCompTimeKeys = new Set();
-  const liveCountByAllDates = new Map();
+  const reconstructedCountByDate = new Map();
 
   for (let i = 0; i < (liveMovements || []).length; i++) {
     const m = liveMovements[i];
@@ -474,51 +474,15 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
       seenCompTimeKeys.add(`${compact}:${ms}`);
     }
     const dStr = m._istDate || getISTDateString(rawIn);
-    if (dStr) {
-      liveCountByAllDates.set(dStr, (liveCountByAllDates.get(dStr) || 0) + 1);
+    if (dStr && (!normFilter || (m.location || 'Site A') === normFilter)) {
+      reconstructedCountByDate.set(dStr, (reconstructedCountByDate.get(dStr) || 0) + 1);
     }
   }
 
-  // Process newest archived snapshots first so edited/re-generated weeks supersede stale legacy snapshots
-  const orderedSummaries = [...weeklySummaries].sort((a, b) => {
-    const ta = Date.parse(a?.archived_at || a?.generated_at || '') || 0;
-    const tb = Date.parse(b?.archived_at || b?.generated_at || '') || 0;
-    if (tb !== ta) return tb - ta;
-    return String(b?.week_end || '').localeCompare(String(a?.week_end || ''));
-  });
-
-  // Compute expected total trips per date from the newest summary covering that date
-  const expectedCountByDate = new Map();
-  for (let w = 0; w < orderedSummaries.length; w++) {
-    const summary = orderedSummaries[w];
-    if (Array.isArray(summary?.daily_breakdown) && summary.daily_breakdown.length > 0) {
-      for (let i = 0; i < summary.daily_breakdown.length; i++) {
-        const d = summary.daily_breakdown[i];
-        if (d?.date && !expectedCountByDate.has(d.date)) {
-          expectedCountByDate.set(d.date, Number(d.totalTrips || 0));
-        }
-      }
-    } else if (Array.isArray(summary?.vehicle_summaries)) {
-      const localCounts = new Map();
-      for (let vIdx = 0; vIdx < summary.vehicle_summaries.length; vIdx++) {
-        const recs = summary.vehicle_summaries[vIdx]?.records || [];
-        for (let rIdx = 0; rIdx < recs.length; rIdx++) {
-          const entryRaw = recs[rIdx]?.entry_time || recs[rIdx]?.in_time;
-          const dStr = entryRaw ? getISTDateString(entryRaw) : '';
-          if (dStr) localCounts.set(dStr, (localCounts.get(dStr) || 0) + 1);
-        }
-      }
-      for (const [dStr, cnt] of localCounts.entries()) {
-        if (!expectedCountByDate.has(dStr)) expectedCountByDate.set(dStr, cnt);
-      }
-    }
-  }
-
-  const archivedCountAllDates = new Map();
   const archivedRows = [];
 
-  for (let w = 0; w < orderedSummaries.length; w++) {
-    const summary = orderedSummaries[w];
+  for (let w = 0; w < weeklySummaries.length; w++) {
+    const summary = weeklySummaries[w];
     const vehicles = summary?.vehicle_summaries;
     if (!Array.isArray(vehicles)) continue;
 
@@ -536,25 +500,12 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
         const ms = entryRaw ? (typeof entryRaw === 'number' ? entryRaw : Date.parse(entryRaw)) : NaN;
         if (isNaN(ms)) continue;
 
-        const dStr = getISTDateString(ms);
-        const liveForDate = liveCountByAllDates.get(dStr) || 0;
-        const archForDate = archivedCountAllDates.get(dStr) || 0;
-        const expectedForDate = expectedCountByDate.get(dStr);
-        // If live DB + already-reconstructed rows already fulfill this date's expected count,
-        // do not inject stale pre-edit records from an older overlapping weekly archive snapshot.
-        if (dStr && expectedForDate !== undefined && (liveForDate + archForDate) >= expectedForDate) {
-          continue;
-        }
-
         const key = compact ? `${compact}:${ms}` : null;
         if ((rec.id && seenIds.has(rec.id)) || (key && seenCompTimeKeys.has(key))) {
           continue;
         }
         if (rec.id) seenIds.add(rec.id);
         if (key) seenCompTimeKeys.add(key);
-        if (dStr) {
-          archivedCountAllDates.set(dStr, archForDate + 1);
-        }
 
         const recLoc = String(rec.location || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB'
           ? 'Site B'
@@ -563,6 +514,7 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
 
         const exitRaw = rec.exit_time || rec.out_time || null;
         const hasExited = Boolean(exitRaw) && rec.status !== 'inside' && rec.status !== 'IN' && rec.is_active_inside !== true;
+        const dStr = getISTDateString(ms);
         const hr = getISTHour(ms);
 
         archivedRows.push({
@@ -590,6 +542,9 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
           _istHour: hr,
           is_archived: true
         });
+        if (dStr) {
+          reconstructedCountByDate.set(dStr, (reconstructedCountByDate.get(dStr) || 0) + 1);
+        }
       }
     }
   }

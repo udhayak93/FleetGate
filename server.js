@@ -1,5 +1,6 @@
 // ==============================================================================
-// FleetGate Server — Local JSON File Database Edition (data/fleetgate-db.json)
+// FleetGate Server — MongoDB Atlas Edition
+// Works on any network, any device. Always live on Render.com.
 // ==============================================================================
 import 'dotenv/config';
 import http from 'http';
@@ -7,15 +8,16 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
+import { MongoClient } from 'mongodb';
 import crypto, { randomUUID } from 'crypto';
-import { createFleetGateJsonDb } from './lib/jsonStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 const DIST_DIR   = path.join(__dirname, 'dist');
 
 // ── Config ────────────────────────────────────────────────────────────────────
-const DB_NAME      = process.env.DB_NAME || 'fleetgate-db.json';
+const MONGODB_URI  = process.env.MONGODB_URI;          // set in .env or Render env
+const DB_NAME      = process.env.DB_NAME || 'fleetgate';
 const PORT         = parseInt(process.env.PORT || '5173', 10);
 const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'admin@gmail.com';
 const ADMIN_PASS   = process.env.ADMIN_PASS || 'Admin@143';
@@ -72,7 +74,13 @@ function getAuthUser(req, url) {
   return null;
 }
 
-// ── Local JSON Database Connection ────────────────────────────────────────────
+if (!MONGODB_URI) {
+  console.error('❌  MONGODB_URI is not set. Please create a .env file or set the env var.');
+  process.exit(1);
+}
+
+// ── MongoDB Connection ────────────────────────────────────────────────────────
+let mongoClient;
 let db;
 let movementsCol;
 let staffCol;
@@ -83,8 +91,13 @@ let hasActiveUniqueIndex = false;
 let hasLegacyMissingCompactPlate = true;
 
 async function connectDB() {
-  console.log('💾 Connecting to local JSON database (data/fleetgate-db.json)...');
-  db = createFleetGateJsonDb(__dirname);
+  console.log('🔗 Connecting to MongoDB Atlas...');
+  mongoClient = new MongoClient(MONGODB_URI, {
+    serverSelectionTimeoutMS: 10000,
+    socketTimeoutMS: 45000,
+  });
+  await mongoClient.connect();
+  db = mongoClient.db(DB_NAME);
   movementsCol       = db.collection('movements');
   staffCol           = db.collection('staff');
   weeklySummariesCol = db.collection('weekly_summaries');
@@ -223,7 +236,7 @@ async function connectDB() {
     console.log('✅ Default Teams (Team 1 to Team 4) seeded');
   }
 
-  console.log(`✅ Local JSON database ready → "${db.filePath}"`);
+  console.log(`✅ MongoDB connected → database: "${DB_NAME}"`);
 }
 
 // ── MIME Types ────────────────────────────────────────────────────────────────
@@ -630,23 +643,7 @@ async function runWeeklyMaintenance() {
         const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
         return dStr && dStr >= range.start && dStr <= range.end;
       });
-      const liveDayCounts = new Map();
-      for (const m of liveInWeek) {
-        const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
-        if (dStr) liveDayCounts.set(dStr, (liveDayCounts.get(dStr) || 0) + 1);
-      }
-      const existingDayCounts = new Map();
-      for (const dbItem of (existing?.daily_breakdown || [])) {
-        if (dbItem?.date) existingDayCounts.set(dbItem.date, Number(dbItem.totalTrips || 0));
-      }
-      // Only pull legacy archived records from days that were actually pruned from live storage;
-      // un-purged days use liveInWeek so post-entry admin edits are never shadowed by stale snapshots.
-      const existingRecs = extractArchiveRecordsFromSummary(existing).filter(rec => {
-        const dStr = getISTDateStr(rec.entry_time || rec.in_time);
-        const liveCnt = dStr ? (liveDayCounts.get(dStr) || 0) : 0;
-        const existingCnt = dStr ? (existingDayCounts.get(dStr) || 0) : 0;
-        return liveCnt === 0 || liveCnt < existingCnt;
-      });
+      const existingRecs = extractArchiveRecordsFromSummary(existing);
       const combined = deduplicateArchivePool([...liveInWeek, ...existingRecs]);
       const summary = computeWeeklySummaryData(range.start, range.end, combined);
 
@@ -802,7 +799,7 @@ async function handleAPI(req, res) {
     const count = await movementsCol.countDocuments();
     return json(res, 200, {
       status: 'ok',
-      service: 'FleetGate Local JSON DB Edition',
+      service: 'FleetGate MongoDB Edition',
       db: DB_NAME,
       movements_count: count,
       server_time: new Date().toISOString(),
@@ -1478,16 +1475,30 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, stats: { total, inside, today_in, today_out } });
   }
 
-  // ── Reports: Distinct Available Dates (IST) ───────────────────────────────────
+  // ── Reports: Distinct Available Dates (IST via MongoDB aggregation) ─────────────
   if (path_ === '/api/reports/dates' && method === 'GET') {
-    const [allMovs, archivedWeeks] = await Promise.all([
-      movementsCol.find({}, { projection: { entry_time: 1, in_time: 1, created_at: 1 } }).toArray(),
+    const [aggDates, archivedWeeks] = await Promise.all([
+      movementsCol
+        .aggregate([
+          {
+            $project: {
+              d: {
+                $dateToString: {
+                  format: '%Y-%m-%d',
+                  date: { $ifNull: ['$entry_time', { $ifNull: ['$in_time', '$created_at'] }] },
+                  timezone: 'Asia/Kolkata'
+                }
+              }
+            }
+          },
+          { $match: { d: { $ne: null } } },
+          { $group: { _id: '$d' } }
+        ])
+        .toArray(),
       weeklySummariesCol.find({}, { projection: { daily_breakdown: 1 } }).toArray()
     ]);
 
-    const dateSet = new Set(
-      allMovs.map(m => getISTDateStr(m.entry_time || m.in_time || m.created_at)).filter(Boolean)
-    );
+    const dateSet = new Set(aggDates.map(r => r._id).filter(Boolean));
     dateSet.add(getISTDateStr(new Date()));
     archivedWeeks.forEach(w => {
       (w.daily_breakdown || []).forEach(d => {

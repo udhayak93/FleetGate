@@ -1,17 +1,13 @@
 // ==============================================================================
 // FleetGate Vercel Serverless Function — Unified API Handler
-// Uses JSON file store (`data/fleetgate-db.json`, seeded into `/tmp` on Vercel).
+// Connects to MongoDB Atlas cloud database.
 // ==============================================================================
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { MongoClient } from 'mongodb';
 import crypto, { randomUUID } from 'crypto';
 import zlib from 'zlib';
-import { createFleetGateJsonDb } from '../lib/jsonStore.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// ── Cached JSON Store for Serverless Hot Invocations ───────────────────────────
+// ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
+let cachedClient = null;
 let cachedDb = null;
 let movementsCol = null;
 let staffCol = null;
@@ -32,7 +28,8 @@ function serializeTeamDoc(doc) {
   };
 }
 
-const DB_NAME = process.env.DB_NAME || 'fleetgate-db.json';
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
+const DB_NAME = process.env.DB_NAME || 'FleetGate';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
 const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
@@ -218,13 +215,22 @@ async function getDB() {
     return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
   }
 
-  cachedDb = createFleetGateJsonDb(path.join(__dirname, '..'));
+  if (!cachedClient) {
+    cachedClient = new MongoClient(MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+      maxPoolSize: 10,
+    });
+    await cachedClient.connect();
+  }
+
+  cachedDb = cachedClient.db(DB_NAME);
   movementsCol = cachedDb.collection('movements');
   staffCol = cachedDb.collection('staff');
   weeklySummariesCol = cachedDb.collection('weekly_summaries');
   teamsCol = cachedDb.collection('teams');
 
-  // Ensure indexes / legacy flags without blocking cold-start requests
+  // Ensure indexes asynchronously without blocking hot IN/OUT cold-start requests
   void ensureIndexes(cachedDb, movementsCol, staffCol, weeklySummariesCol, teamsCol);
 
   return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
@@ -634,21 +640,7 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
         const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
         return dStr && dStr >= range.start && dStr <= range.end;
       });
-      const liveDayCounts = new Map();
-      for (const m of liveInWeek) {
-        const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
-        if (dStr) liveDayCounts.set(dStr, (liveDayCounts.get(dStr) || 0) + 1);
-      }
-      const existingDayCounts = new Map();
-      for (const dbItem of (existing?.daily_breakdown || [])) {
-        if (dbItem?.date) existingDayCounts.set(dbItem.date, Number(dbItem.totalTrips || 0));
-      }
-      const existingRecs = extractArchiveRecordsFromSummary(existing).filter(rec => {
-        const dStr = getISTDateStr(rec.entry_time || rec.in_time);
-        const liveCnt = dStr ? (liveDayCounts.get(dStr) || 0) : 0;
-        const existingCnt = dStr ? (existingDayCounts.get(dStr) || 0) : 0;
-        return liveCnt === 0 || liveCnt < existingCnt;
-      });
+      const existingRecs = extractArchiveRecordsFromSummary(existing);
       const combined = deduplicateArchivePool([...liveInWeek, ...existingRecs]);
       const summary = computeWeeklySummaryData(range.start, range.end, combined);
 
@@ -748,7 +740,7 @@ export default async function handler(req, res) {
       const count = await movementsCol.countDocuments();
       return json(res, 200, {
         status: 'ok',
-        service: 'FleetGate Vercel JSON DB Edition',
+        service: 'FleetGate Vercel Edition',
         db: DB_NAME,
         movements_count: count,
         server_time: new Date().toISOString(),
@@ -1332,16 +1324,30 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, stats: { total, inside, today_in, today_out } });
     }
 
-    // ── Reports: Distinct Dates (IST)
+    // ── Reports: Distinct Dates (MongoDB aggregation pipeline)
     if (path_ === '/api/reports/dates' && method === 'GET') {
-      const [allMovs, archivedWeeks] = await Promise.all([
-        movementsCol.find({}, { projection: { entry_time: 1, in_time: 1, created_at: 1 } }).toArray(),
+      const [aggDates, archivedWeeks] = await Promise.all([
+        movementsCol
+          .aggregate([
+            {
+              $project: {
+                d: {
+                  $dateToString: {
+                    format: '%Y-%m-%d',
+                    date: { $ifNull: ['$entry_time', { $ifNull: ['$in_time', '$created_at'] }] },
+                    timezone: 'Asia/Kolkata'
+                  }
+                }
+              }
+            },
+            { $match: { d: { $ne: null } } },
+            { $group: { _id: '$d' } }
+          ])
+          .toArray(),
         weeklySummariesCol.find({}, { projection: { daily_breakdown: 1 } }).toArray()
       ]);
 
-      const dateSet = new Set(
-        allMovs.map(m => getISTDateStr(m.entry_time || m.in_time || m.created_at)).filter(Boolean)
-      );
+      const dateSet = new Set(aggDates.map(r => r._id).filter(Boolean));
       dateSet.add(getISTDateStr(new Date()));
       archivedWeeks.forEach(w => {
         (w.daily_breakdown || []).forEach(d => {
