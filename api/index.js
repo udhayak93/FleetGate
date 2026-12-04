@@ -1,13 +1,17 @@
 // ==============================================================================
 // FleetGate Vercel Serverless Function — Unified API Handler
-// Connects to MongoDB Atlas cloud database.
+// Uses JSON file store (`data/fleetgate-db.json`, seeded into `/tmp` on Vercel).
 // ==============================================================================
-import { MongoClient } from 'mongodb';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import crypto, { randomUUID } from 'crypto';
 import zlib from 'zlib';
+import { createFleetGateJsonDb } from '../lib/jsonStore.js';
 
-// ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
-let cachedClient = null;
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// ── Cached JSON Store for Serverless Hot Invocations ───────────────────────────
 let cachedDb = null;
 let movementsCol = null;
 let staffCol = null;
@@ -28,8 +32,7 @@ function serializeTeamDoc(doc) {
   };
 }
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
-const DB_NAME = process.env.DB_NAME || 'FleetGate';
+const DB_NAME = process.env.DB_NAME || 'fleetgate-db.json';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
 const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
@@ -215,22 +218,13 @@ async function getDB() {
     return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
   }
 
-  if (!cachedClient) {
-    cachedClient = new MongoClient(MONGODB_URI, {
-      serverSelectionTimeoutMS: 10000,
-      socketTimeoutMS: 45000,
-      maxPoolSize: 10,
-    });
-    await cachedClient.connect();
-  }
-
-  cachedDb = cachedClient.db(DB_NAME);
+  cachedDb = createFleetGateJsonDb(path.join(__dirname, '..'));
   movementsCol = cachedDb.collection('movements');
   staffCol = cachedDb.collection('staff');
   weeklySummariesCol = cachedDb.collection('weekly_summaries');
   teamsCol = cachedDb.collection('teams');
 
-  // Ensure indexes asynchronously without blocking hot IN/OUT cold-start requests
+  // Ensure indexes / legacy flags without blocking cold-start requests
   void ensureIndexes(cachedDb, movementsCol, staffCol, weeklySummariesCol, teamsCol);
 
   return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
@@ -754,7 +748,7 @@ export default async function handler(req, res) {
       const count = await movementsCol.countDocuments();
       return json(res, 200, {
         status: 'ok',
-        service: 'FleetGate Vercel Edition',
+        service: 'FleetGate Vercel JSON DB Edition',
         db: DB_NAME,
         movements_count: count,
         server_time: new Date().toISOString(),
@@ -1338,30 +1332,16 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, stats: { total, inside, today_in, today_out } });
     }
 
-    // ── Reports: Distinct Dates (MongoDB aggregation pipeline)
+    // ── Reports: Distinct Dates (IST)
     if (path_ === '/api/reports/dates' && method === 'GET') {
-      const [aggDates, archivedWeeks] = await Promise.all([
-        movementsCol
-          .aggregate([
-            {
-              $project: {
-                d: {
-                  $dateToString: {
-                    format: '%Y-%m-%d',
-                    date: { $ifNull: ['$entry_time', { $ifNull: ['$in_time', '$created_at'] }] },
-                    timezone: 'Asia/Kolkata'
-                  }
-                }
-              }
-            },
-            { $match: { d: { $ne: null } } },
-            { $group: { _id: '$d' } }
-          ])
-          .toArray(),
+      const [allMovs, archivedWeeks] = await Promise.all([
+        movementsCol.find({}, { projection: { entry_time: 1, in_time: 1, created_at: 1 } }).toArray(),
         weeklySummariesCol.find({}, { projection: { daily_breakdown: 1 } }).toArray()
       ]);
 
-      const dateSet = new Set(aggDates.map(r => r._id).filter(Boolean));
+      const dateSet = new Set(
+        allMovs.map(m => getISTDateStr(m.entry_time || m.in_time || m.created_at)).filter(Boolean)
+      );
       dateSet.add(getISTDateStr(new Date()));
       archivedWeeks.forEach(w => {
         (w.daily_breakdown || []).forEach(d => {
