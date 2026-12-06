@@ -21,7 +21,7 @@ import {
   TrendingUp
 } from 'lucide-react';
 
-export const AdminHeader = ({ 
+export const AdminHeader = React.memo(({ 
   activeTab, 
   setActiveTab, 
   onOpenStaffView, 
@@ -45,21 +45,31 @@ export const AdminHeader = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Compute Active Alerts (e.g., long stay vehicles inside for >4 hours)
-  const longStayLorries = React.useMemo(() => {
+  // Compute Active Alerts & inside count in a single O(N) memoized pass
+  const { longStayLorries, activeInsideCount } = React.useMemo(() => {
     const now = Date.now();
-    return movements.filter(m => {
-      if (!m.is_active_inside || m.status !== 'IN' || !m.entry_time) return false;
-      const durationHours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
-      return durationHours >= 4;
-    });
+    const fourHoursMs = 4 * 60 * 60 * 1000;
+    const longStay = [];
+    let insideCount = 0;
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      if (!m?.is_active_inside) continue;
+      insideCount++;
+      if (m.status === 'IN' && m.entry_time) {
+        const ms = typeof m.entry_time === 'number' ? m.entry_time : Date.parse(m.entry_time);
+        if (!isNaN(ms) && now - ms >= fourHoursMs) {
+          longStay.push(m);
+        }
+      }
+    }
+    return { longStayLorries: longStay, activeInsideCount: insideCount };
   }, [movements]);
 
   const activeAlertsCount = longStayLorries.length;
 
   const navItems = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'movements', label: 'Movements', icon: Truck, count: movements.filter(m => m.is_active_inside).length },
+    { id: 'movements', label: 'Movements', icon: Truck, count: activeInsideCount },
     { id: 'vehicles', label: 'Vehicle Registry', icon: Database },
     { id: 'reports', label: 'Reports & Export', icon: FileSpreadsheet },
     { id: 'states', label: 'Vehicle States', icon: MapPin },
@@ -283,4 +293,4 @@ export const AdminHeader = ({
       </div>
     </header>
   );
-};
+});

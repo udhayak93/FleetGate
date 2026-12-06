@@ -1,5 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
-
 const envUrl = import.meta.env?.VITE_SUPABASE_URL || '';
 const envAnonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY || '';
 
@@ -31,24 +29,38 @@ export const clearCustomSupabaseConfig = () => {
   window.location.reload();
 };
 
-const initialConfig = getSupabaseConfig();
+let cachedSupabaseClient = null;
+let supabaseInitPromise = null;
 
-const fallbackUrl = 'https://example-placeholder.supabase.co';
-const fallbackKey = 'placeholder-anon-key-abc-123';
-
-export const supabase = createClient(
-  initialConfig.isConfigured ? initialConfig.url : fallbackUrl,
-  initialConfig.isConfigured ? initialConfig.anonKey : fallbackKey,
-  {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: true,
-    },
-    realtime: {
-      params: {
-        eventsPerSecond: 10
-      }
-    }
+/**
+ * Lazily loads @supabase/supabase-js (~222 KB) only when Supabase is actually configured,
+ * keeping initial startup bundle lightweight on MongoDB Atlas deployments.
+ */
+export const getSupabaseClient = async () => {
+  const config = getSupabaseConfig();
+  if (!config.isConfigured) return null;
+  if (cachedSupabaseClient) return cachedSupabaseClient;
+  if (!supabaseInitPromise) {
+    supabaseInitPromise = import('@supabase/supabase-js')
+      .then(({ createClient }) => {
+        cachedSupabaseClient = createClient(config.url, config.anonKey, {
+          auth: {
+            persistSession: true,
+            autoRefreshToken: true,
+            detectSessionInUrl: true,
+          },
+          realtime: {
+            params: {
+              eventsPerSecond: 10
+            }
+          }
+        });
+        return cachedSupabaseClient;
+      })
+      .catch((err) => {
+        supabaseInitPromise = null;
+        throw err;
+      });
   }
-);
+  return supabaseInitPromise;
+};

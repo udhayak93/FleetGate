@@ -33,8 +33,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     historicalMovements = [],
     teams,
     states,
-    stats,
     isLoading,
+    isHistoryLoading,
+    historyProgress,
     recordEntry,
     recordExit,
     updateMovement,
@@ -64,6 +65,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
   const [activeTab, setActiveTab] = useState('overview');
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
+  const [movementsFilterPreset, setMovementsFilterPreset] = useState(null);
   const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
 
   // Pure in-memory filter for zero-latency switching across Site A, Site B, or All Sites
@@ -107,9 +109,14 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               weeklySummaries={weeklySummaries}
               locationFilter={locationFilter}
               teams={teams}
+              isHistoryLoading={isHistoryLoading}
+              historyProgress={historyProgress}
               onNavigateToMovements={() => {
                 setMovementsDateFilter(null);
                 setActiveTab('movements');
+              }}
+              onSelectFilter={(filter) => {
+                setMovementsFilterPreset({ filter, nonce: Date.now() });
               }}
               onSelectThroughputDate={(dateStr) => {
                 setMovementsDateFilter({ date: dateStr, nonce: Date.now() });
@@ -127,6 +134,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               teams={teams}
               activeLocationFilter={locationFilter}
               selectedDateFilter={movementsDateFilter}
+              selectedStatusFilter={movementsFilterPreset}
               recordEntry={recordEntry}
               recordExit={recordExit}
               updateMovement={updateMovement}

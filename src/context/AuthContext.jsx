@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { supabase, getSupabaseConfig } from '../lib/supabase';
+import { getSupabaseClient, getSupabaseConfig } from '../lib/supabase';
 import { INITIAL_PROFILES } from '../data/mockData';
 import { apiFetch, apiUrl } from '../utils/api';
 
@@ -68,11 +68,14 @@ export const AuthProvider = ({ children }) => {
       }
     } catch (_) {}
 
-    // Fallback to Supabase if configured
+    // Fallback to Supabase only if configured
     if (isConfigured) {
       try {
-        const { data, error } = await supabase.from('profiles').select('id, email, full_name, role, is_active, created_at').order('full_name');
-        if (!error && data) setAllStaff(data);
+        const supabase = await getSupabaseClient();
+        if (supabase) {
+          const { data, error } = await supabase.from('profiles').select('id, email, full_name, role, is_active, created_at').order('full_name');
+          if (!error && data) setAllStaff(data);
+        }
       } catch (_) {}
     }
   }, [authToken, profile?.id, isConfigured]);
@@ -255,21 +258,24 @@ export const AuthProvider = ({ children }) => {
     // 5. Fallback to Supabase if configured
     if (isConfigured) {
       try {
-        const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password: cleanPass
-        });
+        const supabase = await getSupabaseClient();
+        if (supabase) {
+          const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: cleanPass
+          });
 
-        if (!authError && authData?.user) {
-          const { data: profileData } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', authData.user.id)
-            .single();
+          if (!authError && authData?.user) {
+            const { data: profileData } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', authData.user.id)
+              .single();
 
-          if (profileData) {
-            commitAuthSession(profileData, authData.session?.access_token || '');
-            return { success: true, user: profileData };
+            if (profileData) {
+              commitAuthSession(profileData, authData.session?.access_token || '');
+              return { success: true, user: profileData };
+            }
           }
         }
       } catch (err) {
@@ -305,7 +311,8 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     if (isConfigured) {
       try {
-        await supabase.auth.signOut();
+        const supabase = await getSupabaseClient();
+        if (supabase) await supabase.auth.signOut();
       } catch (_) {}
     }
     setProfile(null);

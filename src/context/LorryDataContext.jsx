@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { supabase, getSupabaseConfig } from '../lib/supabase';
+import { getSupabaseClient, getSupabaseConfig } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { isToday } from 'date-fns';
 import { formatLorryNumber } from '../utils/vehicleFormatter';
 import { apiFetch, apiUrl } from '../utils/api';
 import { reconstructArchivedMovements } from '../utils/reportCalculator';
@@ -41,22 +40,52 @@ export function normalizeSiteLocation(val) {
   return raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2' ? 'Site B' : 'Site A';
 }
 
+function toISTDateStrFast(dateInput) {
+  if (!dateInput) return '';
+  const ms = typeof dateInput === 'number'
+    ? dateInput
+    : (dateInput instanceof Date ? dateInput.getTime() : Date.parse(dateInput));
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+}
+
 function normalizeMovementRecord(m) {
   if (!m) return null;
+  if (
+    m._normVer === 3 &&
+    m._istDate !== undefined &&
+    m._exitIstDate !== undefined &&
+    m._entryMs !== undefined &&
+    m._exitMs !== undefined &&
+    m.compact_plate !== undefined
+  ) {
+    return m;
+  }
   const entryTime = m.entry_time || m.in_time || m.created_at;
   const exitTime = m.exit_time || m.out_time || null;
   const isInside = isMovementActiveInside(m);
   const rawPlate = m.plate_number || m.vehicle_number || '';
   let _istDate = m._istDate || '';
   let _istHour = typeof m._istHour === 'number' ? m._istHour : -1;
-  if ((!_istDate || _istHour < 0) && entryTime) {
+  let _entryMs = typeof m._entryMs === 'number' ? m._entryMs : 0;
+  if (entryTime && (!_istDate || _istHour < 0 || !_entryMs)) {
     const ms = typeof entryTime === 'number' ? entryTime : Date.parse(entryTime);
     if (!isNaN(ms)) {
-      const ist = new Date(ms + IST_OFFSET_MS);
-      _istDate = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
-      _istHour = ist.getUTCHours();
+      _entryMs = ms;
+      if (!_istDate || _istHour < 0) {
+        const ist = new Date(ms + IST_OFFSET_MS);
+        _istDate = `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+        _istHour = ist.getUTCHours();
+      }
     }
   }
+  let _exitMs = typeof m._exitMs === 'number' ? m._exitMs : 0;
+  if (exitTime && !_exitMs) {
+    const ems = typeof exitTime === 'number' ? exitTime : Date.parse(exitTime);
+    if (!isNaN(ems)) _exitMs = ems;
+  }
+  const _exitIstDate = exitTime ? (m._exitIstDate || toISTDateStrFast(exitTime)) : '';
   return {
     ...m,
     entry_time: entryTime,
@@ -75,6 +104,10 @@ function normalizeMovementRecord(m) {
     location: normalizeSiteLocation(m.location),
     _istDate,
     _istHour,
+    _exitIstDate,
+    _entryMs,
+    _exitMs,
+    _normVer: 3,
     is_active_inside: Boolean(isInside),
     status: isInside ? 'IN' : 'OUT'
   };
@@ -92,8 +125,8 @@ const LOCAL_TRIP_TIERS_KEY = 'fleetgate_cached_trip_tiers';
 const LOCAL_WEEKLY_SUMMARIES_KEY = 'fleetgate_cached_weekly_summaries';
 const LOCAL_UNDO_SNAPSHOT_KEY = 'fleetgate_undo_snapshot';
 const LOCAL_OFFLINE_QUEUE_KEY = 'fleetgate_offline_queue';
-const CACHE_SCHEMA_VERSION = 2;
-const MAX_PERSISTED_CACHE_RECORDS = 1500;
+const CACHE_SCHEMA_VERSION = 3;
+const MAX_PERSISTED_CACHE_RECORDS = 500;
 
 function readValidatedMovementCache() {
   try {
@@ -172,12 +205,31 @@ function getMovementISTDate(m) {
 }
 
 function getTodayISTStr() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
+  return toISTDateStrFast(Date.now());
+}
+
+function getYesterdayISTStr() {
+  return toISTDateStrFast(Date.now() - 86400000);
+}
+
+function getMsUntilNextISTMidnight() {
+  const istNowMs = Date.now() + IST_OFFSET_MS;
+  const msIntoDay = istNowMs % 86400000;
+  return Math.max(1000, 86400000 - msIntoDay + 150);
+}
+
+function resolveUserAllowedSites(profile, isAdmin) {
+  if (isAdmin) return SITE_LOCATIONS;
+  const rawList = profile?.allowed_sites || profile?.sites;
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const normalized = Array.from(new Set(rawList.map(normalizeSiteLocation)));
+    if (normalized.length > 0) return normalized;
+  }
+  const single = profile?.assigned_site || profile?.site || profile?.location;
+  if (single && String(single).trim().toUpperCase() !== 'ALL') {
+    return [normalizeSiteLocation(single)];
+  }
+  return SITE_LOCATIONS;
 }
 
 const INITIAL_TEAMS = [
@@ -190,6 +242,21 @@ const INITIAL_TEAMS = [
 export const LorryDataProvider = ({ children }) => {
   const { profile, isAdmin, authToken, isAuthenticated } = useAuth();
   const { isConfigured } = getSupabaseConfig();
+
+  const allowedSites = useMemo(() => resolveUserAllowedSites(profile, isAdmin), [profile, isAdmin]);
+  const canAccessAllSites = useMemo(() => isAdmin || allowedSites.length > 1, [isAdmin, allowedSites]);
+
+  // Reactive IST date state so Inside Now, Today, and Recent OUT roll over cleanly at midnight
+  const [todayIST, setTodayIST] = useState(getTodayISTStr);
+  const [yesterdayIST, setYesterdayIST] = useState(getYesterdayISTStr);
+
+  const syncISTCalendarDate = useCallback(() => {
+    const nextToday = getTodayISTStr();
+    const nextYesterday = getYesterdayISTStr();
+    setTodayIST(prev => (prev === nextToday ? prev : nextToday));
+    setYesterdayIST(prev => (prev === nextYesterday ? prev : nextYesterday));
+    return nextToday;
+  }, []);
 
   // Primary shared movements state (selectively hydrated by schemaVersion & active userId)
   const [movements, setMovements] = useState(readValidatedMovementCache);
@@ -254,13 +321,20 @@ export const LorryDataProvider = ({ children }) => {
     }
   });
 
+  useEffect(() => {
+    if (allowedSites.length === 1 && activeLocation !== allowedSites[0]) {
+      setActiveLocationState(allowedSites[0]);
+    }
+  }, [allowedSites, activeLocation]);
+
   const setActiveLocation = useCallback((nextLoc) => {
     const normalized = normalizeSiteLocation(nextLoc);
-    setActiveLocationState(normalized);
+    const permitted = allowedSites.includes(normalized) ? normalized : allowedSites[0];
+    setActiveLocationState(permitted);
     try {
-      localStorage.setItem(LOCAL_ACTIVE_LOCATION_KEY, normalized);
+      localStorage.setItem(LOCAL_ACTIVE_LOCATION_KEY, permitted);
     } catch (_) {}
-  }, []);
+  }, [allowedSites]);
 
   // Archived Weekly Summaries (persisted cleanly so 7-Day Trend & Daily Reports never drop archived dates)
   const [weeklySummaries, setWeeklySummaries] = useState(() => {
@@ -278,6 +352,8 @@ export const LorryDataProvider = ({ children }) => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyProgress, setHistoryProgress] = useState({ loaded: 0, total: 0 });
   const [syncStatus, setSyncStatus] = useState(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'live'
   ); // 'live' | 'syncing' | 'offline' | 'error'
@@ -296,10 +372,15 @@ export const LorryDataProvider = ({ children }) => {
   const inFlightOpsRef = useRef(new Set());
   const refreshInFlightRef = useRef(false);
   const activeAbortRef = useRef(null);
+  const bgAbortRef = useRef(null);
+  const bgTimerRef = useRef(null);
   const syncRequestSeqRef = useRef(0);
   const consecutiveErrorsRef = useRef(0);
   const lastConfigSyncRef = useRef(0);
+  const fullHistoryLoadedRef = useRef(false);
   const movementsDigestRef = useRef('');
+  const movementsRef = useRef(movements);
+  movementsRef.current = movements;
   const movementsCountRef = useRef(movements.length);
   movementsCountRef.current = movements.length;
   const movementsEtagRef = useRef(null);
@@ -368,14 +449,20 @@ export const LorryDataProvider = ({ children }) => {
     saveUndoSnapshot(null);
   };
 
-  // Cache locally as a bounded offline fallback (debounced; capped at 1,500 recent rows to avoid 5MB quota stalls under 10k+ records)
+  // Cache locally as a bounded offline fallback (all active inside + up to 500 recent rows to avoid 5MB quota stalls)
   useEffect(() => {
     if (!isAuthenticated || !profile?.id) return;
     const timer = setTimeout(() => {
       try {
-        const snapshot = movements.length > MAX_PERSISTED_CACHE_RECORDS
-          ? movements.slice(0, MAX_PERSISTED_CACHE_RECORDS)
-          : movements;
+        let snapshot;
+        if (movements.length <= MAX_PERSISTED_CACHE_RECORDS) {
+          snapshot = movements;
+        } else {
+          const recent = movements.slice(0, MAX_PERSISTED_CACHE_RECORDS);
+          const seen = new Set(recent.map(m => m.id));
+          const activeOutsideWindow = movements.filter(m => m.is_active_inside && !seen.has(m.id));
+          snapshot = activeOutsideWindow.length > 0 ? [...activeOutsideWindow, ...recent] : recent;
+        }
         localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(snapshot));
         localStorage.setItem(LOCAL_CACHE_META_KEY, JSON.stringify({
           schemaVersion: CACHE_SCHEMA_VERSION,
@@ -384,7 +471,7 @@ export const LorryDataProvider = ({ children }) => {
           lastSyncAt: Date.now()
         }));
       } catch (_) {}
-    }, 200);
+    }, 300);
     return () => clearTimeout(timer);
   }, [movements, isAuthenticated, profile?.id]);
 
@@ -487,6 +574,11 @@ export const LorryDataProvider = ({ children }) => {
       }
     }
 
+    // Do not abort an ongoing Stage-2 background history load on routine 12s polls
+    if (!force && bgAbortRef.current && !fullHistoryLoadedRef.current && movementsDigestRef.current !== '') {
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setSyncStatus('offline');
       return;
@@ -498,6 +590,117 @@ export const LorryDataProvider = ({ children }) => {
     refreshInFlightRef.current = true;
     if (force) setIsSyncing(true);
 
+    const isColdLoad = movementsDigestRef.current === '' || !fullHistoryLoadedRef.current;
+    const authHeader = { Authorization: `Bearer ${authToken}` };
+    const fetchOpts = {
+      headers: authHeader,
+      ...(controller ? { signal: controller.signal } : {})
+    };
+
+    const scheduleBackgroundHistoryAndWeekly = ({
+      recentCount,
+      totalExpected,
+      hasMore,
+      seedSeenIds,
+      seedAccumulated,
+      fetchWeeklyNow
+    }) => {
+      if (bgTimerRef.current) {
+        clearTimeout(bgTimerRef.current);
+        bgTimerRef.current = null;
+      }
+      if (bgAbortRef.current) {
+        try { bgAbortRef.current.abort(); } catch (_) {}
+      }
+
+      const bgController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      bgAbortRef.current = bgController;
+      const bgOpts = {
+        headers: authHeader,
+        ...(bgController ? { signal: bgController.signal } : {})
+      };
+
+      const needsMorePages = Boolean(hasMore && totalExpected > recentCount);
+      if (needsMorePages) {
+        setIsHistoryLoading(true);
+        setHistoryProgress({ loaded: recentCount, total: totalExpected });
+      } else {
+        fullHistoryLoadedRef.current = true;
+        setIsHistoryLoading(false);
+        setHistoryProgress({ loaded: totalExpected, total: totalExpected });
+      }
+
+      bgTimerRef.current = setTimeout(async () => {
+        bgTimerRef.current = null;
+        if (seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
+
+        // 1. Fetch archived weekly summaries in background (never blocks initial dashboard)
+        if (fetchWeeklyNow) {
+          apiFetch('/api/reports/weekly', bgOpts)
+            .then(async (resWeekly) => {
+              if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
+              const dWeekly = await resWeekly.json().catch(() => null);
+              if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
+                setWeeklySummaries(prev =>
+                  JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                );
+              }
+            })
+            .catch(() => {});
+        }
+
+        if (!needsMorePages) {
+          if (bgAbortRef.current === bgController) bgAbortRef.current = null;
+          return;
+        }
+
+        // 2. Stream remaining historical movement pages progressively without blocking UI
+        try {
+          const seenIds = seedSeenIds;
+          const accumulated = seedAccumulated;
+          let skipOffset = recentCount;
+          while (skipOffset < totalExpected && seq === syncRequestSeqRef.current && !bgController?.signal?.aborted) {
+            const pageRes = await apiFetch(`/api/movements?limit=2500&skip=${skipOffset}`, bgOpts).catch(() => null);
+            if (!pageRes || !pageRes.ok || seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) break;
+            const pageJson = await pageRes.json().catch(() => null);
+            if (!pageJson?.success || !Array.isArray(pageJson.movements) || pageJson.movements.length === 0) break;
+
+            for (let i = 0; i < pageJson.movements.length; i++) {
+              const norm = normalizeMovementRecord(pageJson.movements[i]);
+              if (norm && !seenIds.has(norm.id)) {
+                seenIds.add(norm.id);
+                accumulated.push(norm);
+              }
+            }
+            skipOffset += pageJson.movements.length;
+            setHistoryProgress({ loaded: Math.min(accumulated.length, totalExpected), total: totalExpected });
+
+            if (!pageJson.hasMore) break;
+            // Yield to browser main thread between pages so IN/OUT, typing, and scrolling stay responsive
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+
+          if (seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
+
+          fullHistoryLoadedRef.current = true;
+          setMovements(prev => {
+            const extraFresh = prev.filter(m => !seenIds.has(m.id));
+            const full = extraFresh.length > 0 ? [...extraFresh, ...accumulated] : [...accumulated];
+            const fullDigest = computeMovementsDigest(full);
+            if (fullDigest === movementsDigestRef.current && full.length === prev.length) return prev;
+            movementsDigestRef.current = fullDigest;
+            return full;
+          });
+        } catch (_) {
+        } finally {
+          if (seq === syncRequestSeqRef.current) {
+            setIsHistoryLoading(false);
+            if (bgAbortRef.current === bgController) bgAbortRef.current = null;
+          }
+        }
+      }, 40);
+    };
+
     try {
       // Flush any offline-queued IN/OUT operations before reading authoritative server state
       if (offlineQueueRef.current.length > 0) {
@@ -506,188 +709,296 @@ export const LorryDataProvider = ({ children }) => {
 
       const nowMs = Date.now();
       const shouldFetchConfig = includeConfig || force || nowMs - lastConfigSyncRef.current >= 60000;
-      const movementsHeaders = {
-        Authorization: `Bearer ${authToken}`,
-        ...(!force && movementsEtagRef.current ? { 'If-None-Match': movementsEtagRef.current } : {})
-      };
-      const fetchOpts = {
-        headers: { Authorization: `Bearer ${authToken}` },
-        ...(controller ? { signal: controller.signal } : {})
-      };
-      const movFetchOpts = {
-        headers: movementsHeaders,
-        ...(controller ? { signal: controller.signal } : {})
-      };
 
-      const isColdLoad = movementsDigestRef.current === '';
-      const initialLimit = isColdLoad ? 1500 : 2000;
+      if (shouldFetchConfig) {
+        lastConfigSyncRef.current = nowMs;
+        // Fire lightweight config calls independently so they never delay movement rendering
+        apiFetch('/api/teams', fetchOpts)
+          .then(async (resTeams) => {
+            if (!resTeams || !resTeams.ok || seq !== syncRequestSeqRef.current) return;
+            const dTeams = await resTeams.json().catch(() => null);
+            if (dTeams?.success && Array.isArray(dTeams.teams) && dTeams.teams.length > 0) {
+              setTeams(prev => (JSON.stringify(prev) === JSON.stringify(dTeams.teams) ? prev : dTeams.teams));
+            }
+          })
+          .catch(() => {});
 
-      const [resMovements, resTeams, resTiers, resWeekly] = await Promise.all([
-        apiFetch(`/api/movements?limit=${initialLimit}&skip=0`, movFetchOpts).catch(err => ({ ok: false, err })),
-        shouldFetchConfig
-          ? apiFetch('/api/teams', fetchOpts).catch(err => ({ ok: false, err }))
-          : Promise.resolve(null),
-        shouldFetchConfig
-          ? apiFetch('/api/trip-tiers', fetchOpts).catch(err => ({ ok: false, err }))
-          : Promise.resolve(null),
-        shouldFetchConfig
-          ? apiFetch('/api/reports/weekly', fetchOpts).catch(err => ({ ok: false, err }))
-          : Promise.resolve(null)
-      ]);
-
-      if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) {
-        return;
+        apiFetch('/api/trip-tiers', fetchOpts)
+          .then(async (resTiers) => {
+            if (!resTiers || !resTiers.ok || seq !== syncRequestSeqRef.current) return;
+            const dTiers = await resTiers.json().catch(() => null);
+            if (dTiers?.success && Array.isArray(dTiers.tripTiers) && dTiers.tripTiers.length > 0) {
+              setTripTiers(prev => (JSON.stringify(prev) === JSON.stringify(dTiers.tripTiers) ? prev : dTiers.tripTiers));
+            }
+          })
+          .catch(() => {});
       }
 
-      if (resMovements && resMovements.status === 401) {
-        try {
-          localStorage.removeItem('fleetgate_active_user');
-          localStorage.removeItem('fleetgate_auth_token');
-          localStorage.removeItem(LOCAL_CACHE_KEY);
-          localStorage.removeItem(LOCAL_CACHE_META_KEY);
-        } catch (_) {}
-        return;
-      }
+      // ── STAGE 1 COLD LOAD: Fetch ONLY active IN/inside vehicles + recent slice (today's IN/OUT) ──
+      const liveTodayIST = syncISTCalendarDate();
+      if (isColdLoad) {
+        const STAGE1_INITIAL_LIMIT = 150;
 
-      if (resMovements && resMovements.status === 304) {
-        consecutiveErrorsRef.current = 0;
-        setSyncStatus('live');
-        setLastSyncTime(new Date());
-        if (shouldFetchConfig) {
-          lastConfigSyncRef.current = nowMs;
+        const [resRecent, resActiveInside, resActiveIN] = await Promise.all([
+          apiFetch(`/api/movements?limit=${STAGE1_INITIAL_LIMIT}&skip=0`, fetchOpts).catch(err => ({ ok: false, err })),
+          apiFetch('/api/movements?status=inside&limit=500', fetchOpts).catch(() => null),
+          apiFetch('/api/movements?status=IN&limit=500', fetchOpts).catch(() => null)
+        ]);
+
+        if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
+
+        if (resRecent && resRecent.status === 401) {
+          try {
+            localStorage.removeItem('fleetgate_active_user');
+            localStorage.removeItem('fleetgate_auth_token');
+            localStorage.removeItem(LOCAL_CACHE_KEY);
+            localStorage.removeItem(LOCAL_CACHE_META_KEY);
+          } catch (_) {}
+          return;
         }
-        return;
-      }
 
-      if (resMovements && resMovements.ok) {
-        const nextEtag = resMovements.headers?.get?.('etag') || null;
-        const data = await resMovements.json();
-        if (seq !== syncRequestSeqRef.current) return;
+        if (resRecent && resRecent.ok) {
+          const dataRecent = await resRecent.json();
+          if (seq !== syncRequestSeqRef.current) return;
 
-        if (data.success && Array.isArray(data.movements)) {
-          movementsEtagRef.current = nextEtag;
-          const pageOneNormalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
-          const nextDigest = computeMovementsDigest(pageOneNormalized);
+          if (dataRecent?.success && Array.isArray(dataRecent.movements)) {
+            const recentNormalized = dataRecent.movements.map(normalizeMovementRecord).filter(Boolean);
+            let fetchedSkip = recentNormalized.length;
+            let hasMore = Boolean(dataRecent.hasMore);
+            const totalExpected = typeof dataRecent.total === 'number' ? dataRecent.total : recentNormalized.length;
 
-          // Avoid cloning/re-rendering entire app or overwriting localStorage when nothing changed.
-          // When full history is already loaded in memory (>= total), merge page 1 updates cleanly instead of dropping older pages.
-          const alreadyLoadedAll =
-            offlineQueueRef.current.length === 0 &&
-            data.hasMore &&
-            movementsCountRef.current >= data.total - 2 &&
-            movementsCountRef.current > pageOneNormalized.length;
-
-          if (offlineQueueRef.current.length === 0) {
-            setMovements(prev => {
-              if (data.hasMore && prev.length >= data.total - 2 && prev.length > pageOneNormalized.length) {
-                const pageMap = new Map(pageOneNormalized.map(m => [m.id, m]));
-                const merged = [
-                  ...pageOneNormalized,
-                  ...prev.filter(m => !pageMap.has(m.id))
-                ];
-                const mergedDigest = computeMovementsDigest(merged);
-                if (mergedDigest === movementsDigestRef.current) return prev;
-                movementsDigestRef.current = mergedDigest;
-                return merged;
+            // If today has >150 movements, ensure 100% of today's records arrive in Stage 1
+            while (
+              hasMore &&
+              recentNormalized.length > 0 &&
+              recentNormalized[recentNormalized.length - 1]._istDate >= liveTodayIST &&
+              fetchedSkip < totalExpected &&
+              seq === syncRequestSeqRef.current &&
+              !controller?.signal?.aborted
+            ) {
+              const extraRes = await apiFetch(`/api/movements?limit=350&skip=${fetchedSkip}`, fetchOpts).catch(() => null);
+              if (!extraRes || !extraRes.ok) break;
+              const extraJson = await extraRes.json().catch(() => null);
+              if (!extraJson?.success || !Array.isArray(extraJson.movements) || extraJson.movements.length === 0) break;
+              for (let i = 0; i < extraJson.movements.length; i++) {
+                const norm = normalizeMovementRecord(extraJson.movements[i]);
+                if (norm) recentNormalized.push(norm);
               }
-              if (nextDigest === movementsDigestRef.current) return prev;
-              movementsDigestRef.current = nextDigest;
-              return pageOneNormalized;
-            });
-          } else if (offlineQueueRef.current.length > 0) {
-            // Merge server records while preserving still-pending local offline queue entries
-            const queuedIds = new Set(
-              offlineQueueRef.current
-                .map(q => q.optimisticMovement?.id)
-                .filter(Boolean)
-            );
-            setMovements(prev => {
-              const pendingLocal = prev.filter(m => queuedIds.has(m.id));
-              const merged = [...pendingLocal, ...pageOneNormalized];
-              movementsDigestRef.current = computeMovementsDigest(merged);
-              return merged;
-            });
-          }
+              fetchedSkip += extraJson.movements.length;
+              hasMore = Boolean(extraJson.hasMore);
+            }
 
-          // Background-fetch remaining historical pages only when not already held in memory
-          if (data.hasMore && !alreadyLoadedAll && data.total > pageOneNormalized.length && !controller?.signal?.aborted) {
-            const totalExpected = data.total;
-            const loadRemainingPages = async () => {
-              try {
-                const seenIds = new Set(pageOneNormalized.map(m => m.id));
-                const accumulated = [...pageOneNormalized];
-                let skipOffset = pageOneNormalized.length;
-                while (skipOffset < totalExpected && seq === syncRequestSeqRef.current && !controller?.signal?.aborted) {
-                  const pageRes = await apiFetch(`/api/movements?limit=5000&skip=${skipOffset}`, fetchOpts).catch(() => null);
-                  if (!pageRes || !pageRes.ok || seq !== syncRequestSeqRef.current || controller?.signal?.aborted) break;
-                  const pageJson = await pageRes.json().catch(() => null);
-                  if (!pageJson?.success || !Array.isArray(pageJson.movements) || pageJson.movements.length === 0) break;
-                  for (let i = 0; i < pageJson.movements.length; i++) {
-                    const norm = normalizeMovementRecord(pageJson.movements[i]);
-                    if (norm && !seenIds.has(norm.id)) {
-                      seenIds.add(norm.id);
-                      accumulated.push(norm);
+            if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
+
+            const seenIds = new Set();
+            const stage1Merged = [];
+            for (let i = 0; i < recentNormalized.length; i++) {
+              const m = recentNormalized[i];
+              if (m && !seenIds.has(m.id)) {
+                seenIds.add(m.id);
+                stage1Merged.push(m);
+              }
+            }
+
+            for (const resAct of [resActiveInside, resActiveIN]) {
+              if (resAct && resAct.ok) {
+                const dataActive = await resAct.json().catch(() => null);
+                if (dataActive?.success && Array.isArray(dataActive.movements)) {
+                  for (let i = 0; i < dataActive.movements.length; i++) {
+                    const m = normalizeMovementRecord(dataActive.movements[i]);
+                    if (m && !seenIds.has(m.id)) {
+                      seenIds.add(m.id);
+                      stage1Merged.push(m);
                     }
                   }
-                  skipOffset += pageJson.movements.length;
-                  if (!pageJson.hasMore) break;
                 }
-                if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
-                if (accumulated.length > pageOneNormalized.length) {
-                  setMovements(prev => {
-                    const extraFresh = prev.filter(m => !seenIds.has(m.id));
-                    const full = [...extraFresh, ...accumulated];
-                    movementsDigestRef.current = computeMovementsDigest(full);
-                    return full;
-                  });
-                }
-              } catch (_) {}
-            };
-            setTimeout(loadRemainingPages, 40);
-          }
+              }
+            }
 
+            if (offlineQueueRef.current.length === 0) {
+              const stage1Digest = computeMovementsDigest(stage1Merged);
+              setMovements(prev => {
+                if (stage1Digest === movementsDigestRef.current && prev.length === stage1Merged.length) return prev;
+                movementsDigestRef.current = stage1Digest;
+                return stage1Merged;
+              });
+            } else {
+              const queuedIds = new Set(
+                offlineQueueRef.current.map(q => q.optimisticMovement?.id).filter(Boolean)
+              );
+              setMovements(prev => {
+                const pendingLocal = prev.filter(m => queuedIds.has(m.id));
+                const merged = [...pendingLocal, ...stage1Merged];
+                movementsDigestRef.current = computeMovementsDigest(merged);
+                return merged;
+              });
+            }
+
+            consecutiveErrorsRef.current = 0;
+            setSyncStatus('live');
+            setLastSyncTime(new Date());
+            setIsSyncing(false);
+
+            // Stage 2: Load weekly summaries + remaining historical pages in background
+            scheduleBackgroundHistoryAndWeekly({
+              recentCount: fetchedSkip,
+              totalExpected,
+              hasMore,
+              seedSeenIds: seenIds,
+              seedAccumulated: stage1Merged,
+              fetchWeeklyNow: shouldFetchConfig
+            });
+            return;
+          }
+        }
+      } else {
+        // ── STEADY-STATE POLL / INCREMENTAL SYNC (uses ETag 304 + small 250-row delta) ──
+        const pollLimit = 250;
+        const movementsHeaders = {
+          ...authHeader,
+          ...(!force && movementsEtagRef.current ? { 'If-None-Match': movementsEtagRef.current } : {})
+        };
+        const movFetchOpts = {
+          headers: movementsHeaders,
+          ...(controller ? { signal: controller.signal } : {})
+        };
+
+        const resMovements = await apiFetch(`/api/movements?limit=${pollLimit}&skip=0`, movFetchOpts).catch(err => ({ ok: false, err }));
+
+        if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
+
+        if (resMovements && resMovements.status === 401) {
+          try {
+            localStorage.removeItem('fleetgate_active_user');
+            localStorage.removeItem('fleetgate_auth_token');
+            localStorage.removeItem(LOCAL_CACHE_KEY);
+            localStorage.removeItem(LOCAL_CACHE_META_KEY);
+          } catch (_) {}
+          return;
+        }
+
+        if (resMovements && resMovements.status === 304) {
           consecutiveErrorsRef.current = 0;
           setSyncStatus('live');
           setLastSyncTime(new Date());
-
-          if (shouldFetchConfig) {
-            lastConfigSyncRef.current = nowMs;
-          }
-
-          if (resTeams && resTeams.ok) {
-            try {
-              const dTeams = await resTeams.json();
-              if (dTeams.success && Array.isArray(dTeams.teams) && dTeams.teams.length > 0) {
-                setTeams(prev =>
-                  JSON.stringify(prev) === JSON.stringify(dTeams.teams) ? prev : dTeams.teams
-                );
-              }
-            } catch (_) {}
-          }
-
-          if (resTiers && resTiers.ok) {
-            try {
-              const dTiers = await resTiers.json();
-              if (dTiers.success && Array.isArray(dTiers.tripTiers) && dTiers.tripTiers.length > 0) {
-                setTripTiers(prev =>
-                  JSON.stringify(prev) === JSON.stringify(dTiers.tripTiers) ? prev : dTiers.tripTiers
-                );
-              }
-            } catch (_) {}
-          }
-
-          if (resWeekly && resWeekly.ok) {
-            try {
-              const dWeekly = await resWeekly.json();
-              if (dWeekly.success && Array.isArray(dWeekly.summaries)) {
-                setWeeklySummaries(prev =>
-                  JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
-                );
-              }
-            } catch (_) {}
-          }
-
           return;
+        }
+
+        if (resMovements && resMovements.ok) {
+          const nextEtag = resMovements.headers?.get?.('etag') || null;
+          const data = await resMovements.json();
+          if (seq !== syncRequestSeqRef.current) return;
+
+          if (data.success && Array.isArray(data.movements)) {
+            movementsEtagRef.current = nextEtag;
+            const pageOneNormalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
+            const remoteDeletedDetected =
+              offlineQueueRef.current.length === 0 &&
+              typeof data.total === 'number' &&
+              data.total < movementsCountRef.current;
+
+            // Check if any older inside vehicle (>250 rows back) exited on another device
+            const hasOlderActive = movementsRef.current.slice(pollLimit).some(m => m.is_active_inside);
+            let activeIdSet = null;
+            if (hasOlderActive) {
+              const [resActInside, resActIN] = await Promise.all([
+                apiFetch('/api/movements?status=inside&limit=500', fetchOpts).catch(() => null),
+                apiFetch('/api/movements?status=IN&limit=500', fetchOpts).catch(() => null)
+              ]);
+              const combinedActiveIds = new Set();
+              let gotAnyActiveResp = false;
+              for (const resAct of [resActInside, resActIN]) {
+                if (resAct && resAct.ok) {
+                  const actJson = await resAct.json().catch(() => null);
+                  if (actJson?.success && Array.isArray(actJson.movements)) {
+                    gotAnyActiveResp = true;
+                    for (let i = 0; i < actJson.movements.length; i++) {
+                      combinedActiveIds.add(actJson.movements[i].id);
+                    }
+                  }
+                }
+              }
+              if (gotAnyActiveResp) activeIdSet = combinedActiveIds;
+            }
+
+            const olderActiveExited = Boolean(
+              activeIdSet &&
+              movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && !activeIdSet.has(m.id))
+            );
+
+            if (remoteDeletedDetected || olderActiveExited) {
+              if (!data.hasMore) {
+                const nextDigest = computeMovementsDigest(pageOneNormalized);
+                movementsDigestRef.current = nextDigest;
+                setMovements(pageOneNormalized);
+                if (shouldFetchConfig) {
+                  apiFetch('/api/reports/weekly', fetchOpts)
+                    .then(async (resWeekly) => {
+                      if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
+                      const dWeekly = await resWeekly.json().catch(() => null);
+                      if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
+                        setWeeklySummaries(prev =>
+                          JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                        );
+                      }
+                    })
+                    .catch(() => {});
+                }
+              } else {
+                // Full reconcile when another device deleted records or closed an older active visit
+                const seenIds = new Set(pageOneNormalized.map(m => m.id));
+                scheduleBackgroundHistoryAndWeekly({
+                  recentCount: pageOneNormalized.length,
+                  totalExpected: data.total,
+                  hasMore: Boolean(data.hasMore),
+                  seedSeenIds: seenIds,
+                  seedAccumulated: [...pageOneNormalized],
+                  fetchWeeklyNow: shouldFetchConfig
+                });
+              }
+            } else {
+              if (offlineQueueRef.current.length === 0) {
+                setMovements(prev => {
+                  const pageMap = new Map(pageOneNormalized.map(m => [m.id, m]));
+                  const tail = prev.filter(m => !pageMap.has(m.id));
+                  const merged = data.hasMore ? [...pageOneNormalized, ...tail] : pageOneNormalized;
+                  const mergedDigest = computeMovementsDigest(merged);
+                  if (mergedDigest === movementsDigestRef.current && merged.length === prev.length) return prev;
+                  movementsDigestRef.current = mergedDigest;
+                  return merged;
+                });
+              } else {
+                const queuedIds = new Set(
+                  offlineQueueRef.current.map(q => q.optimisticMovement?.id).filter(Boolean)
+                );
+                setMovements(prev => {
+                  const pendingLocal = prev.filter(m => queuedIds.has(m.id));
+                  const merged = [...pendingLocal, ...pageOneNormalized];
+                  movementsDigestRef.current = computeMovementsDigest(merged);
+                  return merged;
+                });
+              }
+
+              if (shouldFetchConfig) {
+                apiFetch('/api/reports/weekly', fetchOpts)
+                  .then(async (resWeekly) => {
+                    if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
+                    const dWeekly = await resWeekly.json().catch(() => null);
+                    if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
+                      setWeeklySummaries(prev =>
+                        JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                      );
+                    }
+                  })
+                  .catch(() => {});
+              }
+            }
+
+            consecutiveErrorsRef.current = 0;
+            setSyncStatus('live');
+            setLastSyncTime(new Date());
+            return;
+          }
         }
       }
     } catch (apiErr) {
@@ -708,23 +1019,26 @@ export const LorryDataProvider = ({ children }) => {
     // Fallback to Supabase only if configured
     if (isConfigured) {
       try {
-        const { data: supaData, error: supaError } = await supabase
-          .from('lorry_movements')
-          .select('id, lorry_id, plate_number, vehicle_number, location, driver_name, driver_phone, entry_time, in_time, exit_time, out_time, entry_gate, exit_gate, remarks, entry_notes, exit_notes, status, is_active_inside, visit_number, trip_number, created_at, updated_at')
-          .order('entry_time', { ascending: false })
-          .limit(500);
+        const supabase = await getSupabaseClient();
+        if (supabase) {
+          const { data: supaData, error: supaError } = await supabase
+            .from('lorry_movements')
+            .select('id, lorry_id, plate_number, vehicle_number, location, driver_name, driver_phone, entry_time, in_time, exit_time, out_time, entry_gate, exit_gate, remarks, entry_notes, exit_notes, status, is_active_inside, visit_number, trip_number, created_at, updated_at')
+            .order('entry_time', { ascending: false })
+            .limit(500);
 
-        if (!supaError && supaData) {
-          const normalizedSupa = supaData.map(normalizeMovementRecord).filter(Boolean);
-          const nextDigest = computeMovementsDigest(normalizedSupa);
-          if (nextDigest !== movementsDigestRef.current) {
-            movementsDigestRef.current = nextDigest;
-            setMovements(normalizedSupa);
+          if (!supaError && supaData) {
+            const normalizedSupa = supaData.map(normalizeMovementRecord).filter(Boolean);
+            const nextDigest = computeMovementsDigest(normalizedSupa);
+            if (nextDigest !== movementsDigestRef.current) {
+              movementsDigestRef.current = nextDigest;
+              setMovements(normalizedSupa);
+            }
+            consecutiveErrorsRef.current = 0;
+            setSyncStatus('live');
+            setLastSyncTime(new Date());
+            return;
           }
-          consecutiveErrorsRef.current = 0;
-          setSyncStatus('live');
-          setLastSyncTime(new Date());
-          return;
         }
       } catch (err) {
         console.error('[Sync] Supabase fetch error:', err);
@@ -735,7 +1049,7 @@ export const LorryDataProvider = ({ children }) => {
     if ((typeof navigator !== 'undefined' && navigator.onLine === false) || consecutiveErrorsRef.current >= 2) {
       setSyncStatus('offline');
     }
-  }, [isAuthenticated, authToken, isConfigured, flushOfflineQueue]);
+  }, [isAuthenticated, authToken, isConfigured, flushOfflineQueue, syncISTCalendarDate]);
 
   // Initial authenticated load (reset cleanly on logout)
   useEffect(() => {
@@ -743,12 +1057,22 @@ export const LorryDataProvider = ({ children }) => {
       if (activeAbortRef.current) {
         try { activeAbortRef.current.abort(); } catch (_) {}
       }
+      if (bgAbortRef.current) {
+        try { bgAbortRef.current.abort(); } catch (_) {}
+      }
+      if (bgTimerRef.current) {
+        clearTimeout(bgTimerRef.current);
+        bgTimerRef.current = null;
+      }
       refreshInFlightRef.current = false;
+      fullHistoryLoadedRef.current = false;
       consecutiveErrorsRef.current = 0;
       movementsEtagRef.current = null;
       movementsDigestRef.current = '';
       setMovements([]);
       setWeeklySummaries([]);
+      setIsHistoryLoading(false);
+      setHistoryProgress({ loaded: 0, total: 0 });
       setIsSyncing(false);
       return;
     }
@@ -793,13 +1117,29 @@ export const LorryDataProvider = ({ children }) => {
       refreshData();
     }, 12000);
 
+    // Exact IST midnight rollover timer so overnight open dashboards update automatically
+    let midnightTimer = null;
+    const scheduleMidnightCheck = () => {
+      midnightTimer = setTimeout(() => {
+        syncISTCalendarDate();
+        refreshData();
+        scheduleMidnightCheck();
+      }, getMsUntilNextISTMidnight());
+    };
+    scheduleMidnightCheck();
+
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
+        syncISTCalendarDate();
         refreshData();
       }
     };
+    const handleFocus = () => {
+      syncISTCalendarDate();
+    };
     const handleOnline = () => {
       consecutiveErrorsRef.current = 0;
+      syncISTCalendarDate();
       refreshData({ force: true, includeConfig: true });
     };
     const handleOffline = () => {
@@ -810,6 +1150,7 @@ export const LorryDataProvider = ({ children }) => {
       document.addEventListener('visibilitychange', handleVisibilityChange);
     }
     if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
     }
@@ -817,47 +1158,106 @@ export const LorryDataProvider = ({ children }) => {
     return () => {
       if (eventSource) eventSource.close();
       if (pollInterval) clearInterval(pollInterval);
+      if (midnightTimer) clearTimeout(midnightTimer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
       if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
       }
     };
-  }, [isAuthenticated, authToken, refreshData]);
+  }, [isAuthenticated, authToken, refreshData, syncISTCalendarDate]);
 
   // ============================================================================
-  // DERIVED STATE & METRICS
+  // DERIVED STATE & METRICS (Single-pass O(N) index + O(1) lookups)
   // ============================================================================
-  const activeLorries = useMemo(() => {
-    return movements.filter(m => isMovementActiveInside(m));
-  }, [movements]);
+  const { activeLorries, activeByLocPlate, todayTripsByLocPlate, stats } = useMemo(() => {
+    const active = [];
+    const activeMap = new Map();
+    const todayMap = new Map();
+    let today_in = 0;
+    let today_out = 0;
+    const todayPlates = new Map();
 
-  // Check if a lorry is currently inside at the given location (independent per Site A / Site B)
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      if (!m) continue;
+      const loc = m.location || 'Site A';
+      const compact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
+
+      if (isMovementActiveInside(m)) {
+        active.push(m);
+        if (compact) {
+          const key = `${loc}:${compact}`;
+          if (!activeMap.has(key)) activeMap.set(key, m);
+        }
+      }
+
+      const entryDate = m._istDate || toISTDateStrFast(m.in_time || m.entry_time);
+      if (entryDate === todayIST) {
+        today_in++;
+        if (compact) {
+          todayPlates.set(compact, (todayPlates.get(compact) || 0) + 1);
+          const key = `${loc}:${compact}`;
+          let arr = todayMap.get(key);
+          if (!arr) {
+            arr = [];
+            todayMap.set(key, arr);
+          }
+          arr.push(m);
+        }
+      }
+
+      if (m.out_time || m.exit_time) {
+        const exitDate = m._exitIstDate || toISTDateStrFast(m.out_time || m.exit_time);
+        if (exitDate === todayIST) {
+          today_out++;
+        }
+      }
+    }
+
+    let multi_trip_vehicles_today = 0;
+    todayPlates.forEach((cnt) => {
+      if (cnt >= 2) multi_trip_vehicles_today++;
+    });
+
+    const total_vehicles_today = todayPlates.size;
+
+    return {
+      activeLorries: active,
+      activeByLocPlate: activeMap,
+      todayTripsByLocPlate: todayMap,
+      stats: {
+        inside_now: active.length,
+        today_in,
+        today_out,
+        total_vehicles_today,
+        multi_trip_vehicles_today,
+        total_lorries_registered: total_vehicles_today
+      }
+    };
+  }, [movements, todayIST]);
+
+  const activeByLocPlateRef = useRef(activeByLocPlate);
+  activeByLocPlateRef.current = activeByLocPlate;
+
+  // Check if a lorry is currently inside at the given location in O(1)
   const checkLorryInsideStatus = useCallback((plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
       return { isInside: false, activeMovement: null, movement: null };
     }
     const targetLoc = normalizeSiteLocation(location);
-
-    const active = movements.find(m => {
-      if (!isMovementActiveInside(m)) return false;
-      if ((m.location || 'Site A') !== targetLoc) return false;
-      return (
-        normalizeCompactPlate(m.plate_number) === compact ||
-        normalizeCompactPlate(m.vehicle_number) === compact ||
-        normalizeCompactPlate(m.compact_plate) === compact
-      );
-    });
+    const active = activeByLocPlateRef.current.get(`${targetLoc}:${compact}`) || null;
 
     return {
       isInside: Boolean(active),
-      activeMovement: active || null,
-      movement: active || null
+      activeMovement: active,
+      movement: active
     };
-  }, [movements, activeLocation]);
+  }, [activeLocation]);
 
   // Authoritative live DB check (MongoDB API -> Supabase fallback -> local normalized fallback), scoped per location
   const verifyLorryInsideStatusInDB = useCallback(async (plateNumber, location = activeLocation) => {
@@ -874,18 +1274,9 @@ export const LorryDataProvider = ({ children }) => {
         if (data.success) {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
           const isInside = Boolean(data.isInside && active && isMovementActiveInside(active));
-          if (!isInside) {
+          if (!isInside && activeByLocPlateRef.current.has(`${targetLoc}:${compact}`)) {
             // Reconcile stale local cache if local state still marked this lorry inside at this location
-            const hadStaleLocal = movements.some(
-              m =>
-                isMovementActiveInside(m) &&
-                (m.location || 'Site A') === targetLoc &&
-                (normalizeCompactPlate(m.plate_number) === compact ||
-                  normalizeCompactPlate(m.vehicle_number) === compact)
-            );
-            if (hadStaleLocal) {
-              refreshData();
-            }
+            refreshData();
           }
           return {
             isInside,
@@ -901,97 +1292,56 @@ export const LorryDataProvider = ({ children }) => {
 
     if (isConfigured) {
       try {
-        const { data: openRows, error } = await supabase
-          .from('lorry_movements')
-          .select('id, lorry_id, plate_number, vehicle_number, location, entry_time, in_time, exit_time, out_time, status, is_active_inside, remarks')
-          .eq('is_active_inside', true)
-          .is('exit_time', null);
+        const supabase = await getSupabaseClient();
+        if (supabase) {
+          const { data: openRows, error } = await supabase
+            .from('lorry_movements')
+            .select('id, lorry_id, plate_number, vehicle_number, location, entry_time, in_time, exit_time, out_time, status, is_active_inside, remarks')
+            .eq('is_active_inside', true)
+            .is('exit_time', null);
 
-        if (!error && Array.isArray(openRows)) {
-          const matchedRow = openRows.find(row => {
-            if (!isMovementActiveInside(row)) return false;
-            if (normalizeSiteLocation(row.location) !== targetLoc) return false;
-            return (
-              normalizeCompactPlate(row.plate_number) === compact ||
-              normalizeCompactPlate(row.vehicle_number) === compact
-            );
-          });
-          const active = matchedRow ? normalizeMovementRecord(matchedRow) : null;
-          return {
-            isInside: Boolean(active),
-            activeMovement: active,
-            movement: active,
-            verifiedFromDB: true
-          };
+          if (!error && Array.isArray(openRows)) {
+            const matchedRow = openRows.find(row => {
+              if (!isMovementActiveInside(row)) return false;
+              if (normalizeSiteLocation(row.location) !== targetLoc) return false;
+              return (
+                normalizeCompactPlate(row.plate_number) === compact ||
+                normalizeCompactPlate(row.vehicle_number) === compact
+              );
+            });
+            const active = matchedRow ? normalizeMovementRecord(matchedRow) : null;
+            return {
+              isInside: Boolean(active),
+              activeMovement: active,
+              movement: active,
+              verifiedFromDB: true
+            };
+          }
         }
       } catch (_) {}
     }
 
     const fallback = checkLorryInsideStatus(plateNumber, targetLoc);
     return { ...fallback, verifiedFromDB: false };
-  }, [movements, activeLocation, isConfigured, refreshData, checkLorryInsideStatus]);
+  }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus]);
 
-  // Calculate trip count today at target location for intimating 2nd trip, 3rd trip
+  // Calculate trip count today at target location in O(1) for intimating 2nd trip, 3rd trip
   const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
-    const raw = (plateNumber || '').trim().toUpperCase();
-    const compact = raw.replace(/\s+/g, '');
+    const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact === 'TN') {
       return { totalTrips: 0, nextTripNumber: 1, isReturning: false, previousMovements: [] };
     }
     const targetLoc = normalizeSiteLocation(location);
-
-    const matched = movements.filter(m => {
-      if ((m.location || 'Site A') !== targetLoc) return false;
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      return p === compact && (isToday(new Date(m.in_time || m.entry_time)));
-    });
-
+    const matched = todayTripsByLocPlate.get(`${targetLoc}:${compact}`) || [];
     const totalTrips = matched.length;
-    const nextTripNumber = totalTrips + 1;
-    const isReturning = totalTrips > 0;
 
     return {
       totalTrips,
-      nextTripNumber,
-      isReturning,
+      nextTripNumber: totalTrips + 1,
+      isReturning: totalTrips > 0,
       previousMovements: matched
     };
-  }, [movements, activeLocation]);
-
-  // Stats
-  const stats = useMemo(() => {
-    const inside_now = activeLorries.length;
-    let today_in = 0;
-    let today_out = 0;
-
-    const counts = {};
-    movements.forEach(m => {
-      const entryDate = new Date(m.in_time || m.entry_time);
-      if (isToday(entryDate)) {
-        today_in++;
-        const c = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        if (c) counts[c] = (counts[c] || 0) + 1;
-      }
-      if (m.out_time || m.exit_time) {
-        const exitDate = new Date(m.out_time || m.exit_time);
-        if (isToday(exitDate)) {
-          today_out++;
-        }
-      }
-    });
-
-    const total_vehicles_today = Object.keys(counts).length;
-    const multi_trip_vehicles_today = Object.values(counts).filter(c => c >= 2).length;
-
-    return {
-      inside_now,
-      today_in,
-      today_out,
-      total_vehicles_today,
-      multi_trip_vehicles_today,
-      total_lorries_registered: total_vehicles_today
-    };
-  }, [activeLorries, movements]);
+  }, [todayTripsByLocPlate, activeLocation]);
 
   // ============================================================================
   // RECORD ARRIVAL (IN)
@@ -1733,57 +2083,97 @@ export const LorryDataProvider = ({ children }) => {
     return Array.from(map.values());
   }, [movements]);
 
+  const dismissOfflineSyncNotice = useCallback(() => setOfflineSyncNotice(null), []);
+
+  const contextValue = useMemo(() => ({
+    movements,
+    weeklySummaries,
+    historicalMovements,
+    activeLorries,
+    activeLocation,
+    setActiveLocation,
+    siteLocations: SITE_LOCATIONS,
+    allowedSites,
+    canAccessAllSites,
+    todayIST,
+    yesterdayIST,
+    lorries,
+    teams,
+    states,
+    stats,
+    isLoading,
+    isSyncing,
+    isHistoryLoading,
+    historyProgress,
+    syncStatus,
+    lastSyncTime,
+    pendingSyncCount: offlineQueue.length,
+    offlineSyncNotice,
+    dismissOfflineSyncNotice,
+    refreshData,
+    recordEntry,
+    recordExit,
+    checkLorryInsideStatus,
+    verifyLorryInsideStatusInDB,
+    getLorryTripInfo,
+    updateMovement,
+    deleteMovement,
+    deleteMultipleMovements,
+    clearDailyData,
+    resetAllRecords,
+    undoSnapshot,
+    restoreMovements,
+    dismissUndoSnapshot,
+    addTeam,
+    updateTeam,
+    deleteTeam,
+    toggleTeamStatus,
+    assignMovementTeam,
+    addState,
+    updateState,
+    deleteState,
+    setDefaultState,
+    toggleStateStatus,
+    tripTiers,
+    addTripTier,
+    deleteTripTier,
+    resetTripTiers
+  }), [
+    movements,
+    weeklySummaries,
+    historicalMovements,
+    activeLorries,
+    activeLocation,
+    setActiveLocation,
+    allowedSites,
+    canAccessAllSites,
+    todayIST,
+    yesterdayIST,
+    lorries,
+    teams,
+    states,
+    stats,
+    isLoading,
+    isSyncing,
+    isHistoryLoading,
+    historyProgress,
+    syncStatus,
+    lastSyncTime,
+    offlineQueue.length,
+    offlineSyncNotice,
+    dismissOfflineSyncNotice,
+    refreshData,
+    checkLorryInsideStatus,
+    verifyLorryInsideStatusInDB,
+    getLorryTripInfo,
+    undoSnapshot,
+    tripTiers,
+    authToken,
+    profile
+  ]);
+
   return (
-    <LorryDataContext.Provider
-      value={{
-        movements,
-        weeklySummaries,
-        historicalMovements,
-        activeLorries,
-        activeLocation,
-        setActiveLocation,
-        siteLocations: SITE_LOCATIONS,
-        lorries,
-        teams,
-        states,
-        stats,
-        isLoading,
-        isSyncing,
-        syncStatus,
-        lastSyncTime,
-        pendingSyncCount: offlineQueue.length,
-        offlineSyncNotice,
-        dismissOfflineSyncNotice: () => setOfflineSyncNotice(null),
-        refreshData,
-        recordEntry,
-        recordExit,
-        checkLorryInsideStatus,
-        verifyLorryInsideStatusInDB,
-        getLorryTripInfo,
-        updateMovement,
-        deleteMovement,
-        deleteMultipleMovements,
-        clearDailyData,
-        resetAllRecords,
-        undoSnapshot,
-        restoreMovements,
-        dismissUndoSnapshot,
-        addTeam,
-        updateTeam,
-        deleteTeam,
-        toggleTeamStatus,
-        assignMovementTeam,
-        addState,
-        updateState,
-        deleteState,
-        setDefaultState,
-        toggleStateStatus,
-        tripTiers,
-        addTripTier,
-        deleteTripTier,
-        resetTripTiers
-      }}
-    >
+    <LorryDataContext.Provider value={contextValue}>
       {children}
     </LorryDataContext.Provider>
   );

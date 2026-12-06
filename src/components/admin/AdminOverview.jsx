@@ -16,13 +16,17 @@ import {
   ChevronRight,
   Filter
 } from 'lucide-react';
-import { format, subDays, startOfMonth, isWithinInterval, parseISO } from 'date-fns';
 import { formatISTDisplayDate, getISTDateString, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import { useLorryData } from '../../context/LorryDataContext';
 
 function formatMovementISTDate(m) {
   if (m?._istDate) return m._istDate;
   const time = m?.entry_time || m?.in_time || m?.created_at;
   return time ? getISTDateString(time) : '';
+}
+
+function getFastCompactPlate(m) {
+  return m?.compact_plate || (m?.plate_number || m?.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
 }
 
 export const AdminOverview = memo(({ 
@@ -43,28 +47,13 @@ export const AdminOverview = memo(({
   hideThroughputTrend = false,
   hideTripFrequency = false,
   hideShiftDuty = false,
-  selectedDate = null
+  selectedDate = null,
+  isHistoryLoading = false,
+  historyProgress = null
 }) => {
-  // Current IST Date string YYYY-MM-DD
-  const todayIST = useMemo(() => {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date());
-  }, []);
-
-  const yesterdayIST = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(d);
-  }, []);
+  // Current IST Date strings synced reactively across IST midnight rollover
+  const { todayIST, yesterdayIST } = useLorryData();
+  const prevTodayRef = useRef(todayIST);
 
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL, PARTICULAR_DATE)
   const [dateRangePreset, setDateRangePreset] = useState(() => {
@@ -98,6 +87,16 @@ export const AdminOverview = memo(({
     input.focus();
   };
 
+  useEffect(() => {
+    if (prevTodayRef.current !== todayIST) {
+      const oldToday = prevTodayRef.current;
+      prevTodayRef.current = todayIST;
+      if (!selectedDate) {
+        setParticularDate(prev => (prev === oldToday ? todayIST : prev));
+      }
+    }
+  }, [todayIST, selectedDate]);
+
   // Sync with selectedDate prop if provided from parent (e.g. StaffSimpleScreen)
   useEffect(() => {
     if (selectedDate) {
@@ -116,191 +115,142 @@ export const AdminOverview = memo(({
     }
   }, [selectedDate, todayIST, yesterdayIST]);
 
-  // 1. OVERALL UNIQUE VEHICLES COUNT ACROSS ALL DATES (Must NEVER change with date filter)
-  const totalRegisteredVehiclesAllTime = useMemo(() => {
-    const uniquePlates = new Set();
-    movements.forEach(m => {
-      const plate = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (plate) uniquePlates.add(plate);
-    });
-    return uniquePlates.size;
-  }, [movements]);
-
-  // Helper to get movement IST date string (reuses module-level formatter)
-  const getMovementISTDate = formatMovementISTDate;
-
   // Filter movements according to selected date range preset
   const filteredMovements = useMemo(() => {
     if (dateRangePreset === 'ALL') {
       return movements;
     }
     if (dateRangePreset === 'TODAY') {
-      return movements.filter(m => getMovementISTDate(m) === todayIST);
+      return movements.filter(m => formatMovementISTDate(m) === todayIST);
     }
     if (dateRangePreset === 'YESTERDAY') {
-      return movements.filter(m => getMovementISTDate(m) === yesterdayIST);
+      return movements.filter(m => formatMovementISTDate(m) === yesterdayIST);
     }
     if (dateRangePreset === 'PARTICULAR_DATE' && particularDate) {
-      return movements.filter(m => getMovementISTDate(m) === particularDate);
+      return movements.filter(m => formatMovementISTDate(m) === particularDate);
     }
     if (dateRangePreset === '7_DAYS') {
-      const sevenDaysAgo = format(subDays(new Date(), 7), 'yyyy-MM-dd');
+      const sevenDaysAgo = getISTDateString(Date.now() - 7 * 86400000);
       return movements.filter(m => {
-        const d = getMovementISTDate(m);
+        const d = formatMovementISTDate(m);
         return d >= sevenDaysAgo && d <= todayIST;
       });
     }
     if (dateRangePreset === '30_DAYS') {
-      const thirtyDaysAgo = format(subDays(new Date(), 30), 'yyyy-MM-dd');
+      const thirtyDaysAgo = getISTDateString(Date.now() - 30 * 86400000);
       return movements.filter(m => {
-        const d = getMovementISTDate(m);
+        const d = formatMovementISTDate(m);
         return d >= thirtyDaysAgo && d <= todayIST;
       });
     }
     if (dateRangePreset === 'THIS_MONTH') {
-      const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
+      const monthStart = `${todayIST.slice(0, 7)}-01`;
       return movements.filter(m => {
-        const d = getMovementISTDate(m);
+        const d = formatMovementISTDate(m);
         return d >= monthStart && d <= todayIST;
       });
     }
     if (dateRangePreset === 'CUSTOM' && customStartDate && customEndDate) {
       return movements.filter(m => {
-        const d = getMovementISTDate(m);
+        const d = formatMovementISTDate(m);
         return d >= customStartDate && d <= customEndDate;
       });
     }
-    return movements.filter(m => getMovementISTDate(m) === todayIST);
+    return movements.filter(m => formatMovementISTDate(m) === todayIST);
   }, [movements, dateRangePreset, particularDate, customStartDate, customEndDate, todayIST, yesterdayIST]);
 
-  // Compute Required KPI Statistics
-  const stats = useMemo(() => {
+  // Single-pass computation for KPI stats, trip distribution, and team performance
+  const { stats, tripDistribution, teamPerformance, overstayVehicles } = useMemo(() => {
     let inEntries = 0;
     let outEntries = 0;
     let insideNow = 0;
     let pendingOut = 0;
     let completedVisits = 0;
-    const vehicleTripsMap = {};
+    const vehicleTripsMap = new Map();
+    const overstay = [];
+    const nowMs = Date.now();
+    const fourHoursMs = 4 * 3600000;
 
-    // Inside now is live state across all active lorries
-    movements.forEach(m => {
+    // Inside now & overstay across live movements
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
       if (m.is_active_inside && m.status === 'IN') {
         insideNow++;
         pendingOut++;
+        if (m.entry_time) {
+          const entryMs = typeof m.entry_time === 'number' ? m.entry_time : Date.parse(m.entry_time);
+          if (!isNaN(entryMs) && nowMs - entryMs >= fourHoursMs) {
+            overstay.push(m);
+          }
+        }
       }
-    });
+    }
+
+    const teamMap = new Map();
+    if (!hideShiftDuty) {
+      for (let i = 0; i < (teams || []).length; i++) {
+        const t = teams[i];
+        teamMap.set(t.name, { name: t.name, trips: 0, plates: new Set(), isActive: t.is_active });
+      }
+    }
 
     // Date-filtered metrics
-    filteredMovements.forEach(m => {
+    for (let i = 0; i < filteredMovements.length; i++) {
+      const m = filteredMovements[i];
       if (m.entry_time) inEntries++;
       if (m.exit_time || m.status === 'OUT') outEntries++;
       if (m.entry_time && (m.exit_time || m.status === 'OUT')) completedVisits++;
 
-      const plate = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      const plate = getFastCompactPlate(m);
       if (plate) {
-        vehicleTripsMap[plate] = (vehicleTripsMap[plate] || 0) + 1;
+        vehicleTripsMap.set(plate, (vehicleTripsMap.get(plate) || 0) + 1);
       }
+
+      if (!hideShiftDuty) {
+        const teamName = m.team_name || m.team || 'Team 1';
+        let tEntry = teamMap.get(teamName);
+        if (!tEntry) {
+          tEntry = { name: teamName, trips: 0, plates: new Set(), isActive: true };
+          teamMap.set(teamName, tEntry);
+        }
+        tEntry.trips++;
+        if (plate) tEntry.plates.add(plate);
+      }
+    }
+
+    let multiTripVehiclesCount = 0;
+    const dist = { 1: 0, 2: 0, 3: 0, '4+': 0 };
+    vehicleTripsMap.forEach((c) => {
+      if (c >= 2) multiTripVehiclesCount++;
+      if (c === 1) dist[1]++;
+      else if (c === 2) dist[2]++;
+      else if (c === 3) dist[3]++;
+      else if (c >= 4) dist['4+']++;
     });
 
-    // Multi-trip vehicles (vehicles with 2 or more trips in selected period)
-    const multiTripVehiclesCount = Object.values(vehicleTripsMap).filter(c => c >= 2).length;
-    const totalTrips = filteredMovements.length;
-    const dailyVehiclesCount = Object.keys(vehicleTripsMap).length;
+    const dailyVehiclesCount = vehicleTripsMap.size;
 
     return {
-      totalRegisteredVehicles: dailyVehiclesCount,
-      dailyVehiclesCount,
-      inEntries,
-      outEntries,
-      insideNow,
-      pendingOut,
-      todayTrips: totalTrips,
-      multiTripVehiclesCount,
-      completedVisits
+      stats: {
+        totalRegisteredVehicles: dailyVehiclesCount,
+        dailyVehiclesCount,
+        inEntries,
+        outEntries,
+        insideNow,
+        pendingOut,
+        todayTrips: filteredMovements.length,
+        multiTripVehiclesCount,
+        completedVisits
+      },
+      tripDistribution: dist,
+      teamPerformance: Array.from(teamMap.values()),
+      overstayVehicles: overstay
     };
-  }, [movements, filteredMovements, totalRegisteredVehiclesAllTime]);
+  }, [movements, filteredMovements, teams, hideShiftDuty]);
 
-  // Daily, Weekly, and Monthly Analytics: 7-Day Trend
-  const trend7Days = useMemo(() => {
-    const days = [];
-    for (let i = 6; i >= 0; i--) {
-      const targetDate = subDays(new Date(), i);
-      const dateStr = format(targetDate, 'yyyy-MM-dd');
-      const label = format(targetDate, 'EEE, d MMM');
-      const dayMovements = movements.filter(m => getMovementISTDate(m) === dateStr);
-      const trips = dayMovements.length;
-      const uniqueLorries = new Set(dayMovements.map(m => (m.plate_number || '').toUpperCase().replace(/\s+/g, ''))).size;
-      days.push({ dateStr, label, trips, uniqueLorries });
-    }
-    return days;
-  }, [movements]);
-
-  const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
-
-  // Peak Influx Hours (00:00 to 23:00)
-  const hourlyInflux = useMemo(() => {
-    const hours = Array(24).fill(0);
-    filteredMovements.forEach(m => {
-      if (m.entry_time) {
-        try {
-          const hour = new Date(m.entry_time).getHours();
-          if (hour >= 0 && hour < 24) hours[hour]++;
-        } catch (_) {}
-      }
-    });
-    return hours;
-  }, [filteredMovements]);
-
-  const maxHourlyCount = Math.max(...hourlyInflux, 1);
-
-  // Multi-Trip Distribution (1st Trip vs 2nd vs 3rd vs 4+)
-  const tripDistribution = useMemo(() => {
-    const counts = { 1: 0, 2: 0, 3: 0, '4+': 0 };
-    const plateCounts = {};
-    filteredMovements.forEach(m => {
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (p) plateCounts[p] = (plateCounts[p] || 0) + 1;
-    });
-
-    Object.values(plateCounts).forEach(c => {
-      if (c === 1) counts[1]++;
-      else if (c === 2) counts[2]++;
-      else if (c === 3) counts[3]++;
-      else if (c >= 4) counts['4+']++;
-    });
-
-    return counts;
-  }, [filteredMovements]);
-
-  // Team Performance Breakdown
-  const teamPerformance = useMemo(() => {
-    const map = {};
-    (teams || []).forEach(t => {
-      map[t.name] = { name: t.name, trips: 0, plates: new Set(), isActive: t.is_active };
-    });
-
-    filteredMovements.forEach(m => {
-      const teamName = m.team_name || m.team || 'Team 1';
-      if (!map[teamName]) {
-        map[teamName] = { name: teamName, trips: 0, plates: new Set(), isActive: true };
-      }
-      map[teamName].trips++;
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (p) map[teamName].plates.add(p);
-    });
-
-    return Object.values(map);
-  }, [filteredMovements, teams]);
-
-  // Operational Alert: Long Stay Lorries (>4h)
-  const overstayVehicles = useMemo(() => {
-    const now = Date.now();
-    return movements.filter(m => {
-      if (!m.is_active_inside || m.status !== 'IN' || !m.entry_time) return false;
-      const hours = (now - new Date(m.entry_time).getTime()) / (1000 * 60 * 60);
-      return hours >= 4;
-    });
-  }, [movements]);
+  const showHistorySyncBadge =
+    isHistoryLoading &&
+    dateRangePreset !== 'TODAY';
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -308,11 +258,16 @@ export const AdminOverview = memo(({
       {/* ── TOP CONTROLS & FILTER BAR ── */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
+          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2 flex-wrap gap-y-1">
             <span>Executive Operations Dashboard</span>
             <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 whitespace-nowrap shrink-0">
               Live IST Sync
             </span>
+            {showHistorySyncBadge && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap shrink-0">
+                Loading history{historyProgress?.total ? ` (${historyProgress.loaded}/${historyProgress.total})` : '...'}
+              </span>
+            )}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Real-time yard analytics, gate throughput metrics, and trip distribution.
@@ -755,6 +710,7 @@ const IST_SHORT_DAY_FMT = new Intl.DateTimeFormat('en-IN', {
 });
 
 export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = [], locationFilter = 'ALL', onSelectDate, selectedDate = null, className = '' }) => {
+  const { todayIST } = useLorryData();
   const combinedSourceMovements = useMemo(
     () => (Array.isArray(weeklySummaries) && weeklySummaries.length > 0
       ? reconstructArchivedMovements(weeklySummaries, movements, locationFilter)
@@ -783,7 +739,7 @@ export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = []
       const bucket = dStr ? bucketMap.get(dStr) : null;
       if (bucket) {
         bucket.trips += 1;
-        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const p = getFastCompactPlate(m);
         if (p) bucket.plates.add(p);
       }
     }
@@ -811,7 +767,7 @@ export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = []
       uniqueLorries: plates.size > 0 ? plates.size : legacyUniqueLorries,
       barColorClass
     }));
-  }, [combinedSourceMovements, weeklySummaries, locationFilter]);
+  }, [combinedSourceMovements, weeklySummaries, locationFilter, todayIST]);
 
   const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
 
@@ -884,7 +840,7 @@ export const TripFrequencyBreakdown = memo(({
     const counts = { 1: 0, 2: 0, 3: 0, '4+': 0 };
     const plateCounts = {};
     movements.forEach(m => {
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      const p = getFastCompactPlate(m);
       if (p) plateCounts[p] = (plateCounts[p] || 0) + 1;
     });
 
@@ -992,7 +948,7 @@ export const ShiftDutyPerformance = memo(({
         map[teamName] = { name: teamName, trips: 0, plates: new Set(), isActive: true };
       }
       map[teamName].trips++;
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      const p = getFastCompactPlate(m);
       if (p) map[teamName].plates.add(p);
     });
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getSupabaseConfig, saveSupabaseConfig, clearCustomSupabaseConfig, supabase } from '../../lib/supabase';
+import { getSupabaseConfig, saveSupabaseConfig, clearCustomSupabaseConfig, getSupabaseClient } from '../../lib/supabase';
 import { 
   Settings, 
   Database, 
@@ -32,6 +32,14 @@ export const SettingsModal = ({ isOpen, onClose }) => {
   const handleTestConnection = async () => {
     setTestResult({ status: 'testing' });
     try {
+      const supabase = await getSupabaseClient();
+      if (!supabase) {
+        setTestResult({
+          status: 'error',
+          message: 'Supabase URL and Anon Key are not configured.'
+        });
+        return;
+      }
       const { error } = await supabase.from('profiles').select('id').limit(1);
       if (error && error.code !== 'PGRST116') {
         setTestResult({ 

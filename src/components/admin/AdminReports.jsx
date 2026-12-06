@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { getISTDateString } from '../../utils/reportCalculator';
+import { useLorryData } from '../../context/LorryDataContext';
 
 function getReportMovementISTDate(m) {
   if (m?._istDate) return m._istDate;
@@ -37,26 +38,8 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
 
-  // IST Date String for Today
-  const todayIST = useMemo(() => {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(new Date());
-  }, []);
-
-  const yesterdayIST = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(d);
-  }, []);
+  // Reactive IST Date Strings synced across midnight rollover
+  const { todayIST, yesterdayIST } = useLorryData();
 
   const getMovementISTDate = getReportMovementISTDate;
 
@@ -340,6 +323,7 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
           <table className="w-full text-left text-xs sm:text-sm border-collapse">
             <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
               <tr>
+                <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                 <th className="py-3 px-4">Trip</th>
                 <th className="py-3 px-4">Vehicle Plate</th>
                 <th className="py-3 px-4">Duty Team</th>
@@ -353,12 +337,13 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
                     No movement records found for this period.
                   </td>
                 </tr>
               ) : (
                 paginatedMovements.map((mov, idx) => {
+                  const serialNumber = (currentPage - 1) * pageSize + idx + 1;
                   const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
                   const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
                   
@@ -370,10 +355,13 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
                     duration = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
                   }
 
-                  const tripNum = mov.trip_number || mov.visit_number || ((currentPage - 1) * pageSize + idx + 1);
+                  const tripNum = mov.trip_number || mov.visit_number || serialNumber;
 
                   return (
                     <tr key={mov.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      <td className="py-3 px-2.5 text-center font-mono text-xs font-bold text-slate-500 dark:text-slate-400">
+                        {serialNumber}
+                      </td>
                       <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-300">
                         #{tripNum}
                       </td>

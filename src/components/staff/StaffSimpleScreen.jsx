@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
-import { format, isToday } from 'date-fns';
+import { format } from 'date-fns';
 import { 
   formatLorryNumber, 
   formatStrictLorryNumber, 
@@ -24,10 +24,287 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
-import { HourlyLorryComparison } from '../admin/HourlyLorryComparison';
+const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
+
+const getCompactTeamNumber = (mov) => {
+  let t = mov?.team || mov?.team_name || 'Team 1';
+  if (t.includes(':')) t = t.split(':')[0].trim();
+  const match = t.match(/\d+/);
+  return match ? match[0] : t.replace(/team/i, '').trim() || '1';
+};
+
+const getCanonicalTeamName = (mov) => {
+  let t = mov?.team || mov?.team_name || 'Team 1';
+  if (t.includes(':')) t = t.split(':')[0].trim();
+  return t || 'Team 1';
+};
+
+const formatStaffTime = (isoString, todayIST = '', istDate = '', includeDate = false) => {
+  if (!isoString) return '';
+  try {
+    const dt = new Date(isoString);
+    if (includeDate || (todayIST && istDate && istDate !== todayIST)) {
+      return format(dt, 'dd MMM, hh:mm a');
+    }
+    return format(dt, 'hh:mm a');
+  } catch {
+    return '';
+  }
+};
+
+const getMovementMsFast = (m, isExit = false) => {
+  if (isExit) {
+    if (typeof m?._exitMs === 'number' && !isNaN(m._exitMs)) return m._exitMs;
+    const t = m?.exit_time || m?.out_time || m?.updated_at;
+    const ms = typeof t === 'number' ? t : Date.parse(t || '');
+    return isNaN(ms) ? 0 : ms;
+  }
+  if (typeof m?._entryMs === 'number' && !isNaN(m._entryMs)) return m._entryMs;
+  const t = m?.entry_time || m?.in_time || m?.created_at;
+  const ms = typeof t === 'number' ? t : Date.parse(t || '');
+  return isNaN(ms) ? 0 : ms;
+};
+
+const StaffRecordRow = React.memo(({
+  mov,
+  serialNumber,
+  todayIST,
+  isRecentOutView = false,
+  tripNumber,
+  teams,
+  isEditingTeam,
+  isCustomTeamMode,
+  draftTeamValue,
+  customTeamInput,
+  isSavingTeam,
+  isJustSaved,
+  isSubmitting,
+  isExiting,
+  onStartTeamEdit,
+  onCancelTeamEdit,
+  onSaveTeamEdit,
+  onDraftTeamChange,
+  onCustomTeamMode,
+  onCustomTeamInputChange,
+  onDirectRecordOut
+}) => {
+  const isPending = mov.status === 'IN' && mov.is_active_inside;
+  const entryIst = mov._istDate || (mov.entry_time ? getISTDateString(mov.entry_time) : '');
+  const exitIst = mov._exitIstDate || (mov.exit_time ? getISTDateString(mov.exit_time) : '');
+  const inTimeStr = formatStaffTime(mov.entry_time, todayIST, entryIst, isRecentOutView);
+  const outTimeStr = mov.exit_time ? formatStaffTime(mov.exit_time, todayIST, exitIst, isRecentOutView) : null;
+  const tripLabel = getTripLabel(tripNumber);
+  const canonicalTeam = getCanonicalTeamName(mov);
+  const compactNum = getCompactTeamNumber(mov);
+  const hasTeamInList = isEditingTeam && teams.some(t => t.name === canonicalTeam);
+  const siteName = mov.location || 'Site A';
+
+  return (
+    <tr
+      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition ${
+        isPending ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+      }`}
+    >
+      {/* 1. S.No */}
+      <td className="py-3.5 px-2.5 text-center font-mono text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+        {serialNumber}
+      </td>
+
+      {/* 2. Lorry Number */}
+      <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+        <div className="flex items-center space-x-2">
+          <span>{mov.plate_number}</span>
+          <span className={getTripBadgeStyle(tripNumber)}>{tripLabel}</span>
+        </div>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded ${
+            siteName === 'Site B'
+              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+          }`}>
+            {siteName}
+          </span>
+          {isPending && entryIst && todayIST && entryIst !== todayIST && (
+            <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+              Carry-over ({formatISTDisplayDate(entryIst)})
+            </span>
+          )}
+        </div>
+      </td>
+
+      {/* 3. OUT Button */}
+      <td className="py-3.5 px-2.5 sm:px-3 text-center whitespace-nowrap">
+        {isPending ? (
+          <button
+            type="button"
+            onClick={() => onDirectRecordOut(mov)}
+            disabled={isSubmitting}
+            className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
+            title={`Record Quick OUT for ${mov.plate_number} (${siteName})`}
+          >
+            {isExiting ? (
+              <>
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : (
+              <span>OUT</span>
+            )}
+          </button>
+        ) : (
+          <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+            OUT Done
+          </span>
+        )}
+      </td>
+
+      {/* 4. IN Time */}
+      <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+        {inTimeStr}
+      </td>
+
+      {/* 5. OUT Time */}
+      <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
+        {isPending ? (
+          <span className="text-amber-600 dark:text-amber-400 font-mono font-bold text-xs">
+            Pending
+          </span>
+        ) : (
+          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+            {outTimeStr || 'Pending'}
+          </span>
+        )}
+      </td>
+
+      {/* 6. Duty Team (assigned team number only, e.g. 1) */}
+      <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap text-center">
+        {isEditingTeam ? (
+          <div
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onCancelTeamEdit();
+            }}
+            className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
+          >
+            {isCustomTeamMode ? (
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={12}
+                autoFocus
+                value={customTeamInput}
+                onChange={(e) => onCustomTeamInputChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onSaveTeamEdit(mov);
+                  } else if (e.key === 'Escape') {
+                    onCancelTeamEdit();
+                  }
+                }}
+                placeholder="#"
+                className="w-12 h-6 px-1.5 text-center rounded-md bg-blue-50/70 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-xs font-mono font-black text-blue-700 dark:text-blue-300 focus:outline-none focus:border-blue-500"
+                aria-label={`Custom Duty Team number for ${mov.plate_number}`}
+              />
+            ) : (
+              <CustomSelect
+                value={draftTeamValue}
+                disabled={isSavingTeam}
+                onChange={(e) => {
+                  if (e.target.value === '__CUSTOM__') {
+                    onCustomTeamMode(true);
+                  } else {
+                    onDraftTeamChange(e.target.value);
+                  }
+                }}
+                className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
+                iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
+                title={`Select Duty Team for ${mov.plate_number}`}
+              >
+                {!hasTeamInList && <option value={canonicalTeam}>{canonicalTeam}</option>}
+                {teams.map(t => (
+                  <option key={t.id} value={t.name}>{t.name}</option>
+                ))}
+                <option value="__CUSTOM__">Custom #...</option>
+              </CustomSelect>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onSaveTeamEdit(mov)}
+              disabled={isSavingTeam}
+              className="h-6 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+              title="Save Duty Team"
+              aria-label={`Save Duty Team for ${mov.plate_number}`}
+            >
+              <Check className="w-3 h-3 stroke-[3]" />
+              <span>Save</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCancelTeamEdit}
+              disabled={isSavingTeam}
+              className="h-6 w-6 inline-flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer disabled:opacity-50"
+              title="Cancel"
+              aria-label={`Cancel Duty Team edit for ${mov.plate_number}`}
+            >
+              <X className="w-3 h-3 stroke-[2.5]" />
+            </button>
+          </div>
+        ) : (
+          <div
+            className={`inline-flex items-center rounded-lg border overflow-hidden shadow-2xs transition ${
+              isJustSaved
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 ring-2 ring-emerald-400/30'
+                : 'bg-blue-50/70 dark:bg-slate-800/80 border-blue-200/80 dark:border-slate-700'
+            }`}
+          >
+            <span
+              className={`inline-flex items-center justify-center min-w-[26px] h-7 px-2 text-xs font-black font-mono ${
+                isJustSaved ? 'text-emerald-700 dark:text-emerald-300' : 'text-blue-700 dark:text-blue-300'
+              }`}
+              title={canonicalTeam}
+            >
+              {compactNum}
+            </span>
+            <button
+              type="button"
+              onClick={() => onStartTeamEdit(mov)}
+              className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
+              title={`Edit Duty Team (${canonicalTeam})`}
+              aria-label={`Edit Duty Team for ${mov.plate_number}`}
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </td>
+
+      {/* 7. Remarks */}
+
+      <td className="py-3.5 px-3 sm:px-4 text-xs">
+        {mov.remarks || mov.entry_notes || mov.exit_remarks || mov.exit_notes ? (
+          <div className="space-y-0.5 max-w-[220px]">
+            {(mov.remarks || mov.entry_notes) && (
+              <span className="block truncate text-slate-700 dark:text-slate-200 font-medium">
+                {mov.remarks || mov.entry_notes}
+              </span>
+            )}
+            {(mov.exit_remarks || mov.exit_notes) && (
+              <span className="block truncate text-[11px] text-amber-700 dark:text-amber-300/80 font-mono">
+                OUT: {mov.exit_remarks || mov.exit_notes}
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-slate-400 dark:text-slate-600 font-mono text-xs">-</span>
+        )}
+      </td>
+    </tr>
+  );
+});
 
 export const StaffSimpleScreen = () => {
   const { 
@@ -46,31 +323,73 @@ export const StaffSimpleScreen = () => {
     recordEntry, 
     recordExit,
     isSyncing,
+    isHistoryLoading,
+    historyProgress,
     syncStatus,
     pendingSyncCount = 0,
     offlineSyncNotice,
     dismissOfflineSyncNotice,
     refreshData,
     assignMovementTeam,
-    addTeam
+    addTeam,
+    todayIST,
+    yesterdayIST,
+    allowedSites = siteLocations,
+    canAccessAllSites = false
   } = useLorryData();
   const { login, logout, profile, isAdmin } = useAuth();
 
-  // Pure in-memory location scoping (Site A vs Site B): 0 extra network/DB queries
-  const siteMovements = useMemo(
-    () => (movements || []).filter(m => (m.location || 'Site A') === activeLocation),
-    [movements, activeLocation]
-  );
+  // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
+  const [locationScope, setLocationScope] = useState(activeLocation);
 
-  const siteActiveLorries = useMemo(
-    () => (activeLorries || []).filter(m => (m.location || 'Site A') === activeLocation),
-    [activeLorries, activeLocation]
-  );
+  useEffect(() => {
+    setLocationScope(prev => {
+      if (prev === 'ALL' && canAccessAllSites) return 'ALL';
+      if (allowedSites.includes(activeLocation)) return activeLocation;
+      return allowedSites[0] || 'Site A';
+    });
+  }, [activeLocation, allowedSites, canAccessAllSites]);
 
-  const siteHistoricalMovements = useMemo(
-    () => reconstructArchivedMovements(weeklySummaries, siteMovements, activeLocation),
-    [weeklySummaries, siteMovements, activeLocation]
-  );
+  const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
+
+  // Pure in-memory location scoping (Site A, Site B, or All Sites): 0 extra network/DB queries
+  const siteMovements = useMemo(() => {
+    if (locationScope === 'ALL' && canAccessAllSites) {
+      return (movements || []).filter(m => allowedSites.includes(m.location || 'Site A'));
+    }
+    const targetLoc = allowedSites.includes(locationScope) ? locationScope : activeLocation;
+    return (movements || []).filter(m => (m.location || 'Site A') === targetLoc);
+  }, [movements, locationScope, activeLocation, allowedSites, canAccessAllSites]);
+
+  const siteActiveLorries = useMemo(() => {
+    if (locationScope === 'ALL' && canAccessAllSites) {
+      return (activeLorries || []).filter(m => allowedSites.includes(m.location || 'Site A'));
+    }
+    const targetLoc = allowedSites.includes(locationScope) ? locationScope : activeLocation;
+    return (activeLorries || []).filter(m => (m.location || 'Site A') === targetLoc);
+  }, [activeLorries, locationScope, activeLocation, allowedSites, canAccessAllSites]);
+
+  // Daily Report & PDF Date State synced reactively across IST midnight rollover
+  const prevTodayRef = useRef(todayIST);
+  const [selectedRecordsDate, setSelectedRecordsDate] = useState(todayIST);
+  const [dailyReportDate, setDailyReportDate] = useState(todayIST);
+  const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
+
+  useEffect(() => {
+    if (prevTodayRef.current !== todayIST) {
+      const oldToday = prevTodayRef.current;
+      prevTodayRef.current = todayIST;
+      setSelectedRecordsDate(prev => (prev === oldToday ? todayIST : prev));
+      setDailyReportDate(prev => (prev === oldToday ? todayIST : prev));
+    }
+  }, [todayIST]);
+
+  const siteHistoricalMovements = useMemo(() => {
+    if (dailyReportDate === todayIST || !Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
+      return siteMovements;
+    }
+    return reconstructArchivedMovements(weeklySummaries, siteMovements, locationScope === 'ALL' && canAccessAllSites ? 'ALL' : activeLocation);
+  }, [weeklySummaries, siteMovements, locationScope, canAccessAllSites, activeLocation, dailyReportDate, todayIST]);
 
   // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
   const activeStates = useMemo(() => {
@@ -139,39 +458,22 @@ export const StaffSimpleScreen = () => {
   const [savingTeamMovId, setSavingTeamMovId] = useState(null);
   const [savedTeamMovId, setSavedTeamMovId] = useState(null);
 
-  const getCompactTeamNumber = (mov) => {
-    let t = mov?.team || mov?.team_name || 'Team 1';
-    if (t.includes(':')) {
-      t = t.split(':')[0].trim();
-    }
-    const match = t.match(/\d+/);
-    return match ? match[0] : t.replace(/team/i, '').trim() || '1';
-  };
-
-  const getCanonicalTeamName = (mov) => {
-    let t = mov?.team || mov?.team_name || 'Team 1';
-    if (t.includes(':')) {
-      t = t.split(':')[0].trim();
-    }
-    return t || 'Team 1';
-  };
-
-  const handleStartTeamEdit = (mov) => {
+  const handleStartTeamEdit = useCallback((mov) => {
     const canonical = getCanonicalTeamName(mov);
     setEditingTeamMovId(mov.id);
     setDraftTeamValue(canonical);
     setIsCustomTeamMode(false);
     setCustomTeamInput(getCompactTeamNumber(mov));
-  };
+  }, []);
 
-  const handleCancelTeamEdit = () => {
+  const handleCancelTeamEdit = useCallback(() => {
     setEditingTeamMovId(null);
     setIsCustomTeamMode(false);
     setDraftTeamValue('');
     setCustomTeamInput('');
-  };
+  }, []);
 
-  const handleSaveTeamEdit = async (mov) => {
+  const handleSaveTeamEdit = useCallback(async (mov) => {
     let finalName = draftTeamValue;
     if (isCustomTeamMode) {
       const raw = customTeamInput.trim();
@@ -198,7 +500,7 @@ export const StaffSimpleScreen = () => {
     } else if (res?.error) {
       setErrorMsg(res.error);
     }
-  };
+  }, [draftTeamValue, isCustomTeamMode, customTeamInput, teams, assignMovementTeam, handleCancelTeamEdit]);
 
   // Admin Login Modal State (Staff requires NO login, only Admin needs login)
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
@@ -208,20 +510,12 @@ export const StaffSimpleScreen = () => {
   const [adminLoginError, setAdminLoginError] = useState(null);
   const [isAdminLoggingIn, setIsAdminLoggingIn] = useState(false);
 
-  // Daily Report & PDF State (Staff Accessible)
-  const todayIST = useMemo(() => getISTDateString(new Date()), []);
-  const yesterdayIST = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return getISTDateString(d);
-  }, []);
-
   // 4-Digit Smart Return Matcher state (Enter last 4 digits on Trip 2 onwards)
   const [autoMatchedNotice, setAutoMatchedNotice] = useState(null);
   const [matchingSuggestions, setMatchingSuggestions] = useState([]);
   const [partialSuggestions, setPartialSuggestions] = useState([]);
 
-  // Comprehensive vehicle registry & movement history for smart lookup
+  // Comprehensive vehicle registry & movement history for smart lookup (uses precomputed compact_plate & _istDate)
   const knownVehicles = useMemo(() => {
     const map = new Map();
 
@@ -250,41 +544,42 @@ export const StaffSimpleScreen = () => {
     } catch (_) {}
 
     // 2. Vehicles from movements (active or historical)
-    (movements || []).forEach(m => {
+    for (let i = 0; i < (movements || []).length; i++) {
+      const m = movements[i];
       const plate = m.plate_number || m.vehicle_number;
-      if (!plate) return;
-      const compact = plate.toUpperCase().replace(/\s+/g, '');
+      if (!plate) continue;
+      const compact = m.compact_plate || plate.toUpperCase().replace(/\s+/g, '');
       const digits = extractTrailingDigits(plate);
-      if (!compact || !digits) return;
+      if (!compact || !digits) continue;
 
-      const state = extractStateFromPlate(plate, 'TN');
       const entryTime = m.entry_time || m.in_time || m.created_at;
-      const entryDate = getISTDateString(entryTime);
+      const entryDate = m._istDate || getISTDateString(entryTime);
       const isTodayMov = entryDate === todayIST;
 
-      const existing = map.get(compact) || {
-        plate,
-        compact,
-        digits,
-        state,
-        isToday: false,
-        totalTripsToday: 0,
-        lastSeen: entryTime,
-        transporter: m.transporter || ''
-      };
+      let existing = map.get(compact);
+      if (!existing) {
+        const state = extractStateFromPlate(plate, 'TN');
+        existing = {
+          plate,
+          compact,
+          digits,
+          state,
+          isToday: false,
+          totalTripsToday: 0,
+          lastSeen: entryTime,
+          transporter: m.transporter || ''
+        };
+        map.set(compact, existing);
+      } else if (entryTime && (!existing.lastSeen || entryTime > existing.lastSeen)) {
+        existing.lastSeen = entryTime;
+        existing.plate = plate;
+      }
 
       if (isTodayMov) {
         existing.isToday = true;
-        existing.totalTripsToday = (existing.totalTripsToday || 0) + 1;
+        existing.totalTripsToday += 1;
       }
-      if (entryTime && (!existing.lastSeen || new Date(entryTime) > new Date(existing.lastSeen))) {
-        existing.lastSeen = entryTime;
-      }
-      existing.plate = plate;
-      existing.state = state;
-
-      map.set(compact, existing);
-    });
+    }
 
     return Array.from(map.values());
   }, [movements, todayIST]);
@@ -367,20 +662,23 @@ export const StaffSimpleScreen = () => {
     setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
   };
 
-  // Lorry Records Date Filter State (Defaults to today, but staff can view yesterday, any past date, or all records)
-  const [selectedRecordsDate, setSelectedRecordsDate] = useState(todayIST);
-  const [dailyReportDate, setDailyReportDate] = useState(todayIST);
-  const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
-
-  // Available historical report dates for the active location (live + archived)
+  // Available historical report dates for the active location (live + archived summaries without full row reconstruction)
   const availableDates = useMemo(() => {
     const set = new Set();
-    (siteHistoricalMovements || []).forEach(m => {
+    for (let i = 0; i < (siteMovements || []).length; i++) {
+      const m = siteMovements[i];
       const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
       if (d) set.add(d);
-    });
+    }
+    for (let w = 0; w < (weeklySummaries || []).length; w++) {
+      const dbList = weeklySummaries[w]?.daily_breakdown;
+      if (!Array.isArray(dbList)) continue;
+      for (let k = 0; k < dbList.length; k++) {
+        if (dbList[k]?.date) set.add(dbList[k].date);
+      }
+    }
     return Array.from(set).sort().reverse();
-  }, [siteHistoricalMovements]);
+  }, [siteMovements, weeklySummaries]);
 
   const handlePrevReportDay = () => {
     const base = dailyReportDate === 'ALL' ? todayIST : dailyReportDate;
@@ -530,18 +828,21 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Staff Movements Filter: Supports viewing Today, Yesterday, Any Past Date, or All Records for activeLocation
+  // Staff Movements Filter: Supports viewing Today, Yesterday, Any Past Date, or All Records
+  // Keeps open Inside Now vehicles visible under Today across midnight, and exposes cross-day exits cleanly
   const staffDayMovements = useMemo(() => {
     if (selectedRecordsDate === 'ALL') {
       return siteMovements;
     }
 
+    const isTodaySelected = selectedRecordsDate === todayIST;
     return siteMovements.filter(m => {
       try {
         const entryDate = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
-        const isMatch = entryDate === selectedRecordsDate;
-        const isTodaySelected = selectedRecordsDate === todayIST;
-        return isMatch || (isTodaySelected && m.is_active_inside && m.status === 'IN');
+        if (entryDate === selectedRecordsDate) return true;
+        if (isTodaySelected && m.is_active_inside && m.status === 'IN') return true;
+        const exitDate = m._exitIstDate || (m.exit_time ? getISTDateString(m.exit_time) : '');
+        return Boolean(exitDate && exitDate === selectedRecordsDate);
       } catch {
         return false;
       }
@@ -554,14 +855,15 @@ export const StaffSimpleScreen = () => {
     const vehicleMovementsMap = {}; // compact -> list of movements
     const vehiclePlateMap = {}; // compact -> formatted plate number
 
-    staffDayMovements.forEach(m => {
-      const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (!compact) return;
+    for (let i = 0; i < staffDayMovements.length; i++) {
+      const m = staffDayMovements[i];
+      const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      if (!compact) continue;
       vehicleTripsMap[compact] = (vehicleTripsMap[compact] || 0) + 1;
       vehiclePlateMap[compact] = m.plate_number;
       if (!vehicleMovementsMap[compact]) vehicleMovementsMap[compact] = [];
       vehicleMovementsMap[compact].push(m);
-    });
+    }
 
     // Group vehicles by their exact trip count: 1, 2, 3...
     const tripBuckets = {};
@@ -600,99 +902,52 @@ export const StaffSimpleScreen = () => {
     };
   }, [staffDayMovements]);
 
-  // Overall Count of Vehicles going for 2 or more trips today
-  const tripStats = useMemo(() => {
-    const counts = {};
-    const lorryInfo = {};
-
-    staffDayMovements.forEach(m => {
-      const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (!compact) return;
-      counts[compact] = (counts[compact] || 0) + 1;
-      lorryInfo[compact] = m.plate_number;
-    });
-
-    const multiTripEntries = Object.entries(counts).filter(([_, count]) => count >= 2);
-    const multiTripVehiclesCount = multiTripEntries.length;
-    const totalVehiclesCount = Object.keys(counts).length;
-    const insideCount = staffDayMovements.filter(m => m.is_active_inside && m.status === 'IN').length;
-
-    return {
-      multiTripVehiclesCount,
-      totalVehiclesCount,
-      totalTripsCount: staffDayMovements.length,
-      insideCount,
-      multiTripVehiclesMap: counts,
-      multiTripVehiclesList: multiTripEntries.map(([compact, count]) => ({
-        compact,
-        plate: lorryInfo[compact] || compact,
-        trips: count
-      }))
-    };
-  }, [staffDayMovements]);
-
-  // Team vehicle and trip counts for today's movements
-  const teamVehicleCounts = useMemo(() => {
-    const counts = {};
-    teams.forEach(t => {
-      counts[t.name] = {
-        name: t.name,
-        members: t.members,
-        is_active: t.is_active,
-        uniquePlates: new Set(),
-        trips: 0
-      };
-    });
-
-    staffDayMovements.forEach(m => {
-      let tName = m.team;
-      if (!tName && m.team_name) {
-        tName = m.team_name.split(':')[0].trim();
-      }
-      if (tName && counts[tName]) {
-        counts[tName].trips += 1;
-        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        if (compact) counts[tName].uniquePlates.add(compact);
-      }
-    });
-
-    return counts;
-  }, [teams, staffDayMovements]);
-
   // Filtered movements for display based on staff filter selection, trip count category, and search
   const displayedMovements = useMemo(() => {
     let list = staffDayMovements;
 
+    if (activeFilter === 'RECENT_OUT') {
+      // Recent OUT: strictly completed OUT records, honoring date selection on OUT date, sorted latest OUT first
+      const completedPool = (selectedRecordsDate === 'ALL' ? siteMovements : staffDayMovements).filter(
+        m => !m.is_active_inside && m.status !== 'IN' && Boolean(m.exit_time || m.out_time)
+      );
+      if (selectedRecordsDate !== 'ALL') {
+        list = completedPool.filter(m => {
+          const exitDate = m._exitIstDate || getISTDateString(m.exit_time || m.out_time) || m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
+          return exitDate === selectedRecordsDate;
+        });
+      } else {
+        list = completedPool;
+      }
+    } else if (activeFilter === 'INSIDE') {
+      // Inside Now always reflects open IN movements across all entry dates
+      list = siteActiveLorries;
+    } else if (activeFilter === 'COMPLETED') {
+      list = list.filter(m => !m.is_active_inside && m.status !== 'IN' && (m.status === 'OUT' || Boolean(m.exit_time || m.out_time)));
+    }
+
     // Filter by specific Trip Count Category (1st Trip Vehicles, 2nd Trip Vehicles, 3rd Trip Vehicles, 4+ Trips, 2+ Trips)
     if (selectedTripFilter === '2_PLUS' || activeFilter === 'MULTI_TRIP') {
       list = list.filter(m => {
-        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 2;
       });
     } else if (selectedTripFilter === '4_PLUS') {
       list = list.filter(m => {
-        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 4;
       });
     } else if (selectedTripFilter === 'OVERFLOW') {
       const configuredTierSet = new Set(tripTiers.map(t => t.tier));
       list = list.filter(m => {
-        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return !configuredTierSet.has(vehicleTripBreakdown.vehicleTripsMap[compact] || 0);
       });
     } else if (typeof selectedTripFilter === 'number') {
       list = list.filter(m => {
-        const compact = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         return vehicleTripBreakdown.vehicleTripsMap[compact] === selectedTripFilter;
       });
-    }
-
-    if (activeFilter === 'INSIDE') {
-      list = list.filter(m => m.is_active_inside && m.status === 'IN');
-    }
-
-    if (activeFilter === 'COMPLETED') {
-      list = list.filter(m => m.status === 'OUT' || Boolean(m.exit_time));
     }
 
     if (teamFilter !== 'ALL') {
@@ -703,25 +958,26 @@ export const StaffSimpleScreen = () => {
       const cleanSearch = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
       const upperTrimmed = debouncedSearchQuery.toUpperCase().trim();
       list = list.filter(m => {
-        const plateCompact = (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
+        const plateCompact = m.compact_plate || (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
         const plateFormatted = (m.plate_number || m.vehicle_number || '').toUpperCase();
         return plateCompact.includes(cleanSearch) || plateFormatted.includes(upperTrimmed);
       });
     }
 
     return [...list].sort((a, b) => {
-      const ta = a.entry_time || a.in_time || '';
-      const tb = b.entry_time || b.in_time || '';
-      return tb > ta ? 1 : (tb < ta ? -1 : 0);
+      if (activeFilter === 'RECENT_OUT') {
+        return getMovementMsFast(b, true) - getMovementMsFast(a, true);
+      }
+      return getMovementMsFast(b, false) - getMovementMsFast(a, false);
     });
-  }, [staffDayMovements, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
+  }, [staffDayMovements, siteMovements, siteActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
 
   // Progressive windowing for 10,000+ records so DOM stays light and responsive
   const [visibleRowsLimit, setVisibleRowsLimit] = useState(50);
 
   useEffect(() => {
     setVisibleRowsLimit(50);
-  }, [activeLocation, selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
+  }, [locationScope, activeLocation, selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
 
   const visibleMovements = useMemo(
     () => displayedMovements.slice(0, visibleRowsLimit),
@@ -767,12 +1023,12 @@ export const StaffSimpleScreen = () => {
   }, [staffDayMovements, siteMovements]);
 
   // Helper to determine exact trip number for any row in O(1)
-  const getMovementTripNumber = (mov) => {
+  const getMovementTripNumber = useCallback((mov) => {
     if (!mov) return 1;
     if (mov.trip_number) return mov.trip_number;
     if (mov.visit_number) return mov.visit_number;
     return movementTripNumberMap.get(mov.id) || 1;
-  };
+  }, [movementTripNumberMap]);
 
   // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
   const scrollToLorryRecords = useCallback(() => {
@@ -900,8 +1156,8 @@ export const StaffSimpleScreen = () => {
   };
 
   // Direct one-click Vehicle OUT using exact mobile time (no extra confirmation modal)
-  const handleDirectRecordOut = async (movement) => {
-    if (!movement || submittingOutRef.current || isSubmitting) return;
+  const handleDirectRecordOut = useCallback(async (movement) => {
+    if (!movement || submittingOutRef.current || submittingInRef.current) return;
 
     setErrorMsg(null);
     submittingOutRef.current = true;
@@ -942,7 +1198,7 @@ export const StaffSimpleScreen = () => {
       setIsSubmitting(false);
       setExitingMovementId(null);
     }
-  };
+  }, [activeLocation, getMovementTripNumber, recordExit]);
 
   // Handle Admin Login Submission
   const handleAdminLoginSubmit = async (e) => {
@@ -986,23 +1242,42 @@ export const StaffSimpleScreen = () => {
 
           {/* Top Right: Site Location Switcher + Theme Toggle + Staff Profile / Logout */}
           <div className="flex items-center space-x-2">
-            {/* Zero-refetch Site A / Site B Pill Switcher */}
+            {/* Zero-refetch Site A / Site B / All Sites Pill Switcher (permission-scoped) */}
             <div
               role="group"
               aria-label="Select Gate Location"
               className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
             >
-              {siteLocations.map((loc) => {
-                const isSelected = activeLocation === loc;
+              {canAccessAllSites && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (locationScope !== 'ALL') {
+                      setErrorMsg(null);
+                      setLocationScope('ALL');
+                    }
+                  }}
+                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                    locationScope === 'ALL'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  All Sites
+                </button>
+              )}
+              {allowedSites.map((loc) => {
+                const isSelected = locationScope === loc;
                 return (
                   <button
                     key={loc}
                     type="button"
                     onClick={() => {
+                      setErrorMsg(null);
+                      setLastSavedInTime(null);
+                      setLastSavedOutTime(null);
+                      setLocationScope(loc);
                       if (loc !== activeLocation) {
-                        setErrorMsg(null);
-                        setLastSavedInTime(null);
-                        setLastSavedOutTime(null);
                         setActiveLocation?.(loc);
                       }
                     }}
@@ -1487,9 +1762,9 @@ export const StaffSimpleScreen = () => {
                 ) : duplicateCheck.isInside ? (
                   <span>Vehicle Already Inside (Tap OUT on right)</span>
                 ) : tripInfo.isReturning ? (
-                  <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)})</span>
+                  <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)}){locationScope === 'ALL' ? ` • ${activeLocation}` : ''}</span>
                 ) : (
-                  <span>RECORD IN</span>
+                  <span>RECORD IN{locationScope === 'ALL' ? ` (${activeLocation})` : ''}</span>
                 )}
               </button>
 
@@ -1540,8 +1815,11 @@ export const StaffSimpleScreen = () => {
         <div id="staff-executive-dashboard">
           <AdminOverview
             movements={siteMovements}
+            locationFilter={locationScope === 'ALL' && canAccessAllSites ? 'ALL' : activeLocation}
             teams={teams}
             selectedDate={selectedRecordsDate}
+            isHistoryLoading={isHistoryLoading}
+            historyProgress={historyProgress}
             onNavigateToMovements={scrollToLorryRecords}
             onSelectFilter={handleOverviewSelectFilter}
             onSelectTripBucket={handleOverviewSelectTripBucket}
@@ -1594,7 +1872,7 @@ export const StaffSimpleScreen = () => {
                     onClick={() => setActiveFilter('ALL')}
                     className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-200 transition cursor-pointer"
                   >
-                    ✕ {activeFilter === 'INSIDE' ? 'Inside Now' : activeFilter === 'COMPLETED' ? 'Completed (OUT)' : '2+ Trips'}
+                    ✕ {activeFilter === 'INSIDE' ? 'Inside Now' : activeFilter === 'RECENT_OUT' ? 'Recent OUT' : activeFilter === 'COMPLETED' ? 'Completed (OUT)' : '2+ Trips'}
                   </button>
                 )}
                 {selectedTripFilter !== 'ALL' && (
@@ -1656,9 +1934,85 @@ export const StaffSimpleScreen = () => {
               </div>
             </div>
 
-            {/* Row 2: Clickable Trip-Wise Vehicle Counts & Search */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
-              
+            {/* Row 2: Quick Status Filter Pills, Clickable Trip Counts & Search */}
+            <div className="flex flex-col gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center space-x-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">
+                    Status:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFilter('ALL');
+                      setSelectedTripFilter('ALL');
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                      activeFilter === 'ALL'
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-extrabold shadow-xs'
+                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    All Status
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTripFilter('ALL');
+                      setActiveFilter(prev => (prev === 'INSIDE' ? 'ALL' : 'INSIDE'));
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                      activeFilter === 'INSIDE'
+                        ? 'bg-emerald-600 text-white font-extrabold shadow-xs ring-2 ring-emerald-500/25'
+                        : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                    }`}
+                  >
+                    <span>Inside Now</span>
+                    <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
+                      activeFilter === 'INSIDE' ? 'bg-black/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                    }`}>
+                      {siteActiveLorries.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTripFilter('ALL');
+                      setActiveFilter(prev => (prev === 'RECENT_OUT' ? 'ALL' : 'RECENT_OUT'));
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
+                      activeFilter === 'RECENT_OUT'
+                        ? 'bg-sky-600 text-white font-extrabold shadow-xs ring-2 ring-sky-500/25'
+                        : 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                    }`}
+                  >
+                    <span>Recent OUT</span>
+                  </button>
+                </div>
+
+                {/* Lorry Search Field */}
+                <div className="relative flex items-center w-full sm:w-60 shrink-0">
+                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="Search Lorry (e.g. 5432)"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
+                    className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 rounded-xl pl-8 pr-8 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 shadow-2xs transition-colors"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Clickable Trip Counts Filter Pills */}
               <div className="flex items-center space-x-1.5 overflow-x-auto scrollbar-none pb-0.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">
@@ -1743,29 +2097,6 @@ export const StaffSimpleScreen = () => {
                   );
                 })()}
               </div>
-
-              {/* Lorry Search Field */}
-              <div className="relative flex items-center w-full sm:w-60 shrink-0">
-                <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search Lorry (e.g. 5432)"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
-                  className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 rounded-xl pl-8 pr-8 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 shadow-2xs transition-colors"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
-                    title="Clear search"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
             </div>
           </div>
 
@@ -1776,17 +2107,19 @@ export const StaffSimpleScreen = () => {
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs shadow-xs">
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] sm:text-xs tracking-wider">
+                  <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                   <th className="py-3 px-3 sm:px-4">Lorry Number</th>
-                  <th className="py-3 px-3 sm:px-4 text-center">Duty Team</th>
+                  <th className="py-3 px-2.5 sm:px-3 text-center">OUT</th>
                   <th className="py-3 px-3 sm:px-4">IN Time</th>
                   <th className="py-3 px-3 sm:px-4">OUT Time</th>
+                  <th className="py-3 px-3 sm:px-4 text-center">Duty Team</th>
                   <th className="py-3 px-3 sm:px-4">Remarks</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
                 {displayedMovements.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm font-normal">
+                    <td colSpan={7} className="py-10 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm font-normal">
                       {searchQuery && searchQuery.trim() ? (
                         <div className="space-y-1.5">
                           <p>
@@ -1838,209 +2171,32 @@ export const StaffSimpleScreen = () => {
                     </td>
                   </tr>
                 ) : (
-                  visibleMovements.map((mov) => {
-                    const isPending = mov.status === 'IN' && mov.is_active_inside;
-                    const inTimeStr = formatTime(mov.entry_time);
-                    const outTimeStr = mov.exit_time ? formatTime(mov.exit_time) : null;
-                    const tripNumber = getMovementTripNumber(mov);
-                    const tripLabel = getTripLabel(tripNumber);
-
-                    return (
-                      <tr 
-                        key={mov.id} 
-                        className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition ${
-                          isPending ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
-                        }`}
-                      >
-                        {/* Lorry Number with Trip Intimation Badge */}
-                        <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                          <div className="flex items-center space-x-2">
-                            <span>{mov.plate_number}</span>
-                            <span className={getTripBadgeStyle(tripNumber)}>
-                              {tripLabel}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* Duty Team — Normal display state by default; editable only after clicking Edit icon */}
-                        <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap text-center">
-                          {(() => {
-                            const canonicalTeam = getCanonicalTeamName(mov);
-                            const compactNum = getCompactTeamNumber(mov);
-                            const hasTeamInList = teams.some(t => t.name === canonicalTeam);
-                            const isSaving = savingTeamMovId === mov.id;
-                            const isJustSaved = savedTeamMovId === mov.id;
-
-                            if (editingTeamMovId === mov.id) {
-                              return (
-                                <div
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Escape') {
-                                      handleCancelTeamEdit();
-                                    }
-                                  }}
-                                  className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
-                                >
-                                  {isCustomTeamMode ? (
-                                    <input
-                                      type="text"
-                                      inputMode="numeric"
-                                      maxLength={12}
-                                      autoFocus
-                                      value={customTeamInput}
-                                      onChange={(e) => setCustomTeamInput(e.target.value)}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          handleSaveTeamEdit(mov);
-                                        } else if (e.key === 'Escape') {
-                                          handleCancelTeamEdit();
-                                        }
-                                      }}
-                                      placeholder="#"
-                                      className="w-12 h-6 px-1.5 text-center rounded-md bg-blue-50/70 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-xs font-mono font-black text-blue-700 dark:text-blue-300 focus:outline-none focus:border-blue-500"
-                                      aria-label={`Custom Duty Team number for ${mov.plate_number}`}
-                                    />
-                                  ) : (
-                                    <CustomSelect
-                                      value={draftTeamValue}
-                                      disabled={isSaving}
-                                      onChange={(e) => {
-                                        if (e.target.value === '__CUSTOM__') {
-                                          setIsCustomTeamMode(true);
-                                        } else {
-                                          setDraftTeamValue(e.target.value);
-                                        }
-                                      }}
-                                      className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
-                                      iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
-                                      title={`Select Duty Team for ${mov.plate_number}`}
-                                    >
-                                      {!hasTeamInList && (
-                                        <option value={canonicalTeam}>{canonicalTeam}</option>
-                                      )}
-                                      {teams.map(t => (
-                                        <option key={t.id} value={t.name}>
-                                          {t.name}
-                                        </option>
-                                      ))}
-                                      <option value="__CUSTOM__">Custom #...</option>
-                                    </CustomSelect>
-                                  )}
-
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveTeamEdit(mov)}
-                                    disabled={isSaving}
-                                    className="h-6 px-2 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
-                                    title="Save Duty Team"
-                                    aria-label={`Save Duty Team for ${mov.plate_number}`}
-                                  >
-                                    <Check className="w-3 h-3 stroke-[3]" />
-                                    <span>Save</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={handleCancelTeamEdit}
-                                    disabled={isSaving}
-                                    className="h-6 w-6 inline-flex items-center justify-center rounded-md bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer disabled:opacity-50"
-                                    title="Cancel"
-                                    aria-label={`Cancel Duty Team edit for ${mov.plate_number}`}
-                                  >
-                                    <X className="w-3 h-3 stroke-[2.5]" />
-                                  </button>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div
-                                className={`inline-flex items-center rounded-lg border overflow-hidden shadow-2xs transition ${
-                                  isJustSaved
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 ring-2 ring-emerald-400/30'
-                                    : 'bg-blue-50/70 dark:bg-slate-800/80 border-blue-200/80 dark:border-slate-700'
-                                }`}
-                              >
-                                <span
-                                  className={`inline-flex items-center justify-center min-w-[26px] h-7 px-2 text-xs font-black font-mono ${
-                                    isJustSaved
-                                      ? 'text-emerald-700 dark:text-emerald-300'
-                                      : 'text-blue-700 dark:text-blue-300'
-                                  }`}
-                                  title={canonicalTeam}
-                                >
-                                  {compactNum}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartTeamEdit(mov)}
-                                  className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
-                                  title={`Edit Duty Team (${canonicalTeam})`}
-                                  aria-label={`Edit Duty Team for ${mov.plate_number}`}
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                </button>
-                              </div>
-                            );
-                          })()}
-                        </td>
-
-                        {/* IN Time */}
-                        <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {inTimeStr}
-                        </td>
-
-                        {/* OUT Time */}
-                        <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
-                          {isPending ? (
-                            <div className="flex items-center space-x-2">
-                              <span className="text-amber-600 dark:text-amber-400 font-mono font-bold text-xs">
-                                Pending
-                              </span>
-                              <button
-                                onClick={() => handleDirectRecordOut(mov)}
-                                disabled={isSubmitting}
-                                className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
-                              >
-                                {exitingMovementId === mov.id ? (
-                                  <>
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                    <span>Saving...</span>
-                                  </>
-                                ) : (
-                                  <span>OUT</span>
-                                )}
-                              </button>
-                            </div>
-                          ) : (
-                            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                              {outTimeStr || 'Pending'}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Remarks (Entry & Exit Notes) — positioned next to OUT Time */}
-                        <td className="py-3.5 px-3 sm:px-4 text-xs">
-                          {mov.remarks || mov.entry_notes || mov.exit_remarks || mov.exit_notes ? (
-                            <div className="space-y-0.5 max-w-[220px]">
-                              {(mov.remarks || mov.entry_notes) && (
-                                <span className="block truncate text-slate-700 dark:text-slate-200 font-medium">
-                                  {mov.remarks || mov.entry_notes}
-                                </span>
-                              )}
-                              {(mov.exit_remarks || mov.exit_notes) && (
-                                <span className="block truncate text-[11px] text-amber-700 dark:text-amber-300/80 font-mono">
-                                  OUT: {mov.exit_remarks || mov.exit_notes}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 dark:text-slate-600 font-mono text-xs">-</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
+                  visibleMovements.map((mov, idx) => (
+                    <StaffRecordRow
+                      key={mov.id}
+                      mov={mov}
+                      serialNumber={idx + 1}
+                      todayIST={todayIST}
+                      isRecentOutView={activeFilter === 'RECENT_OUT'}
+                      tripNumber={getMovementTripNumber(mov)}
+                      teams={teams}
+                      isEditingTeam={editingTeamMovId === mov.id}
+                      isCustomTeamMode={editingTeamMovId === mov.id && isCustomTeamMode}
+                      draftTeamValue={editingTeamMovId === mov.id ? draftTeamValue : ''}
+                      customTeamInput={editingTeamMovId === mov.id ? customTeamInput : ''}
+                      isSavingTeam={savingTeamMovId === mov.id}
+                      isJustSaved={savedTeamMovId === mov.id}
+                      isSubmitting={isSubmitting}
+                      isExiting={exitingMovementId === mov.id}
+                      onStartTeamEdit={handleStartTeamEdit}
+                      onCancelTeamEdit={handleCancelTeamEdit}
+                      onSaveTeamEdit={handleSaveTeamEdit}
+                      onDraftTeamChange={setDraftTeamValue}
+                      onCustomTeamMode={setIsCustomTeamMode}
+                      onCustomTeamInputChange={setCustomTeamInput}
+                      onDirectRecordOut={handleDirectRecordOut}
+                    />
+                  ))
                 )}
               </tbody>
             </table>
@@ -2081,7 +2237,9 @@ export const StaffSimpleScreen = () => {
         {/* =========================================================================
             HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
             ========================================================================= */}
-        <HourlyLorryComparison movements={siteMovements} />
+        <Suspense fallback={null}>
+          <HourlyLorryComparison movements={siteMovements} />
+        </Suspense>
 
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
@@ -2319,12 +2477,13 @@ export const StaffSimpleScreen = () => {
                 {selectedTierVehicles.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Vehicles:</span>
-                    {selectedTierVehicles.map(v => (
+                    {selectedTierVehicles.map((v, idx) => (
                       <span
                         key={v.plate_number}
-                        className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
                       >
-                        {v.plate_number}
+                        <span className="text-[10px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
+                        <span>{v.plate_number}</span>
                       </span>
                     ))}
                   </div>
@@ -2350,9 +2509,9 @@ export const StaffSimpleScreen = () => {
                   <ArrowUpRight className="w-5 h-5" />
                 </span>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Vehicle OUT ({activeLocation})</h3>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Record Vehicle OUT ({effectiveScopeLabel})</h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {siteActiveLorries.length} vehicle{siteActiveLorries.length === 1 ? '' : 's'} currently inside {activeLocation}
+                    {siteActiveLorries.length} vehicle{siteActiveLorries.length === 1 ? '' : 's'} currently inside {effectiveScopeLabel}
                   </p>
                 </div>
               </div>
@@ -2367,7 +2526,7 @@ export const StaffSimpleScreen = () => {
               </button>
             </div>
 
-            {siteActiveLorries.length > 3 && (
+            {siteActiveLorries.length > 0 && (
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
@@ -2383,24 +2542,31 @@ export const StaffSimpleScreen = () => {
             <div className="max-h-64 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
               {siteActiveLorries.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No vehicles are currently inside {activeLocation}.
+                  No vehicles are currently inside {effectiveScopeLabel}.
                 </div>
               ) : (
                 siteActiveLorries
                   .filter(m => !quickOutSearch.trim() || (m.plate_number || '').toLowerCase().includes(quickOutSearch.toLowerCase().replace(/\s+/g, '')))
-                  .map(mov => (
+                  .map((mov, idx) => (
                     <div
                       key={mov.id}
                       className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 hover:border-sky-400 transition"
                     >
-                      <div>
-                        <div className="font-mono font-bold text-sm text-slate-900 dark:text-white">
-                          {mov.plate_number}
+                      <div className="min-w-0 pr-2">
+                        <div className="flex items-center gap-2 font-mono font-bold text-sm text-slate-900 dark:text-white">
+                          <span className="text-[11px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
+                          <span>{mov.plate_number}</span>
+                          <span className="text-[10px] font-sans font-bold px-1.5 py-0.2 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                            {mov.location || 'Site A'}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center space-x-2 mt-0.5">
-                          <span>IN: {formatTime(mov.entry_time)}</span>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 pl-4">
+                          <span>IN: {formatStaffTime(mov.entry_time, todayIST, mov._istDate) || formatTime(mov.entry_time)}</span>
                           <span className="text-blue-600 dark:text-blue-400 font-semibold font-mono">
                             • Trip {getMovementTripNumber(mov)}
+                          </span>
+                          <span className="text-slate-500 dark:text-slate-400 font-medium">
+                            • {getCanonicalTeamName(mov)}
                           </span>
                         </div>
                       </div>

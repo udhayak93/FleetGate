@@ -36,15 +36,24 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { getTripColorConfig, getTripOrdinal } from '../../utils/vehicleFormatter';
 
 export const ReportsView = ({ movements = [], onRefresh }) => {
-  const { tripTiers = [] } = useLorryData();
+  const { tripTiers = [], weeklySummaries: contextWeeklySummaries = [], todayIST } = useLorryData();
+  const prevTodayRef = useRef(todayIST);
   // ── States ──────────────────────────────────────────────────────────────────
-  const todayIST = useMemo(() => getISTDateString(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(todayIST);
   const [availableDates, setAvailableDates] = useState([todayIST]);
+
+  useEffect(() => {
+    if (prevTodayRef.current !== todayIST) {
+      const oldToday = prevTodayRef.current;
+      prevTodayRef.current = todayIST;
+      setSelectedDate(prev => (prev === oldToday ? todayIST : prev));
+      setAvailableDates(prev => (prev.includes(todayIST) ? prev : [todayIST, ...prev]));
+    }
+  }, [todayIST]);
   const [selectedTripTier, setSelectedTripTier] = useState(null);
 
-  // Weekly States
-  const [savedWeeklySummaries, setSavedWeeklySummaries] = useState([]);
+  // Weekly States (seed from LorryDataContext so no empty flash or duplicate wait)
+  const [savedWeeklySummaries, setSavedWeeklySummaries] = useState(() => contextWeeklySummaries);
   const [selectedWeekId, setSelectedWeekId] = useState('current');
   const [isGeneratingWeekly, setIsGeneratingWeekly] = useState(false);
 
@@ -58,14 +67,17 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   const [isExportingPDF, setIsExportingPDF] = useState(false);
 
   // ── Fetch Available Dates, Weekly Summaries & Storage Status Concurrently ────
-  const fetchReportMetadata = async () => {
+  const fetchReportMetadata = async (signal) => {
     setIsLoadingStatus(true);
     try {
+      const fetchOpts = signal ? { signal } : {};
+      const needWeeklyFetch = contextWeeklySummaries.length === 0;
       const [resDates, resWeekly, resStatus] = await Promise.all([
-        apiFetch('/api/reports/dates').catch(() => null),
-        apiFetch('/api/reports/weekly').catch(() => null),
-        apiFetch('/api/reports/storage-status').catch(() => null)
+        apiFetch('/api/reports/dates', fetchOpts).catch(() => null),
+        needWeeklyFetch ? apiFetch('/api/reports/weekly', fetchOpts).catch(() => null) : Promise.resolve(null),
+        apiFetch('/api/reports/storage-status', fetchOpts).catch(() => null)
       ]);
+      if (signal?.aborted) return;
 
       if (resDates && resDates.ok) {
         const data = await resDates.json();
@@ -86,11 +98,21 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
         setStorageStatus(data.storageStatus);
       }
     } catch (err) {
-      console.error('Error fetching report metadata:', err);
+      if (err?.name !== 'AbortError') {
+        console.error('Error fetching report metadata:', err);
+      }
     } finally {
-      setIsLoadingStatus(false);
+      if (!signal?.aborted) {
+        setIsLoadingStatus(false);
+      }
     }
   };
+
+  useEffect(() => {
+    if (contextWeeklySummaries.length > 0 && savedWeeklySummaries.length === 0) {
+      setSavedWeeklySummaries(contextWeeklySummaries);
+    }
+  }, [contextWeeklySummaries, savedWeeklySummaries.length]);
 
   const fetchStorageStatus = async () => {
     setIsLoadingStatus(true);
@@ -108,8 +130,12 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   };
 
   useEffect(() => {
-    fetchReportMetadata();
-  }, [movements.length]);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    fetchReportMetadata(controller?.signal);
+    return () => {
+      if (controller) controller.abort();
+    };
+  }, []);
 
   // ── Date Navigation Helpers ─────────────────────────────────────────────────
   const handlePrevDay = () => {
@@ -635,12 +661,13 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
               {selectedTierVehicles.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Vehicles:</span>
-                  {selectedTierVehicles.map(v => (
+                  {selectedTierVehicles.map((v, idx) => (
                     <span
                       key={v.plate_number}
-                      className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
                     >
-                      {v.plate_number}
+                      <span className="text-[10px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
+                      <span>{v.plate_number}</span>
                     </span>
                   ))}
                 </div>

@@ -6,6 +6,7 @@ import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicle
 import { logAuditEvent } from '../../utils/auditLogger';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
+import { useLorryData } from '../../context/LorryDataContext';
 import { 
   Search, 
   Calendar, 
@@ -44,8 +45,32 @@ const getMovementISTDateFast = (m) => {
   return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
 };
 
+const getExitISTDateFast = (m) => {
+  if (m?._exitIstDate) return m._exitIstDate;
+  const time = m?.exit_time || m?.out_time;
+  if (!time) return '';
+  const ms = typeof time === 'number' ? time : Date.parse(time);
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}-${String(ist.getUTCDate()).padStart(2, '0')}`;
+};
+
+const getMovementTimeMs = (m, isExit = false) => {
+  if (isExit) {
+    if (typeof m?._exitMs === 'number' && !isNaN(m._exitMs)) return m._exitMs;
+    const t = m?.exit_time || m?.out_time || m?.updated_at;
+    const ms = typeof t === 'number' ? t : Date.parse(t || '');
+    return isNaN(ms) ? 0 : ms;
+  }
+  if (typeof m?._entryMs === 'number' && !isNaN(m._entryMs)) return m._entryMs;
+  const t = m?.entry_time || m?.in_time || m?.created_at;
+  const ms = typeof t === 'number' ? t : Date.parse(t || '');
+  return isNaN(ms) ? 0 : ms;
+};
+
 const MovementTableRow = React.memo(({
   mov,
+  serialNumber,
   isRowSelected,
   teams,
   assignMovementTeam,
@@ -100,6 +125,10 @@ const MovementTableRow = React.memo(({
         />
       </td>
 
+      <td className="py-3.5 px-2 text-center font-mono text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+        {serialNumber}
+      </td>
+
       <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
         <button
           type="button"
@@ -110,6 +139,15 @@ const MovementTableRow = React.memo(({
           <TipperTruckIcon className="w-4 h-4 text-slate-400" />
           <span>{mov.plate_number}</span>
         </button>
+        <div className="mt-0.5 pl-5.5">
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded ${
+            (mov.location || 'Site A') === 'Site B'
+              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70'
+              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+          }`}>
+            {mov.location || 'Site A'}
+          </span>
+        </div>
       </td>
 
       <td className="py-3.5 px-4 whitespace-nowrap text-center">
@@ -288,6 +326,7 @@ export const AdminMovements = ({
   teams = [],
   activeLocationFilter = 'ALL',
   selectedDateFilter = null,
+  selectedStatusFilter = null,
   recordEntry,
   recordExit,
   updateMovement,
@@ -302,10 +341,11 @@ export const AdminMovements = ({
   onOpenGatePass,
   onSelectVehicleHistory
 }) => {
-  // Status filter definitions with Select All capability
+  // Status filter definitions with Select All capability + Recent OUT view
   const STATUS_OPTIONS = [
     { id: 'INSIDE', label: 'Inside Now' },
     { id: 'COMPLETED', label: 'Completed (OUT)' },
+    { id: 'RECENT_OUT', label: 'Recent OUT' },
     { id: 'MULTI', label: '2+ Trips' },
     { id: 'LONG_STAY', label: 'Long Stay (>4h)' }
   ];
@@ -383,10 +423,8 @@ export const AdminMovements = ({
   const [draftRowTeam, setDraftRowTeam] = useState('');
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
-  // IST Date String for Today
-  const todayIST = useMemo(() => {
-    return getMovementISTDateFast({ entry_time: Date.now() });
-  }, []);
+  // Reactive IST Date String for Today (auto-updates across midnight rollover)
+  const { todayIST } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -405,51 +443,109 @@ export const AdminMovements = ({
     setCurrentPage(1);
   }, [selectedDateFilter, todayIST]);
 
-  // Multi-Trip Map for filtering
+  // Apply external KPI status preset from AdminOverview cards (Inside Now, Completed, Recent OUT, 2+ Trips, All)
+  useEffect(() => {
+    if (!selectedStatusFilter?.filter) return;
+    const preset = selectedStatusFilter.filter;
+    if (preset === 'INSIDE') {
+      setIsSelectAll(false);
+      setSelectedStatuses(['INSIDE']);
+    } else if (preset === 'COMPLETED') {
+      setIsSelectAll(false);
+      setSelectedStatuses(['COMPLETED']);
+    } else if (preset === 'RECENT_OUT') {
+      setIsSelectAll(false);
+      setSelectedStatuses(['RECENT_OUT']);
+    } else if (preset === 'MULTI_TRIP') {
+      setIsSelectAll(false);
+      setSelectedStatuses(['MULTI']);
+    } else {
+      setIsSelectAll(true);
+      setSelectedStatuses(ALL_STATUS_IDS);
+    }
+    setCurrentPage(1);
+  }, [selectedStatusFilter]);
+
+  // Multi-Trip Map for filtering (reuses precomputed compact_plate)
   const vehicleTripsMap = useMemo(() => {
     const map = {};
-    movements.forEach(m => {
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      const p = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
       if (p) map[p] = (map[p] || 0) + 1;
-    });
+    }
     return map;
   }, [movements]);
+
+  const isRecentOutActive = !isSelectAll && selectedStatuses.length === 1 && selectedStatuses[0] === 'RECENT_OUT';
 
   // Filtered Movements
   const filteredMovements = useMemo(() => {
     let list = movements;
 
-    // Date Filter
-    if (dateFilterMode === 'TODAY') {
-      list = list.filter(m => getMovementISTDateFast(m) === todayIST);
-    } else if (dateFilterMode === 'CUSTOM' && customDate) {
-      list = list.filter(m => getMovementISTDateFast(m) === customDate);
-    }
+    if (isRecentOutActive) {
+      // Strictly completed OUT movements only; never mix pending OUT entries
+      list = list.filter(m => !m.is_active_inside && m.status !== 'IN' && Boolean(m.exit_time || m.out_time));
 
-    // Status Filter (Multi-select checkbox supported with Select All)
-    if (!isSelectAll) {
-      if (selectedStatuses.length === 0) {
-        list = [];
-      } else {
-        const now = Date.now();
+      if (dateFilterMode === 'TODAY') {
         list = list.filter(m => {
-          const isInside = m.is_active_inside && m.status === 'IN';
-          const isCompleted = m.status === 'OUT' || Boolean(m.exit_time);
-          const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-          const isMulti = (vehicleTripsMap[p] || 0) >= 2;
-          let isLongStay = false;
-          if (m.is_active_inside && m.status === 'IN' && m.entry_time) {
-            const hours = (now - Date.parse(m.entry_time)) / (1000 * 60 * 60);
-            isLongStay = hours >= 4;
-          }
-
-          return (
-            (selectedStatuses.includes('INSIDE') && isInside) ||
-            (selectedStatuses.includes('COMPLETED') && isCompleted) ||
-            (selectedStatuses.includes('MULTI') && isMulti) ||
-            (selectedStatuses.includes('LONG_STAY') && isLongStay)
-          );
+          const exitDate = getExitISTDateFast(m) || getMovementISTDateFast(m);
+          return exitDate === todayIST;
         });
+      } else if (dateFilterMode === 'CUSTOM' && customDate) {
+        list = list.filter(m => {
+          const exitDate = getExitISTDateFast(m) || getMovementISTDateFast(m);
+          return exitDate === customDate;
+        });
+      }
+    } else {
+      const includeOpenInsideToday =
+        isSelectAll || selectedStatuses.includes('INSIDE') || selectedStatuses.includes('LONG_STAY');
+
+      // Date Filter
+      if (dateFilterMode === 'TODAY') {
+        list = list.filter(m => {
+          const isOpenInside = Boolean(m.is_active_inside && m.status === 'IN');
+          if (includeOpenInsideToday && isOpenInside) {
+            return true; // Open Inside Now stays visible across midnight regardless of IN date
+          }
+          if (getMovementISTDateFast(m) === todayIST) return true;
+          const exitDate = getExitISTDateFast(m);
+          return Boolean(exitDate && exitDate === todayIST);
+        });
+      } else if (dateFilterMode === 'CUSTOM' && customDate) {
+        list = list.filter(m => getMovementISTDateFast(m) === customDate);
+      }
+
+      // Status Filter (Multi-select checkbox supported with Select All)
+      if (!isSelectAll) {
+        if (selectedStatuses.length === 0) {
+          list = [];
+        } else {
+          const now = Date.now();
+          const wantInside = selectedStatuses.includes('INSIDE');
+          const wantCompleted = selectedStatuses.includes('COMPLETED');
+          const wantMulti = selectedStatuses.includes('MULTI');
+          const wantLongStay = selectedStatuses.includes('LONG_STAY');
+          list = list.filter(m => {
+            const isInside = m.is_active_inside && m.status === 'IN';
+            const isCompleted = !isInside && (m.status === 'OUT' || Boolean(m.exit_time));
+            const p = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+            const isMulti = (vehicleTripsMap[p] || 0) >= 2;
+            let isLongStay = false;
+            if (wantLongStay && isInside && m.entry_time) {
+              const hours = (now - Date.parse(m.entry_time)) / (1000 * 60 * 60);
+              isLongStay = hours >= 4;
+            }
+
+            return (
+              (wantInside && isInside) ||
+              (wantCompleted && isCompleted) ||
+              (wantMulti && isMulti) ||
+              (wantLongStay && isLongStay)
+            );
+          });
+        }
       }
     }
 
@@ -463,18 +559,19 @@ export const AdminMovements = ({
       const q = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
       const rawUpper = debouncedSearchQuery.toUpperCase();
       list = list.filter(m => {
-        const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const p = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
         const r = (m.remarks || m.entry_notes || '').toUpperCase();
         return p.includes(q) || r.includes(rawUpper);
       });
     }
 
     return [...list].sort((a, b) => {
-      const ta = a.entry_time || '';
-      const tb = b.entry_time || '';
-      return tb > ta ? 1 : tb < ta ? -1 : 0;
+      if (isRecentOutActive) {
+        return getMovementTimeMs(b, true) - getMovementTimeMs(a, true);
+      }
+      return getMovementTimeMs(b, false) - getMovementTimeMs(a, false);
     });
-  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, selectedStatuses, teamFilter, debouncedSearchQuery, vehicleTripsMap]);
+  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, isRecentOutActive, selectedStatuses, teamFilter, debouncedSearchQuery, vehicleTripsMap]);
 
   // Pagination calculation
   const totalPages = Math.ceil(filteredMovements.length / pageSize) || 1;
@@ -635,15 +732,30 @@ export const AdminMovements = ({
   };
 
   const handleToggleStatus = (statusId) => {
+    if (statusId === 'RECENT_OUT') {
+      if (isRecentOutActive) {
+        setIsSelectAll(true);
+        setSelectedStatuses(ALL_STATUS_IDS);
+      } else {
+        setIsSelectAll(false);
+        setSelectedStatuses(['RECENT_OUT']);
+      }
+      setCurrentPage(1);
+      return;
+    }
+
     let next;
     if (isSelectAll) {
       next = ALL_STATUS_IDS.filter(id => id !== statusId);
+      setIsSelectAll(false);
+    } else if (isRecentOutActive) {
+      next = [statusId];
       setIsSelectAll(false);
     } else if (selectedStatuses.includes(statusId)) {
       next = selectedStatuses.filter(id => id !== statusId);
       setIsSelectAll(false);
     } else {
-      next = [...selectedStatuses, statusId];
+      next = [...selectedStatuses.filter(id => id !== 'RECENT_OUT'), statusId];
       if (next.length === ALL_STATUS_IDS.length) {
         setIsSelectAll(true);
       }
@@ -1163,25 +1275,32 @@ export const AdminMovements = ({
               <span>Select All</span>
             </label>
 
-            {/* Individual Status Filter Checkboxes */}
+            {/* Individual Status Filter Checkboxes (plus dedicated Recent OUT mode) */}
             {STATUS_OPTIONS.map(s => {
-              const isChecked = isSelectAll || selectedStatuses.includes(s.id);
+              const isRecentPill = s.id === 'RECENT_OUT';
+              const isChecked = isRecentPill
+                ? isRecentOutActive
+                : !isRecentOutActive && (isSelectAll || selectedStatuses.includes(s.id));
               return (
                 <label
                   key={s.id}
                   className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
-                    isChecked && !isSelectAll
+                    isRecentPill && isChecked
+                      ? 'bg-sky-600 text-white border-sky-600 shadow-xs ring-2 ring-sky-500/20'
+                      : isChecked && !isSelectAll
                       ? 'bg-amber-500/15 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-400/50 dark:border-amber-500/40 shadow-xs'
                       : isChecked && isSelectAll
                       ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                      : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:border-slate-300 opacity-60'
+                      : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:border-slate-300 opacity-75'
                   }`}
                 >
                   <input
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => handleToggleStatus(s.id)}
-                    className="w-3.5 h-3.5 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                    className={`w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 cursor-pointer ${
+                      isRecentPill ? 'text-sky-600 focus:ring-sky-500 accent-sky-600' : 'text-amber-500 focus:ring-amber-500 accent-amber-500'
+                    }`}
                   />
                   <span>{s.label}</span>
                 </label>
@@ -1276,6 +1395,7 @@ export const AdminMovements = ({
                     className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
                   />
                 </th>
+                <th className="py-3 px-2 w-12 text-center">S.No</th>
                 <th className="py-3 px-4">Vehicle Plate</th>
                 <th className="py-3 px-4">Duty Team</th>
                 <th className="py-3 px-4">Trip #</th>
@@ -1290,15 +1410,16 @@ export const AdminMovements = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
+                  <td colSpan={11} className="py-12 text-center text-slate-400 text-xs">
                     No movement records matching selected filters.
                   </td>
                 </tr>
               ) : (
-                paginatedMovements.map((mov) => (
+                paginatedMovements.map((mov, idx) => (
                   <MovementTableRow
                     key={mov.id}
                     mov={mov}
+                    serialNumber={(currentPage - 1) * pageSize + idx + 1}
                     isRowSelected={selectedRowIds.has(mov.id)}
                     teams={teams}
                     assignMovementTeam={assignMovementTeam}

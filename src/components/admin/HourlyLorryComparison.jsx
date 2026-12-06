@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef, memo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, memo } from 'react';
 import { BarChart3, Calendar, ArrowLeftRight } from 'lucide-react';
-import { formatISTDisplayDate, getISTDateString, getISTHour } from '../../utils/reportCalculator';
+import { formatISTDisplayDate, getISTHour } from '../../utils/reportCalculator';
+import { useLorryData } from '../../context/LorryDataContext';
 
 const START_HOUR = 5;  // 5 AM
 const END_HOUR = 19;   // 7 PM
@@ -89,16 +90,21 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 }
 
 export const HourlyLorryComparison = memo(({ movements = [], className = '' }) => {
-  const defaultDates = useMemo(() => {
-    const nowMs = Date.now();
-    const today = getISTDateString(nowMs);
-    const yesterday = getISTDateString(nowMs - 86400000);
-    return { today, yesterday };
-  }, []);
+  const { todayIST, yesterdayIST } = useLorryData();
+  const prevDefaultsRef = useRef({ today: todayIST, yesterday: yesterdayIST });
 
-  const [dateA, setDateA] = useState(defaultDates.today);
-  const [dateB, setDateB] = useState(defaultDates.yesterday);
+  const [dateA, setDateA] = useState(todayIST);
+  const [dateB, setDateB] = useState(yesterdayIST);
   const [hoveredHour, setHoveredHour] = useState(null);
+
+  useEffect(() => {
+    const prev = prevDefaultsRef.current;
+    if (prev.today !== todayIST || prev.yesterday !== yesterdayIST) {
+      setDateA(cur => (cur === prev.today ? todayIST : cur));
+      setDateB(cur => (cur === prev.yesterday ? yesterdayIST : cur));
+      prevDefaultsRef.current = { today: todayIST, yesterday: yesterdayIST };
+    }
+  }, [todayIST, yesterdayIST]);
 
   const dateARef = useRef(null);
   const dateBRef = useRef(null);
