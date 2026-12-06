@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { format } from 'date-fns';
 import { getAuditLogs, clearAuditLogs, logAuditEvent } from '../../utils/auditLogger';
+import { apiFetch } from '../../utils/api';
 import { exportAuditLogsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
 import { 
@@ -21,7 +22,8 @@ import {
 } from 'lucide-react';
 
 export const AdminAuditLogs = () => {
-  const [logs, setLogs] = useState(getAuditLogs());
+  const [localLogs, setLocalLogs] = useState(getAuditLogs);
+  const [serverLogs, setServerLogs] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
   const [severityFilter, setSeverityFilter] = useState('ALL');
@@ -29,14 +31,54 @@ export const AdminAuditLogs = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
 
-  // Listen to new audit logs in real time
+  // Fetch server-persisted security audit logs (OUT_REVERTED, deleted/restored records, etc.)
+  useEffect(() => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    apiFetch('/api/audit-logs?limit=200', controller ? { signal: controller.signal } : {})
+      .then(async (res) => {
+        if (!res || !res.ok) return;
+        const json = await res.json().catch(() => null);
+        if (json?.success && Array.isArray(json.logs)) {
+          setServerLogs(json.logs);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (controller) controller.abort();
+    };
+  }, []);
+
+  // Listen to new audit logs in real time and refresh server logs too
   useEffect(() => {
     const handleNewLog = () => {
-      setLogs(getAuditLogs());
+      setLocalLogs(getAuditLogs());
+      apiFetch('/api/audit-logs?limit=200')
+        .then(async (res) => {
+          if (!res || !res.ok) return;
+          const json = await res.json().catch(() => null);
+          if (json?.success && Array.isArray(json.logs)) {
+            setServerLogs(json.logs);
+          }
+        })
+        .catch(() => {});
     };
     window.addEventListener('fleetgate_audit_logged', handleNewLog);
     return () => window.removeEventListener('fleetgate_audit_logged', handleNewLog);
   }, []);
+
+  const logs = useMemo(() => {
+    const seen = new Set();
+    const merged = [];
+    for (const item of [...serverLogs, ...localLogs]) {
+      if (!item) continue;
+      const key = item.id || `${item.action}:${item.target}:${item.timestamp}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+    merged.sort((a, b) => Date.parse(b.timestamp || 0) - Date.parse(a.timestamp || 0));
+    return merged;
+  }, [serverLogs, localLogs]);
 
   // Filtered Logs
   const filteredLogs = useMemo(() => {

@@ -10,6 +10,17 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { MongoClient } from 'mongodb';
 import crypto, { randomUUID } from 'crypto';
+import {
+  resolveUserAllowedSites,
+  isLocationAllowedForUser,
+  ensureSecurityOpsIndexes,
+  listServerAuditLogs,
+  executeRevertMovementOut,
+  archiveDeletedMovements,
+  listRecentlyDeleted,
+  restoreDeletedMovement,
+  permanentlyDeleteArchivedMovement
+} from './lib/movementSecurityOps.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -30,6 +41,8 @@ function signAuthToken(user) {
     email: user.email,
     role: user.role || 'staff',
     name: user.full_name || user.name || '',
+    ...(Array.isArray(user.allowed_sites) ? { allowed_sites: user.allowed_sites } : {}),
+    ...(user.assigned_site ? { assigned_site: user.assigned_site } : {}),
     iat: Date.now(),
     exp: Date.now() + 365 * 24 * 60 * 60 * 1000 // 1 year perpetual session (one time sign in is enough)
   })).toString('base64url');
@@ -137,6 +150,7 @@ async function connectDB() {
       )
       .then(() => true)
       .catch(() => false),
+    ensureSecurityOpsIndexes(db),
   ]);
   hasLegacyMissingCompactPlate = Boolean(legacyCheckDoc);
   hasActiveUniqueIndex = Boolean(activeUniqOk && opUniqOk && !legacyLocDoc);
@@ -1101,9 +1115,17 @@ async function handleAPI(req, res) {
     const filter = {};
     const statusParam = url.searchParams.get('status');
     if (statusParam) filter.status = statusParam;
+    const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
     const locParam = url.searchParams.get('location');
     if (locParam && locParam.toUpperCase() !== 'ALL') {
-      Object.assign(filter, buildLocationFilter(locParam));
+      const requestedLoc = normalizeLocation(locParam);
+      if (userAllowedSites && !userAllowedSites.includes(requestedLoc)) {
+        return json(res, 403, { success: false, error: `Forbidden: access restricted to ${userAllowedSites.join(', ')}.` });
+      }
+      Object.assign(filter, buildLocationFilter(requestedLoc));
+    } else if (userAllowedSites) {
+      filter.$and = filter.$and || [];
+      filter.$and.push({ $or: userAllowedSites.map(s => buildLocationFilter(s)) });
     }
     const q = url.searchParams.get('q');
     if (q) filter.vehicle_number = { $regex: q.toUpperCase().replace(/[^A-Z0-9]/g, ''), $options: 'i' };
@@ -1180,6 +1202,9 @@ async function handleAPI(req, res) {
     const rawPlate = url.searchParams.get('plate') || '';
     const locParam = url.searchParams.get('location');
     const location = locParam ? normalizeLocation(locParam) : 'Site A';
+    if (!isLocationAllowedForUser(authUser, location, normalizeLocation)) {
+      return json(res, 403, { success: false, error: `Forbidden: not authorized for ${location}.` });
+    }
     const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
     return json(res, 200, {
       success: true,
@@ -1197,6 +1222,9 @@ async function handleAPI(req, res) {
     if (!compactPlate || compactPlate.length <= 2) return json(res, 400, { success: false, error: 'Vehicle number required' });
 
     const location = normalizeLocation(body.location || body.site || body.entryGate);
+    if (!isLocationAllowedForUser(authUser, location, normalizeLocation)) {
+      return json(res, 403, { success: false, error: `Forbidden: not authorized to record entries at ${location}.` });
+    }
 
     const clientOpId = typeof body.client_op_id === 'string' && body.client_op_id.trim()
       ? body.client_op_id.trim()
@@ -1325,6 +1353,11 @@ async function handleAPI(req, res) {
       updateData.exit_remarks = body.remarks;
     }
 
+    const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
+    if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
+      return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
+    }
+
     const updatedRes = await movementsCol.findOneAndUpdate(
       { id: movementId, ...ACTIVE_INSIDE_DB_FILTER },
       { $set: updateData },
@@ -1363,6 +1396,11 @@ async function handleAPI(req, res) {
     };
     if (body.team_id !== undefined) updateData.team_id = body.team_id || '';
 
+    const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
+    if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
+      return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
+    }
+
     const updatedRes = await movementsCol.findOneAndUpdate(
       { id },
       { $set: updateData },
@@ -1376,11 +1414,115 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, movement: serialized });
   }
 
+  // ── Audit Logs (Admin only — server-persisted security & reversal trail)
+  if (path_ === '/api/audit-logs' && method === 'GET') {
+    if (!requireAdmin()) return;
+    const limitParam = url.searchParams.get('limit') || '200';
+    const logs = await listServerAuditLogs(db, limitParam);
+    return json(res, 200, { success: true, logs });
+  }
+
+  // ── Recently Deleted: List Latest 10 Records (Admin only)
+  if (path_ === '/api/movements/deleted' && method === 'GET') {
+    if (!requireAdmin()) return;
+    const limitParam = url.searchParams.get('limit') || '10';
+    const locParam = url.searchParams.get('location') || null;
+    const deletedMovements = await listRecentlyDeleted({
+      db,
+      limit: limitParam,
+      location: locParam,
+      normalizeLocation
+    });
+    return json(res, 200, { success: true, deletedMovements });
+  }
+
+  // ── Recently Deleted: Restore Specific Deleted Record (Admin only, atomic + conflict-checked)
+  const deletedRestoreMatch = path_.match(/^\/api\/movements\/deleted\/([^/]+)\/restore$/);
+  if (deletedRestoreMatch && method === 'POST') {
+    if (!requireAdmin()) return;
+    const deletedId = decodeURIComponent(deletedRestoreMatch[1]);
+    const result = await restoreDeletedMovement({
+      db,
+      movementsCol,
+      deletedId,
+      authUser,
+      normalizeVehicle,
+      normalizeLocation,
+      isMovementActiveInside,
+      findActiveInsideMovement,
+      serializeDoc
+    });
+    if (result.statusCode === 200 && result.payload?.movement) {
+      broadcast('movement_update', { type: 'entry', movement: result.payload.movement });
+      broadcast('SYNC', { entity: 'movements' });
+    }
+    return json(res, result.statusCode, result.payload);
+  }
+
+  // ── Recently Deleted: Permanently Delete Archived Record (Admin only)
+  const deletedSingleMatch = path_.match(/^\/api\/movements\/deleted\/([^/]+)$/);
+  if (deletedSingleMatch && method === 'DELETE') {
+    if (!requireAdmin()) return;
+    const deletedId = decodeURIComponent(deletedSingleMatch[1]);
+    const result = await permanentlyDeleteArchivedMovement({
+      db,
+      deletedId,
+      authUser,
+      normalizeLocation
+    });
+    return json(res, result.statusCode, result.payload);
+  }
+
+  // ── Admin Revoke OUT / Undo Accidental OUT (Admin only, atomic + audit preserved)
+  const revertOutMatch = path_.match(/^\/api\/movements\/([^/]+)\/revert-out$/);
+  if (revertOutMatch && (method === 'POST' || method === 'PUT')) {
+    if (!requireAdmin()) return;
+    const id = decodeURIComponent(revertOutMatch[1]);
+    const body = await readBody(req);
+    const result = await executeRevertMovementOut({
+      db,
+      movementsCol,
+      id,
+      authUser,
+      body,
+      normalizeVehicle,
+      normalizeLocation,
+      isMovementActiveInside,
+      findActiveInsideMovement,
+      serializeDoc
+    });
+    if (result.statusCode === 200 && result.payload?.movement) {
+      broadcast('movement_update', { type: 'update', movement: result.payload.movement });
+      broadcast('SYNC', { entity: 'movements' });
+    }
+    return json(res, result.statusCode, result.payload);
+  }
+
   // ── Update Movement (admin only — single atomic roundtrip)
   if (path_.startsWith('/api/movements/') && method === 'PUT') {
     if (!requireAdmin()) return;
     const id = path_.split('/')[3];
     const body = await readBody(req);
+
+    if (body?.revert_out === true || (body?.exit_time === null && (body?.status === 'IN' || body?.status === 'inside') && body?.is_active_inside === true)) {
+      const result = await executeRevertMovementOut({
+        db,
+        movementsCol,
+        id,
+        authUser,
+        body,
+        normalizeVehicle,
+        normalizeLocation,
+        isMovementActiveInside,
+        findActiveInsideMovement,
+        serializeDoc
+      });
+      if (result.statusCode === 200 && result.payload?.movement) {
+        broadcast('movement_update', { type: 'update', movement: result.payload.movement });
+        broadcast('SYNC', { entity: 'movements' });
+      }
+      return json(res, result.statusCode, result.payload);
+    }
 
     const updateData = { updated_at: new Date() };
     if (body.plate_number || body.vehicle_number) {
@@ -1404,6 +1546,11 @@ async function handleAPI(req, res) {
       updateData.is_active_inside = false;
     }
 
+    const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
+    if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
+      return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
+    }
+
     const updatedRes = await movementsCol.findOneAndUpdate(
       { id },
       { $set: updateData },
@@ -1416,13 +1563,25 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, movement: serialized });
   }
 
-  // ── Batch Delete Movements (admin only)
+  // ── Batch Delete Movements (admin only — archives to Recently Deleted before removal)
   if (path_ === '/api/movements/batch-delete' && method === 'POST') {
     if (!requireAdmin()) return;
     const body = await readBody(req);
     const { ids } = body || {};
     if (!Array.isArray(ids) || ids.length === 0) {
       return json(res, 400, { success: false, error: 'Array of movement IDs required' });
+    }
+    const docsToArchive = await movementsCol.find({ id: { $in: ids } }).toArray();
+    if (docsToArchive.length > 0) {
+      await archiveDeletedMovements({
+        db,
+        docs: docsToArchive,
+        authUser,
+        sourceAction: 'BATCH_DELETE',
+        normalizeVehicle,
+        normalizeLocation,
+        isMovementActiveInside
+      });
     }
     const deleteRes = await movementsCol.deleteMany({ id: { $in: ids } });
     broadcast('movement_update', { type: 'batch_delete', ids });
@@ -1453,11 +1612,22 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, restoredCount });
   }
 
-  // ── Delete Movement (admin only — single atomic roundtrip on indexed id)
+  // ── Delete Movement (admin only — archives to Recently Deleted before atomic delete)
   if (path_.startsWith('/api/movements/') && method === 'DELETE') {
     if (!requireAdmin()) return;
-    const id = path_.split('/')[3];
+    const id = decodeURIComponent(path_.split('/')[3] || '');
     if (!id) return json(res, 400, { success: false, error: 'Movement id required' });
+    const existingDoc = await movementsCol.findOne({ id });
+    if (!existingDoc) return json(res, 404, { success: false, error: 'Not found' });
+    await archiveDeletedMovements({
+      db,
+      docs: [existingDoc],
+      authUser,
+      sourceAction: 'DELETE',
+      normalizeVehicle,
+      normalizeLocation,
+      isMovementActiveInside
+    });
     const delRes = await movementsCol.deleteOne({ id });
     if (!delRes.deletedCount) return json(res, 404, { success: false, error: 'Not found' });
     broadcast('movement_update', { type: 'delete', id });

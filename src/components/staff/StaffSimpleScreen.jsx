@@ -828,26 +828,22 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Staff Movements Filter: Supports viewing Today, Yesterday, Any Past Date, or All Records
-  // Keeps open Inside Now vehicles visible under Today across midnight, and exposes cross-day exits cleanly
+  // Strict Date-Wise Today's Lorry Filtering: match original IN entry IST date only
+  // Overnight / older open INs remain in Inside Now & Quick OUT, never carried forward into Today's Lorry
   const staffDayMovements = useMemo(() => {
     if (selectedRecordsDate === 'ALL') {
       return siteMovements;
     }
 
-    const isTodaySelected = selectedRecordsDate === todayIST;
     return siteMovements.filter(m => {
       try {
         const entryDate = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
-        if (entryDate === selectedRecordsDate) return true;
-        if (isTodaySelected && m.is_active_inside && m.status === 'IN') return true;
-        const exitDate = m._exitIstDate || (m.exit_time ? getISTDateString(m.exit_time) : '');
-        return Boolean(exitDate && exitDate === selectedRecordsDate);
+        return entryDate === selectedRecordsDate;
       } catch {
         return false;
       }
     });
-  }, [siteMovements, selectedRecordsDate, todayIST]);
+  }, [siteMovements, selectedRecordsDate]);
 
   // Breakdown of vehicles by their exact trip counts (1st Trip, 2nd Trip, 3rd Trip, etc.)
   const vehicleTripBreakdown = useMemo(() => {
@@ -907,8 +903,8 @@ export const StaffSimpleScreen = () => {
     let list = staffDayMovements;
 
     if (activeFilter === 'RECENT_OUT') {
-      // Recent OUT: strictly completed OUT records, honoring date selection on OUT date, sorted latest OUT first
-      const completedPool = (selectedRecordsDate === 'ALL' ? siteMovements : staffDayMovements).filter(
+      // Recent OUT: strictly completed OUT records across siteMovements, honoring date selection on OUT date, sorted latest OUT first
+      const completedPool = siteMovements.filter(
         m => !m.is_active_inside && m.status !== 'IN' && Boolean(m.exit_time || m.out_time)
       );
       if (selectedRecordsDate !== 'ALL') {

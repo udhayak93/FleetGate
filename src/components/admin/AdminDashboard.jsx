@@ -39,6 +39,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     recordEntry,
     recordExit,
     updateMovement,
+    revertMovementOut,
+    deletedMovements,
+    isLoadingDeleted,
+    fetchDeletedMovements,
+    restoreDeletedRecord,
+    permanentlyDeleteArchivedRecord,
     deleteMovement,
     deleteMultipleMovements,
     clearDailyData,
@@ -138,6 +144,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               recordEntry={recordEntry}
               recordExit={recordExit}
               updateMovement={updateMovement}
+              revertMovementOut={revertMovementOut}
+              deletedMovements={deletedMovements}
+              isLoadingDeleted={isLoadingDeleted}
+              fetchDeletedMovements={fetchDeletedMovements}
+              restoreDeletedRecord={restoreDeletedRecord}
+              permanentlyDeleteArchivedRecord={permanentlyDeleteArchivedRecord}
               assignMovementTeam={assignMovementTeam}
               deleteMovement={deleteMovement}
               deleteMultipleMovements={deleteMultipleMovements}

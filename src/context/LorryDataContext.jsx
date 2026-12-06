@@ -260,6 +260,8 @@ export const LorryDataProvider = ({ children }) => {
 
   // Primary shared movements state (selectively hydrated by schemaVersion & active userId)
   const [movements, setMovements] = useState(readValidatedMovementCache);
+  const [deletedMovements, setDeletedMovements] = useState([]);
+  const [isLoadingDeleted, setIsLoadingDeleted] = useState(false);
 
   // Primary shared teams state (configured with Team 1 & 2 enabled, Team 3 & 4 disabled)
   const [teams, setTeams] = useState(() => {
@@ -1577,6 +1579,15 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: 'Access Denied: Only Admin can edit records.' };
     }
 
+    if (
+      updatedFields?.revert_out === true ||
+      (updatedFields?.exit_time === null &&
+        (updatedFields?.status === 'IN' || updatedFields?.status === 'inside') &&
+        updatedFields?.is_active_inside === true)
+    ) {
+      return revertMovementOut(movementId, updatedFields.reason || '');
+    }
+
     try {
       const res = await apiFetch(`/api/movements/${movementId}`, {
         method: 'PUT',
@@ -1604,6 +1615,127 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: result.error || 'Failed to update record.' };
     } catch (err) {
       return { success: false, error: err.message };
+    }
+  };
+
+  // Admin-only: Safely revoke/undo an accidental OUT and restore vehicle to Inside Now / Pending OUT
+  const revertMovementOut = async (movementId, reason = '') => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Access Denied: Only Admin can revoke completed OUT records.' };
+    }
+    if (!movementId) {
+      return { success: false, error: 'Movement ID is required.' };
+    }
+    const opKey = `revert_${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'OUT reversal already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+
+    try {
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/revert-out`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: reason || '' })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success && result.movement) {
+        const applied = upsertMovementInState(result.movement);
+        return { success: true, movement: applied || result.movement, auditEvent: result.audit_event || null };
+      }
+      return { success: false, error: result.error || 'Failed to revoke completed OUT record.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while revoking OUT.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+    }
+  };
+
+  // Admin-only: Fetch latest 10 recently deleted movement records
+  const fetchDeletedMovements = useCallback(async (locationFilter = 'ALL') => {
+    if (!profile || profile.role !== 'admin') {
+      setDeletedMovements([]);
+      return { success: false, error: 'Access Denied: Administrator privileges required.' };
+    }
+    setIsLoadingDeleted(true);
+    try {
+      const locQuery = locationFilter && locationFilter !== 'ALL' ? `&location=${encodeURIComponent(locationFilter)}` : '';
+      const res = await apiFetch(`/api/movements/deleted?limit=10${locQuery}`);
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success && Array.isArray(result.deletedMovements)) {
+        setDeletedMovements(result.deletedMovements);
+        return { success: true, deletedMovements: result.deletedMovements };
+      }
+      return { success: false, error: result.error || 'Failed to load recently deleted records.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error loading recently deleted records.' };
+    } finally {
+      setIsLoadingDeleted(false);
+    }
+  }, [profile]);
+
+  // Admin-only: Restore one deleted record cleanly back into movements
+  const restoreDeletedRecord = async (deletedId) => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Access Denied: Only Admin can restore deleted records.' };
+    }
+    if (!deletedId) {
+      return { success: false, error: 'Record ID is required.' };
+    }
+    const opKey = `restore_del_${deletedId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Restore already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+
+    try {
+      const res = await apiFetch(`/api/movements/deleted/${encodeURIComponent(deletedId)}/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success && result.movement) {
+        const applied = upsertMovementInState(result.movement);
+        setDeletedMovements(prev => prev.filter(d => d.original_id !== deletedId && d.id !== deletedId));
+        return { success: true, movement: applied || result.movement };
+      }
+      return { success: false, error: result.error || 'Failed to restore deleted record.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while restoring deleted record.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+    }
+  };
+
+  // Admin-only: Permanently purge a record from Recently Deleted (non-recoverable)
+  const permanentlyDeleteArchivedRecord = async (deletedId) => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Access Denied: Only Admin can permanently delete archived records.' };
+    }
+    if (!deletedId) {
+      return { success: false, error: 'Record ID is required.' };
+    }
+    const opKey = `perm_del_${deletedId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Permanent deletion already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+
+    try {
+      const res = await apiFetch(`/api/movements/deleted/${encodeURIComponent(deletedId)}`, {
+        method: 'DELETE'
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success) {
+        setDeletedMovements(prev => prev.filter(d => d.original_id !== deletedId && d.id !== deletedId));
+        return { success: true };
+      }
+      return { success: false, error: result.error || 'Failed to permanently delete archived record.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while permanently deleting record.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
     }
   };
 
@@ -2117,6 +2249,12 @@ export const LorryDataProvider = ({ children }) => {
     verifyLorryInsideStatusInDB,
     getLorryTripInfo,
     updateMovement,
+    revertMovementOut,
+    deletedMovements,
+    isLoadingDeleted,
+    fetchDeletedMovements,
+    restoreDeletedRecord,
+    permanentlyDeleteArchivedRecord,
     deleteMovement,
     deleteMultipleMovements,
     clearDailyData,
@@ -2140,6 +2278,8 @@ export const LorryDataProvider = ({ children }) => {
     resetTripTiers
   }), [
     movements,
+    deletedMovements,
+    isLoadingDeleted,
     weeklySummaries,
     historicalMovements,
     activeLorries,
@@ -2163,6 +2303,7 @@ export const LorryDataProvider = ({ children }) => {
     offlineSyncNotice,
     dismissOfflineSyncNotice,
     refreshData,
+    fetchDeletedMovements,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,
     getLorryTripInfo,

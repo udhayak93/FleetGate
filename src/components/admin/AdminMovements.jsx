@@ -85,6 +85,7 @@ const MovementTableRow = React.memo(({
   onSaveTeamRow,
   onCancelEditTeam,
   onQuickCheckout,
+  onRequestRevertOut,
   onOpenGatePass,
   onStartEditMovement,
   onRequestDelete
@@ -270,7 +271,7 @@ const MovementTableRow = React.memo(({
 
       <td className="py-3.5 px-4 text-right whitespace-nowrap">
         <div className="flex items-center justify-end space-x-1.5">
-          {isInside && (
+          {isInside ? (
             <button
               type="button"
               onClick={() => onQuickCheckout(mov)}
@@ -286,6 +287,16 @@ const MovementTableRow = React.memo(({
               ) : (
                 <span>Quick OUT</span>
               )}
+            </button>
+          ) : Boolean(mov.exit_time || mov.out_time) && (
+            <button
+              type="button"
+              onClick={() => onRequestRevertOut?.(mov)}
+              className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
+              title="Revoke accidental OUT and return vehicle to Inside Yard"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Revoke OUT</span>
             </button>
           )}
 
@@ -330,6 +341,12 @@ export const AdminMovements = ({
   recordEntry,
   recordExit,
   updateMovement,
+  revertMovementOut,
+  deletedMovements = [],
+  isLoadingDeleted = false,
+  fetchDeletedMovements,
+  restoreDeletedRecord,
+  permanentlyDeleteArchivedRecord,
   assignMovementTeam,
   deleteMovement,
   deleteMultipleMovements,
@@ -408,6 +425,24 @@ export const AdminMovements = ({
   const batchDeleteLockRef = useRef(false);
   const manualInLockRef = useRef(false);
   const editLockRef = useRef(false);
+
+  // Admin Revoke OUT & Recently Deleted (Last 10) States
+  const [revertingMovement, setRevertingMovement] = useState(null);
+  const [revertReason, setRevertReason] = useState('');
+  const [isRevertingOut, setIsRevertingOut] = useState(false);
+  const [revertError, setRevertError] = useState(null);
+  const revertLockRef = useRef(false);
+
+  const [isRecentlyDeletedOpen, setIsRecentlyDeletedOpen] = useState(false);
+  const [restoringDeletedRecord, setRestoringDeletedRecord] = useState(null);
+  const [isRestoringDeleted, setIsRestoringDeleted] = useState(false);
+  const [restoreDeletedError, setRestoreDeletedError] = useState(null);
+  const restoreDeletedLockRef = useRef(false);
+
+  const [purgingDeletedRecord, setPurgingDeletedRecord] = useState(null);
+  const [isPurgingDeleted, setIsPurgingDeleted] = useState(false);
+  const [purgeDeletedError, setPurgeDeletedError] = useState(null);
+  const purgeDeletedLockRef = useRef(false);
   const [isClearDailyModalOpen, setIsClearDailyModalOpen] = useState(false);
   const [isClearingDaily, setIsClearingDaily] = useState(false);
   const [isResetAllModalOpen, setIsResetAllModalOpen] = useState(false);
@@ -499,19 +534,19 @@ export const AdminMovements = ({
         });
       }
     } else {
-      const includeOpenInsideToday =
-        isSelectAll || selectedStatuses.includes('INSIDE') || selectedStatuses.includes('LONG_STAY');
+      const onlyInsideSelected =
+        !isSelectAll &&
+        selectedStatuses.length > 0 &&
+        selectedStatuses.every(id => id === 'INSIDE' || id === 'LONG_STAY');
 
-      // Date Filter
+      // Date Filter: strict original IN entry date unless explicitly filtering Inside Now / Long Stay
       if (dateFilterMode === 'TODAY') {
         list = list.filter(m => {
           const isOpenInside = Boolean(m.is_active_inside && m.status === 'IN');
-          if (includeOpenInsideToday && isOpenInside) {
-            return true; // Open Inside Now stays visible across midnight regardless of IN date
+          if (onlyInsideSelected && isOpenInside) {
+            return true;
           }
-          if (getMovementISTDateFast(m) === todayIST) return true;
-          const exitDate = getExitISTDateFast(m);
-          return Boolean(exitDate && exitDate === todayIST);
+          return getMovementISTDateFast(m) === todayIST;
         });
       } else if (dateFilterMode === 'CUSTOM' && customDate) {
         list = list.filter(m => getMovementISTDateFast(m) === customDate);
@@ -673,6 +708,101 @@ export const AdminMovements = ({
     setDeletingId(id);
   }, []);
 
+  const handleRequestRevertOut = useCallback((mov) => {
+    setRevertError(null);
+    setRevertReason('');
+    setRevertingMovement(mov);
+  }, []);
+
+  const handleConfirmRevertOut = async () => {
+    if (!revertingMovement || revertLockRef.current || !revertMovementOut) return;
+    revertLockRef.current = true;
+    setIsRevertingOut(true);
+    setRevertError(null);
+
+    try {
+      const res = await revertMovementOut(revertingMovement.id, revertReason.trim());
+      if (res?.success) {
+        logAuditEvent({
+          action: 'OUT_REVERTED',
+          target: revertingMovement.plate_number,
+          details: `Admin revoked accidental OUT (was ${revertingMovement.exit_time ? format(new Date(revertingMovement.exit_time), 'dd MMM, hh:mm a') : 'N/A'}) back to Inside Yard (${revertingMovement.location || 'Site A'}).`,
+          severity: 'warning'
+        });
+        setDeleteSuccessMsg(`OUT revoked for ${revertingMovement.plate_number}. Vehicle restored to Inside Yard & Pending OUT.`);
+        setRevertingMovement(null);
+        setRevertReason('');
+      } else {
+        setRevertError(res?.error || 'Failed to revoke OUT record.');
+      }
+    } finally {
+      setIsRevertingOut(false);
+      revertLockRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (isRecentlyDeletedOpen && fetchDeletedMovements) {
+      fetchDeletedMovements(activeLocationFilter);
+    }
+  }, [isRecentlyDeletedOpen, activeLocationFilter, fetchDeletedMovements]);
+
+  const handleConfirmRestoreDeleted = async () => {
+    const recId = restoringDeletedRecord?.original_id || restoringDeletedRecord?.id;
+    if (!recId || restoreDeletedLockRef.current || !restoreDeletedRecord) return;
+    restoreDeletedLockRef.current = true;
+    setIsRestoringDeleted(true);
+    setRestoreDeletedError(null);
+
+    try {
+      const res = await restoreDeletedRecord(recId);
+      if (res?.success) {
+        logAuditEvent({
+          action: 'MOVEMENT_RESTORED',
+          target: restoringDeletedRecord.plate_number || recId,
+          details: `Admin restored deleted movement #${recId} (${restoringDeletedRecord.location || 'Site A'}).`,
+          severity: 'success'
+        });
+        setDeleteSuccessMsg(
+          `Restored ${restoringDeletedRecord.plate_number || recId} back into ${restoringDeletedRecord.location || 'Site A'}.`
+        );
+        setRestoringDeletedRecord(null);
+      } else {
+        setRestoreDeletedError(res?.error || 'Failed to restore deleted record.');
+      }
+    } finally {
+      setIsRestoringDeleted(false);
+      restoreDeletedLockRef.current = false;
+    }
+  };
+
+  const handleConfirmPurgeDeleted = async () => {
+    const recId = purgingDeletedRecord?.original_id || purgingDeletedRecord?.id;
+    if (!recId || purgeDeletedLockRef.current || !permanentlyDeleteArchivedRecord) return;
+    purgeDeletedLockRef.current = true;
+    setIsPurgingDeleted(true);
+    setPurgeDeletedError(null);
+
+    try {
+      const res = await permanentlyDeleteArchivedRecord(recId);
+      if (res?.success) {
+        logAuditEvent({
+          action: 'PERMANENT_DELETE_ARCHIVED_RECORD',
+          target: purgingDeletedRecord.plate_number || recId,
+          details: `Admin permanently deleted archived record #${recId}. Cannot be recovered.`,
+          severity: 'danger'
+        });
+        setDeleteSuccessMsg(`Archived record ${purgingDeletedRecord.plate_number || recId} permanently removed.`);
+        setPurgingDeletedRecord(null);
+      } else {
+        setPurgeDeletedError(res?.error || 'Failed to permanently delete archived record.');
+      }
+    } finally {
+      setIsPurgingDeleted(false);
+      purgeDeletedLockRef.current = false;
+    }
+  };
+
   const handleSelectAllAcrossPages = () => {
     setSelectedRowIds(new Set(filteredMovements.map(m => m.id)));
   };
@@ -709,8 +839,11 @@ export const AdminMovements = ({
         setSelectedRowIds(new Set());
         setIsDeleteSelectedModalOpen(false);
         setDeleteSuccessMsg(
-          `Successfully deleted ${deletedCount} movement ${deletedCount === 1 ? 'record' : 'records'}.`
+          `Successfully moved ${deletedCount} movement ${deletedCount === 1 ? 'record' : 'records'} to Recently Deleted.`
         );
+        if (isRecentlyDeletedOpen && fetchDeletedMovements) {
+          fetchDeletedMovements(activeLocationFilter);
+        }
       } else {
         alert(res.error || 'Failed to delete selected movements.');
       }
@@ -923,7 +1056,10 @@ export const AdminMovements = ({
           return next;
         });
         setDeletingId(null);
-        setDeleteSuccessMsg(`Movement record for ${targetPlate} deleted successfully.`);
+        setDeleteSuccessMsg(`Movement record for ${targetPlate} moved to Recently Deleted.`);
+        if (isRecentlyDeletedOpen && fetchDeletedMovements) {
+          fetchDeletedMovements(activeLocationFilter);
+        }
       } else {
         setDeleteError(res.error || 'Failed to delete record.');
       }
@@ -1068,6 +1204,28 @@ export const AdminMovements = ({
           >
             <Download className="w-3.5 h-3.5" />
             <span>{selectedRowIds.size > 0 ? `Export Selected (${selectedRowIds.size})` : 'Export CSV'}</span>
+          </button>
+
+          {/* Recently Deleted (Last 10) Toggle Button */}
+          <button
+            type="button"
+            onClick={() => setIsRecentlyDeletedOpen(prev => !prev)}
+            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl font-bold text-xs border transition cursor-pointer ${
+              isRecentlyDeletedOpen
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+            }`}
+            title="View & restore last 10 deleted movement records"
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>Recently Deleted</span>
+            {deletedMovements.length > 0 && (
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                isRecentlyDeletedOpen ? 'bg-black/20 text-white' : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+              }`}>
+                {deletedMovements.length}
+              </span>
+            )}
           </button>
 
           {/* Clear Today's Data Button */}
@@ -1434,6 +1592,7 @@ export const AdminMovements = ({
                     onSaveTeamRow={handleSaveTeamRow}
                     onCancelEditTeam={handleCancelEditTeam}
                     onQuickCheckout={handleQuickCheckout}
+                    onRequestRevertOut={handleRequestRevertOut}
                     onOpenGatePass={onOpenGatePass}
                     onStartEditMovement={handleStartEditMovement}
                     onRequestDelete={handleRequestDelete}
@@ -1489,6 +1648,144 @@ export const AdminMovements = ({
         </div>
 
       </div>
+
+      {/* ── RECENTLY DELETED – LAST 10 RECORDS (ADMIN RECOVERY SECTION) ── */}
+      {isRecentlyDeletedOpen && (
+        <div className="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/60 rounded-2xl overflow-hidden shadow-xs animate-in fade-in">
+          <div className="p-4 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-200/70 dark:border-indigo-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center space-x-2">
+                <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <span>Recently Deleted Records (Latest 10)</span>
+                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                  {deletedMovements.length} / 10
+                </span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Recover accidentally deleted records with original identity, timestamps, site, duty team, and remarks preserved. Does not affect historical archives.
+              </p>
+            </div>
+            <div className="flex items-center space-x-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => fetchDeletedMovements?.(activeLocationFilter)}
+                disabled={isLoadingDeleted}
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer inline-flex items-center space-x-1"
+              >
+                <RotateCcw className={`w-3 h-3 ${isLoadingDeleted ? 'animate-spin' : ''}`} />
+                <span>{isLoadingDeleted ? 'Refreshing...' : 'Refresh'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRecentlyDeletedOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800 transition cursor-pointer"
+                title="Close Recently Deleted panel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-3 px-2.5 w-12 text-center">S.No</th>
+                  <th className="py-3 px-3">Lorry Number</th>
+                  <th className="py-3 px-3">Original IN</th>
+                  <th className="py-3 px-3">Original OUT</th>
+                  <th className="py-3 px-3">Site</th>
+                  <th className="py-3 px-3">Duty Team</th>
+                  <th className="py-3 px-3">Remarks</th>
+                  <th className="py-3 px-3">Deleted At</th>
+                  <th className="py-3 px-3">Deleted By</th>
+                  <th className="py-3 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                {isLoadingDeleted && deletedMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
+                      Loading recently deleted movement records...
+                    </td>
+                  </tr>
+                ) : deletedMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">
+                      No recently deleted movement records found{activeLocationFilter !== 'ALL' ? ` for ${activeLocationFilter}` : ''}.
+                    </td>
+                  </tr>
+                ) : (
+                  deletedMovements.slice(0, 10).map((rec, idx) => (
+                    <tr key={rec.original_id || rec.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      <td className="py-3 px-2.5 text-center font-mono font-bold text-slate-500 dark:text-slate-400">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3 px-3 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        {rec.plate_number}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 whitespace-nowrap font-mono">
+                        {rec.entry_time ? format(new Date(rec.entry_time), 'dd MMM, hh:mm a') : '-'}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap font-mono">
+                        {rec.exit_time ? (
+                          <span className="text-slate-600 dark:text-slate-300">{format(new Date(rec.exit_time), 'dd MMM, hh:mm a')}</span>
+                        ) : (
+                          <span className="text-amber-600 dark:text-amber-400 font-bold">Open IN / Pending</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          {rec.location || 'Site A'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        {rec.team_name || rec.team || 'Team 1'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 max-w-[180px] truncate">
+                        {rec.remarks || '-'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 dark:text-slate-400 whitespace-nowrap font-mono">
+                        {rec.deleted_at ? format(new Date(rec.deleted_at), 'dd MMM, hh:mm a') : '-'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 dark:text-slate-300 max-w-[160px] truncate">
+                        {rec.deleted_by || rec.deleted_by_email || 'Admin'}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRestoreDeletedError(null);
+                              setRestoringDeletedRecord(rec);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black transition cursor-pointer inline-flex items-center space-x-1"
+                            title="Restore record back into database"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Restore</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPurgeDeletedError(null);
+                              setPurgingDeletedRecord(rec);
+                            }}
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                            title="Permanently Delete (Cannot be recovered)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* ── MANUAL IN MODAL ── */}
       {isManualInModalOpen && (
@@ -1953,6 +2250,212 @@ export const AdminMovements = ({
                   </>
                 ) : (
                   <span>Permanently Wipe All</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── REVOKE OUT CONFIRMATION MODAL (ADMIN ONLY) ── */}
+      {revertingMovement && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto mb-3">
+              {isRevertingOut ? <Loader2 className="w-6 h-6 animate-spin" /> : <RotateCcw className="w-6 h-6" />}
+            </div>
+            <h3 className="text-base font-black text-center">Revoke Completed OUT Record?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              This will mark <strong className="font-mono text-slate-900 dark:text-white">{revertingMovement.plate_number}</strong> as{' '}
+              <strong className="text-emerald-600 dark:text-emerald-400">Currently Inside Yard / Pending OUT</strong> again using its original movement entry without creating a duplicate IN record. Original OUT details stay preserved in Audit Trail.
+            </p>
+
+            <div className="mt-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Vehicle Plate:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">{revertingMovement.plate_number}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Site & Duty Team:</span>
+                <span className="font-bold">{revertingMovement.location || 'Site A'} • {revertingMovement.team_name || revertingMovement.team || 'Team 1'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Original IN Time:</span>
+                <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                  {revertingMovement.entry_time ? format(new Date(revertingMovement.entry_time), 'dd MMM yyyy, hh:mm a') : '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Completed OUT Time:</span>
+                <span className="font-mono text-sky-600 dark:text-sky-400 font-semibold">
+                  {revertingMovement.exit_time ? format(new Date(revertingMovement.exit_time), 'dd MMM yyyy, hh:mm a') : '-'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Audit Reason (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Accidental OUT click by operator"
+                value={revertReason}
+                onChange={(e) => setRevertReason(e.target.value)}
+                disabled={isRevertingOut}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              />
+            </div>
+
+            {revertError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                {revertError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => { setRevertingMovement(null); setRevertError(null); setRevertReason(''); }}
+                disabled={isRevertingOut}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRevertOut}
+                disabled={isRevertingOut}
+                className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5"
+              >
+                {isRevertingOut ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Reverting OUT...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Confirm Revoke OUT</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── RESTORE RECENTLY DELETED CONFIRMATION MODAL ── */}
+      {restoringDeletedRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+              {isRestoringDeleted ? <Loader2 className="w-6 h-6 animate-spin" /> : <RotateCcw className="w-6 h-6" />}
+            </div>
+            <h3 className="text-base font-black text-center">Restore Deleted Movement?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              This will restore <strong className="font-mono text-slate-900 dark:text-white">{restoringDeletedRecord.plate_number}</strong> with its original IN/OUT timestamps, site, duty team, and remarks back into the active database.
+            </p>
+
+            <div className="mt-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Original IN:</span>
+                <span className="font-mono font-semibold">{restoringDeletedRecord.entry_time ? format(new Date(restoringDeletedRecord.entry_time), 'dd MMM yyyy, hh:mm a') : '-'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Original OUT:</span>
+                <span className="font-mono font-semibold">
+                  {restoringDeletedRecord.exit_time ? format(new Date(restoringDeletedRecord.exit_time), 'dd MMM yyyy, hh:mm a') : 'Open IN (Inside Yard)'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Site & Duty Team:</span>
+                <span className="font-bold">{restoringDeletedRecord.location || 'Site A'} • {restoringDeletedRecord.team_name || restoringDeletedRecord.team || 'Team 1'}</span>
+              </div>
+            </div>
+
+            {restoreDeletedError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                {restoreDeletedError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => { setRestoringDeletedRecord(null); setRestoreDeletedError(null); }}
+                disabled={isRestoringDeleted}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRestoreDeleted}
+                disabled={isRestoringDeleted}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5"
+              >
+                {isRestoringDeleted ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Restoring...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Confirm Restore</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── PERMANENT DELETE ARCHIVED RECORD CONFIRMATION MODAL ── */}
+      {purgingDeletedRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-sm w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-3">
+              {isPurgingDeleted ? <Loader2 className="w-6 h-6 animate-spin" /> : <Trash2 className="w-6 h-6" />}
+            </div>
+            <h3 className="text-base font-black text-center text-rose-600">Permanently Purge Archived Record?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              Removing <strong className="font-mono text-slate-900 dark:text-white">{purgingDeletedRecord.plate_number}</strong> from Recently Deleted is irreversible and{' '}
+              <strong className="text-rose-600 dark:text-rose-400">cannot be recovered through the application</strong>. An audit entry will be preserved.
+            </p>
+
+            {purgeDeletedError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                {purgeDeletedError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => { setPurgingDeletedRecord(null); setPurgeDeletedError(null); }}
+                disabled={isPurgingDeleted}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPurgeDeleted}
+                disabled={isPurgingDeleted}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5"
+              >
+                {isPurgingDeleted ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Purging...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Forever</span>
+                  </>
                 )}
               </button>
             </div>
