@@ -310,6 +310,7 @@ export const StaffSimpleScreen = () => {
   const { 
     movements, 
     weeklySummaries = [],
+    historicalMovements = [],
     activeLorries = [],
     activeLocation = 'Site A',
     setActiveLocation,
@@ -323,6 +324,7 @@ export const StaffSimpleScreen = () => {
     recordEntry, 
     recordExit,
     isSyncing,
+    isInitialSyncPending = false,
     isHistoryLoading,
     historyProgress,
     syncStatus,
@@ -351,23 +353,35 @@ export const StaffSimpleScreen = () => {
   }, [activeLocation, allowedSites, canAccessAllSites]);
 
   const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
+  const effectiveLocationFilter = locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation);
+  const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
-  // Pure in-memory location scoping (Site A, Site B, or All Sites): 0 extra network/DB queries
+  // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
   const siteMovements = useMemo(() => {
     if (locationScope === 'ALL' && canAccessAllSites) {
-      return (movements || []).filter(m => allowedSites.includes(m.location || 'Site A'));
+      return (movements || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
     }
-    const targetLoc = allowedSites.includes(locationScope) ? locationScope : activeLocation;
+    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
     return (movements || []).filter(m => (m.location || 'Site A') === targetLoc);
-  }, [movements, locationScope, activeLocation, allowedSites, canAccessAllSites]);
+  }, [movements, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
 
   const siteActiveLorries = useMemo(() => {
     if (locationScope === 'ALL' && canAccessAllSites) {
-      return (activeLorries || []).filter(m => allowedSites.includes(m.location || 'Site A'));
+      return (activeLorries || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
     }
-    const targetLoc = allowedSites.includes(locationScope) ? locationScope : activeLocation;
+    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
     return (activeLorries || []).filter(m => (m.location || 'Site A') === targetLoc);
-  }, [activeLorries, locationScope, activeLocation, allowedSites, canAccessAllSites]);
+  }, [activeLorries, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
+
+  // Reuse deduplicated live + archived movements from LorryDataContext, scoped to authorized site(s)
+  const siteAllHistoricalMovements = useMemo(() => {
+    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
+    if (locationScope === 'ALL' && canAccessAllSites) {
+      return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
+    }
+    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
+    return (src || []).filter(m => (m.location || 'Site A') === targetLoc);
+  }, [historicalMovements, movements, locationScope, canAccessAllSites, allowedSitesSet, activeLocation]);
 
   // Daily Report & PDF Date State synced reactively across IST midnight rollover
   const prevTodayRef = useRef(todayIST);
@@ -388,8 +402,8 @@ export const StaffSimpleScreen = () => {
     if (dailyReportDate === todayIST || !Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
       return siteMovements;
     }
-    return reconstructArchivedMovements(weeklySummaries, siteMovements, locationScope === 'ALL' && canAccessAllSites ? 'ALL' : activeLocation);
-  }, [weeklySummaries, siteMovements, locationScope, canAccessAllSites, activeLocation, dailyReportDate, todayIST]);
+    return siteAllHistoricalMovements;
+  }, [weeklySummaries, siteMovements, siteAllHistoricalMovements, dailyReportDate, todayIST]);
 
   // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
   const activeStates = useMemo(() => {
@@ -549,8 +563,8 @@ export const StaffSimpleScreen = () => {
       const plate = m.plate_number || m.vehicle_number;
       if (!plate) continue;
       const compact = m.compact_plate || plate.toUpperCase().replace(/\s+/g, '');
-      const digits = extractTrailingDigits(plate);
-      if (!compact || !digits) continue;
+      const digits = compact.length >= 4 ? compact.slice(-4) : null;
+      if (!compact || !digits || !/^\d{4}$/.test(digits)) continue;
 
       const entryTime = m.entry_time || m.in_time || m.created_at;
       const entryDate = m._istDate || getISTDateString(entryTime);
@@ -558,7 +572,8 @@ export const StaffSimpleScreen = () => {
 
       let existing = map.get(compact);
       if (!existing) {
-        const state = extractStateFromPlate(plate, 'TN');
+        const prefix = compact.slice(0, 2);
+        const state = /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN';
         existing = {
           plate,
           compact,
@@ -770,6 +785,7 @@ export const StaffSimpleScreen = () => {
 
   // Verify against live database records before displaying duplicate warning (scoped per activeLocation)
   const [dbInsideState, setDbInsideState] = useState(null);
+  const lastVerifiedRef = useRef({ key: '', ts: 0 });
   useEffect(() => {
     if (!isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
@@ -778,9 +794,14 @@ export const StaffSimpleScreen = () => {
     let cancelled = false;
     const activeSnapshotCount = siteActiveLorries.length;
     const checkedLocation = activeLocation;
+    const cacheKey = `${checkedLocation}:${compactLorryNumber}:${activeSnapshotCount}`;
+    if (lastVerifiedRef.current.key === cacheKey && Date.now() - lastVerifiedRef.current.ts < 5000) {
+      return;
+    }
     const timer = setTimeout(async () => {
       const res = await verifyLorryInsideStatusInDB(lorryNumber, checkedLocation);
       if (!cancelled) {
+        lastVerifiedRef.current = { key: cacheKey, ts: Date.now() };
         setDbInsideState({
           compact: compactLorryNumber,
           location: checkedLocation,
@@ -791,7 +812,7 @@ export const StaffSimpleScreen = () => {
           activeSnapshotCount
         });
       }
-    }, 60);
+    }, 150);
 
     return () => {
       cancelled = true;
@@ -1331,7 +1352,11 @@ export const StaffSimpleScreen = () => {
           <div className="flex items-center space-x-2.5">
             <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse ring-4 ring-emerald-500/20' : syncStatus === 'syncing' ? 'bg-amber-500 animate-spin' : 'bg-rose-500'}`} />
             <span className="font-semibold text-xs">
-              {syncStatus === 'live' ? (
+              {isInitialSyncPending ? (
+                <span className="text-sky-600 dark:text-sky-400 font-bold flex items-center">
+                  Cached Data Loaded <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Verifying live cloud records...)</span>
+                </span>
+              ) : syncStatus === 'live' ? (
                 <span className="text-slate-800 dark:text-emerald-400 font-bold flex items-center">
                   Shared Cloud Database Active <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Auto-syncs all gate security devices in real time)</span>
                 </span>
@@ -1811,11 +1836,14 @@ export const StaffSimpleScreen = () => {
         <div id="staff-executive-dashboard">
           <AdminOverview
             movements={siteMovements}
-            locationFilter={locationScope === 'ALL' && canAccessAllSites ? 'ALL' : activeLocation}
+            historicalMovements={siteAllHistoricalMovements}
+            locationFilter={effectiveLocationFilter}
+            allowedSites={allowedSites}
             teams={teams}
             selectedDate={selectedRecordsDate}
             isHistoryLoading={isHistoryLoading}
             historyProgress={historyProgress}
+            isInitialSyncPending={isInitialSyncPending}
             onNavigateToMovements={scrollToLorryRecords}
             onSelectFilter={handleOverviewSelectFilter}
             onSelectTripBucket={handleOverviewSelectTripBucket}
@@ -1827,6 +1855,7 @@ export const StaffSimpleScreen = () => {
             hideThroughputTrend={true}
             hideTripFrequency={true}
             hideShiftDuty={true}
+            hideHourlyComparison={true}
           />
         </div>
 
@@ -2216,8 +2245,10 @@ export const StaffSimpleScreen = () => {
             />
             <ThroughputTrend7Days
               movements={siteMovements}
+              historicalMovements={siteAllHistoricalMovements}
               weeklySummaries={weeklySummaries}
-              locationFilter={activeLocation}
+              locationFilter={effectiveLocationFilter}
+              allowedSites={allowedSites}
               selectedDate={selectedRecordsDate}
               onSelectDate={handleThroughputSelectDate}
             />
@@ -2234,7 +2265,7 @@ export const StaffSimpleScreen = () => {
             HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
             ========================================================================= */}
         <Suspense fallback={null}>
-          <HourlyLorryComparison movements={siteMovements} />
+          <HourlyLorryComparison movements={siteAllHistoricalMovements} />
         </Suspense>
 
         {/* =========================================================================

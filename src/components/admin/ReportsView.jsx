@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   FileText, 
   Download, 
@@ -170,10 +170,10 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     return dailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripTier);
   }, [selectedTripTier, dailyReport]);
 
-  // ── Weekly Report Calculations ──────────────────────────────────────────────
+  // ── Weekly Report Calculations (Monday–Saturday operational week + historical archives) ────
   const activeWeeklyReport = useMemo(() => {
     if (selectedWeekId === 'current') {
-      return calculateWeeklyReport(movements);
+      return calculateWeeklyReport(combinedHistoricalMovements);
     }
     const found = savedWeeklySummaries.find(w => w.week_id === selectedWeekId);
     if (found) {
@@ -192,8 +192,8 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
         }))
       };
     }
-    return calculateWeeklyReport(movements);
-  }, [selectedWeekId, savedWeeklySummaries, movements]);
+    return calculateWeeklyReport(combinedHistoricalMovements);
+  }, [selectedWeekId, savedWeeklySummaries, combinedHistoricalMovements]);
 
   // ── PDF Download Handlers ────────────────────────────────────────────────────
   const handleDownloadDailyPDF = async () => {
@@ -222,7 +222,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
 
   // ── Manual Maintenance Trigger ──────────────────────────────────────────────
   const handleRunMaintenance = async () => {
-    if (!confirm('Run 7-day storage retention maintenance now?\n\nThis will safely archive completed weeks into permanent summaries and clean up completed records older than 7 days. Pending OUT vehicles will remain strictly protected.')) {
+    if (!confirm('Generate and verify non-destructive weekly summary snapshots now?\n\nZERO DATA LOSS: All existing daily and weekly movement records will remain 100% preserved and untouched.')) {
       return;
     }
 
@@ -765,7 +765,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
         <div className="mt-6">
           <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white mb-3 flex items-center space-x-2">
             <Calendar className="w-4 h-4 text-indigo-500" />
-            <span>7-Day Daily Movement Breakdown</span>
+            <span>{activeWeeklyReport.dailyBreakdown.length}-Day Operational Breakdown</span>
           </h3>
 
           <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
@@ -828,7 +828,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
               </h2>
             </div>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Automated 7-day retention management running on MongoDB Atlas cloud database.
+              Non-destructive weekly summary snapshots (Monday–Saturday) on MongoDB Atlas — all movement records remain preserved.
             </p>
           </div>
 
@@ -838,7 +838,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
             className="flex items-center space-x-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-xl text-xs sm:text-sm font-bold shadow transition active:scale-95 disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${isMaintenanceRunning ? 'animate-spin' : ''}`} />
-            <span>{isMaintenanceRunning ? 'Running Maintenance...' : 'Run Storage Maintenance Now'}</span>
+            <span>{isMaintenanceRunning ? 'Syncing Summaries...' : 'Sync Weekly Summaries'}</span>
           </button>
         </div>
 

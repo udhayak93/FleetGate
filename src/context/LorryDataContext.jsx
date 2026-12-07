@@ -36,8 +36,12 @@ const IST_OFFSET_MS = 19800000;
 export const SITE_LOCATIONS = ['Site A', 'Site B'];
 
 export function normalizeSiteLocation(val) {
-  const raw = String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2' ? 'Site B' : 'Site A';
+  const trimmed = String(val || '').trim();
+  if (!trimmed) return 'Site A';
+  const raw = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
+  if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
+  return trimmed;
 }
 
 function toISTDateStrFast(dateInput) {
@@ -218,18 +222,18 @@ function getMsUntilNextISTMidnight() {
   return Math.max(1000, 86400000 - msIntoDay + 150);
 }
 
-function resolveUserAllowedSites(profile, isAdmin) {
-  if (isAdmin) return SITE_LOCATIONS;
+function resolveUserAllowedSites(profile, isAdmin, availableSites = SITE_LOCATIONS) {
+  if (isAdmin) return availableSites;
   const rawList = profile?.allowed_sites || profile?.sites;
   if (Array.isArray(rawList) && rawList.length > 0) {
-    const normalized = Array.from(new Set(rawList.map(normalizeSiteLocation)));
+    const normalized = Array.from(new Set(rawList.map(normalizeSiteLocation).filter(Boolean)));
     if (normalized.length > 0) return normalized;
   }
   const single = profile?.assigned_site || profile?.site || profile?.location;
   if (single && String(single).trim().toUpperCase() !== 'ALL') {
     return [normalizeSiteLocation(single)];
   }
-  return SITE_LOCATIONS;
+  return availableSites;
 }
 
 const INITIAL_TEAMS = [
@@ -243,8 +247,10 @@ export const LorryDataProvider = ({ children }) => {
   const { profile, isAdmin, authToken, isAuthenticated } = useAuth();
   const { isConfigured } = getSupabaseConfig();
 
-  const allowedSites = useMemo(() => resolveUserAllowedSites(profile, isAdmin), [profile, isAdmin]);
-  const canAccessAllSites = useMemo(() => isAdmin || allowedSites.length > 1, [isAdmin, allowedSites]);
+  const staffAllowedSites = useMemo(
+    () => resolveUserAllowedSites(profile, isAdmin, SITE_LOCATIONS),
+    [profile, isAdmin]
+  );
 
   // Reactive IST date state so Inside Now, Today, and Recent OUT roll over cleanly at midnight
   const [todayIST, setTodayIST] = useState(getTodayISTStr);
@@ -313,7 +319,48 @@ export const LorryDataProvider = ({ children }) => {
     return INITIAL_TRIP_TIERS;
   });
 
-  // Active Gate Site Location ('Site A' | 'Site B'), persisted per device without triggering API refetches
+  // Archived Weekly Summaries (persisted cleanly so 7-Day Trend & Daily Reports never drop archived dates)
+  const [weeklySummaries, setWeeklySummaries] = useState(() => {
+    try {
+      const activeUserRaw = localStorage.getItem('fleetgate_active_user');
+      if (!activeUserRaw) return [];
+      const cached = localStorage.getItem(LOCAL_WEEKLY_SUMMARIES_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
+
+  // Dynamically discover all configured/observed sites (Site A, Site B, Site C, etc.)
+  const siteLocations = useMemo(() => {
+    const discovered = new Set(SITE_LOCATIONS);
+    for (let i = 0; i < staffAllowedSites.length; i++) {
+      if (staffAllowedSites[i]) discovered.add(staffAllowedSites[i]);
+    }
+    for (let i = 0; i < movements.length; i++) {
+      const loc = movements[i]?.location;
+      if (loc) discovered.add(normalizeSiteLocation(loc));
+    }
+    for (let w = 0; w < weeklySummaries.length; w++) {
+      const sum = weeklySummaries[w];
+      if (sum?.site_counts && typeof sum.site_counts === 'object') {
+        Object.keys(sum.site_counts).forEach(k => {
+          if (k) discovered.add(normalizeSiteLocation(k));
+        });
+      }
+    }
+    return Array.from(discovered);
+  }, [staffAllowedSites, movements, weeklySummaries]);
+
+  const allowedSites = useMemo(
+    () => (isAdmin ? siteLocations : staffAllowedSites),
+    [isAdmin, siteLocations, staffAllowedSites]
+  );
+  const canAccessAllSites = useMemo(() => isAdmin || allowedSites.length > 1, [isAdmin, allowedSites]);
+
+  // Active Gate Site Location ('Site A' | 'Site B' | configured sites), persisted per device without triggering API refetches
   const [activeLocation, setActiveLocationState] = useState(() => {
     try {
       const saved = localStorage.getItem(LOCAL_ACTIVE_LOCATION_KEY);
@@ -338,22 +385,15 @@ export const LorryDataProvider = ({ children }) => {
     } catch (_) {}
   }, [allowedSites]);
 
-  // Archived Weekly Summaries (persisted cleanly so 7-Day Trend & Daily Reports never drop archived dates)
-  const [weeklySummaries, setWeeklySummaries] = useState(() => {
-    try {
-      const activeUserRaw = localStorage.getItem('fleetgate_active_user');
-      if (!activeUserRaw) return [];
-      const cached = localStorage.getItem(LOCAL_WEEKLY_SUMMARIES_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (_) {}
-    return [];
-  });
-
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [isInitialSyncPending, setIsInitialSyncPending] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('fleetgate_auth_token'));
+    } catch {
+      return false;
+    }
+  });
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyProgress, setHistoryProgress] = useState({ loaded: 0, total: 0 });
   const [syncStatus, setSyncStatus] = useState(() =>
@@ -583,6 +623,7 @@ export const LorryDataProvider = ({ children }) => {
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setSyncStatus('offline');
+      setIsInitialSyncPending(false);
       return;
     }
 
@@ -741,10 +782,9 @@ export const LorryDataProvider = ({ children }) => {
       if (isColdLoad) {
         const STAGE1_INITIAL_LIMIT = 150;
 
-        const [resRecent, resActiveInside, resActiveIN] = await Promise.all([
+        const [resRecent, resActiveInside] = await Promise.all([
           apiFetch(`/api/movements?limit=${STAGE1_INITIAL_LIMIT}&skip=0`, fetchOpts).catch(err => ({ ok: false, err })),
-          apiFetch('/api/movements?status=inside&limit=500', fetchOpts).catch(() => null),
-          apiFetch('/api/movements?status=IN&limit=500', fetchOpts).catch(() => null)
+          apiFetch('/api/movements?status=active_inside&limit=500', fetchOpts).catch(() => null)
         ]);
 
         if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
@@ -802,16 +842,14 @@ export const LorryDataProvider = ({ children }) => {
               }
             }
 
-            for (const resAct of [resActiveInside, resActiveIN]) {
-              if (resAct && resAct.ok) {
-                const dataActive = await resAct.json().catch(() => null);
-                if (dataActive?.success && Array.isArray(dataActive.movements)) {
-                  for (let i = 0; i < dataActive.movements.length; i++) {
-                    const m = normalizeMovementRecord(dataActive.movements[i]);
-                    if (m && !seenIds.has(m.id)) {
-                      seenIds.add(m.id);
-                      stage1Merged.push(m);
-                    }
+            if (resActiveInside && resActiveInside.ok) {
+              const dataActive = await resActiveInside.json().catch(() => null);
+              if (dataActive?.success && Array.isArray(dataActive.movements)) {
+                for (let i = 0; i < dataActive.movements.length; i++) {
+                  const m = normalizeMovementRecord(dataActive.movements[i]);
+                  if (m && !seenIds.has(m.id)) {
+                    seenIds.add(m.id);
+                    stage1Merged.push(m);
                   }
                 }
               }
@@ -838,6 +876,7 @@ export const LorryDataProvider = ({ children }) => {
 
             consecutiveErrorsRef.current = 0;
             setSyncStatus('live');
+            setIsInitialSyncPending(false);
             setLastSyncTime(new Date());
             setIsSyncing(false);
 
@@ -882,6 +921,7 @@ export const LorryDataProvider = ({ children }) => {
         if (resMovements && resMovements.status === 304) {
           consecutiveErrorsRef.current = 0;
           setSyncStatus('live');
+          setIsInitialSyncPending(false);
           setLastSyncTime(new Date());
           return;
         }
@@ -899,33 +939,26 @@ export const LorryDataProvider = ({ children }) => {
               typeof data.total === 'number' &&
               data.total < movementsCountRef.current;
 
-            // Check if any older inside vehicle (>250 rows back) exited on another device
-            const hasOlderActive = movementsRef.current.slice(pollLimit).some(m => m.is_active_inside);
+            // Check if any today's active inside vehicle (>250 rows back) exited on another device
+            const hasOlderActive = movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && m._istDate === liveTodayIST);
             let activeIdSet = null;
             if (hasOlderActive) {
-              const [resActInside, resActIN] = await Promise.all([
-                apiFetch('/api/movements?status=inside&limit=500', fetchOpts).catch(() => null),
-                apiFetch('/api/movements?status=IN&limit=500', fetchOpts).catch(() => null)
-              ]);
-              const combinedActiveIds = new Set();
-              let gotAnyActiveResp = false;
-              for (const resAct of [resActInside, resActIN]) {
-                if (resAct && resAct.ok) {
-                  const actJson = await resAct.json().catch(() => null);
-                  if (actJson?.success && Array.isArray(actJson.movements)) {
-                    gotAnyActiveResp = true;
-                    for (let i = 0; i < actJson.movements.length; i++) {
-                      combinedActiveIds.add(actJson.movements[i].id);
-                    }
+              const resActInside = await apiFetch('/api/movements?status=active_inside&limit=500', fetchOpts).catch(() => null);
+              if (resActInside && resActInside.ok) {
+                const actJson = await resActInside.json().catch(() => null);
+                if (actJson?.success && Array.isArray(actJson.movements)) {
+                  const combinedActiveIds = new Set();
+                  for (let i = 0; i < actJson.movements.length; i++) {
+                    combinedActiveIds.add(actJson.movements[i].id);
                   }
+                  activeIdSet = combinedActiveIds;
                 }
               }
-              if (gotAnyActiveResp) activeIdSet = combinedActiveIds;
             }
 
             const olderActiveExited = Boolean(
               activeIdSet &&
-              movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && !activeIdSet.has(m.id))
+              movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && m._istDate === liveTodayIST && !activeIdSet.has(m.id))
             );
 
             if (remoteDeletedDetected || olderActiveExited) {
@@ -933,7 +966,7 @@ export const LorryDataProvider = ({ children }) => {
                 const nextDigest = computeMovementsDigest(pageOneNormalized);
                 movementsDigestRef.current = nextDigest;
                 setMovements(pageOneNormalized);
-                if (shouldFetchConfig) {
+                if (force) {
                   apiFetch('/api/reports/weekly', fetchOpts)
                     .then(async (resWeekly) => {
                       if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
@@ -955,7 +988,7 @@ export const LorryDataProvider = ({ children }) => {
                   hasMore: Boolean(data.hasMore),
                   seedSeenIds: seenIds,
                   seedAccumulated: [...pageOneNormalized],
-                  fetchWeeklyNow: shouldFetchConfig
+                  fetchWeeklyNow: force
                 });
               }
             } else {
@@ -981,7 +1014,7 @@ export const LorryDataProvider = ({ children }) => {
                 });
               }
 
-              if (shouldFetchConfig) {
+              if (force) {
                 apiFetch('/api/reports/weekly', fetchOpts)
                   .then(async (resWeekly) => {
                     if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
@@ -998,6 +1031,7 @@ export const LorryDataProvider = ({ children }) => {
 
             consecutiveErrorsRef.current = 0;
             setSyncStatus('live');
+            setIsInitialSyncPending(false);
             setLastSyncTime(new Date());
             return;
           }
@@ -1038,6 +1072,7 @@ export const LorryDataProvider = ({ children }) => {
             }
             consecutiveErrorsRef.current = 0;
             setSyncStatus('live');
+            setIsInitialSyncPending(false);
             setLastSyncTime(new Date());
             return;
           }
@@ -1047,6 +1082,7 @@ export const LorryDataProvider = ({ children }) => {
       }
     }
 
+    setIsInitialSyncPending(false);
     consecutiveErrorsRef.current += 1;
     if ((typeof navigator !== 'undefined' && navigator.onLine === false) || consecutiveErrorsRef.current >= 2) {
       setSyncStatus('offline');
@@ -1076,8 +1112,10 @@ export const LorryDataProvider = ({ children }) => {
       setIsHistoryLoading(false);
       setHistoryProgress({ loaded: 0, total: 0 });
       setIsSyncing(false);
+      setIsInitialSyncPending(false);
       return;
     }
+    setIsInitialSyncPending(true);
     refreshData({ force: true, includeConfig: true });
   }, [isAuthenticated, authToken, refreshData]);
 
@@ -1096,14 +1134,33 @@ export const LorryDataProvider = ({ children }) => {
     if (isLocalHost) {
       try {
         eventSource = new EventSource(apiUrl(`/api/events?token=${encodeURIComponent(authToken)}`));
-        eventSource.onmessage = (event) => {
+        const handleSseSync = (event) => {
           try {
-            const payload = JSON.parse(event.data);
-            if (payload.type === 'SYNC') {
-              refreshData();
+            const payload = event?.data ? JSON.parse(event.data) : null;
+            if (event?.type === 'staff_update' && typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('fleetgate_staff_sync', { detail: payload }));
+            }
+            if (
+              !payload ||
+              payload.type === 'SYNC' ||
+              event?.type === 'SYNC' ||
+              event?.type === 'movement_update' ||
+              event?.type === 'team_update' ||
+              event?.type === 'trip_tier_update'
+            ) {
+              refreshData({
+                force: true,
+                includeConfig: event?.type === 'team_update' || event?.type === 'trip_tier_update'
+              });
             }
           } catch (_) {}
         };
+        eventSource.onmessage = handleSseSync;
+        eventSource.addEventListener('SYNC', handleSseSync);
+        eventSource.addEventListener('movement_update', handleSseSync);
+        eventSource.addEventListener('team_update', handleSseSync);
+        eventSource.addEventListener('trip_tier_update', handleSseSync);
+        eventSource.addEventListener('staff_update', handleSseSync);
         eventSource.onerror = () => {
           if (eventSource) {
             eventSource.close();
@@ -1189,7 +1246,9 @@ export const LorryDataProvider = ({ children }) => {
       const loc = m.location || 'Site A';
       const compact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
 
-      if (isMovementActiveInside(m)) {
+      const entryDate = m._istDate || toISTDateStrFast(m.in_time || m.entry_time || m.created_at);
+
+      if (isMovementActiveInside(m) && entryDate === todayIST) {
         active.push(m);
         if (compact) {
           const key = `${loc}:${compact}`;
@@ -1197,7 +1256,6 @@ export const LorryDataProvider = ({ children }) => {
         }
       }
 
-      const entryDate = m._istDate || toISTDateStrFast(m.in_time || m.entry_time);
       if (entryDate === todayIST) {
         today_in++;
         if (compact) {
@@ -1270,20 +1328,21 @@ export const LorryDataProvider = ({ children }) => {
     const targetLoc = normalizeSiteLocation(location);
 
     try {
-      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}`);
+      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}&date=${encodeURIComponent(todayIST)}`);
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
-          const isInside = Boolean(data.isInside && active && isMovementActiveInside(active));
+          const activeEntryDate = active ? (active._istDate || toISTDateStrFast(active.in_time || active.entry_time || active.created_at)) : '';
+          const isInside = Boolean(data.isInside && active && isMovementActiveInside(active) && activeEntryDate === todayIST);
           if (!isInside && activeByLocPlateRef.current.has(`${targetLoc}:${compact}`)) {
             // Reconcile stale local cache if local state still marked this lorry inside at this location
             refreshData();
           }
           return {
             isInside,
-            activeMovement: active,
-            movement: active,
+            activeMovement: isInside ? active : null,
+            movement: isInside ? active : null,
             verifiedFromDB: true
           };
         }
@@ -1305,6 +1364,8 @@ export const LorryDataProvider = ({ children }) => {
           if (!error && Array.isArray(openRows)) {
             const matchedRow = openRows.find(row => {
               if (!isMovementActiveInside(row)) return false;
+              const rowDate = toISTDateStrFast(row.entry_time || row.in_time || row.created_at);
+              if (rowDate !== todayIST) return false;
               if (normalizeSiteLocation(row.location) !== targetLoc) return false;
               return (
                 normalizeCompactPlate(row.plate_number) === compact ||
@@ -1325,7 +1386,7 @@ export const LorryDataProvider = ({ children }) => {
 
     const fallback = checkLorryInsideStatus(plateNumber, targetLoc);
     return { ...fallback, verifiedFromDB: false };
-  }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus]);
+  }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus, todayIST]);
 
   // Calculate trip count today at target location in O(1) for intimating 2nd trip, 3rd trip
   const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
@@ -1426,6 +1487,7 @@ export const LorryDataProvider = ({ children }) => {
           error: `Duplicate active IN: Vehicle ${normPlate} is already marked inside ${targetLoc} locally.`
         };
       }
+      const offlineEntryIso = data.entryTime || new Date().toISOString();
       const pendingMov = normalizeMovementRecord({
         id: `offline_${clientOpId}`,
         client_op_id: clientOpId,
@@ -1434,7 +1496,8 @@ export const LorryDataProvider = ({ children }) => {
         compact_plate: compactPlate,
         location: targetLoc,
         entry_gate: targetLoc,
-        entry_time: data.entryTime || new Date().toISOString(),
+        entry_time: offlineEntryIso,
+        entry_ist_date: toISTDateStrFast(offlineEntryIso),
         exit_time: null,
         out_time: null,
         remarks: (data.remarks || data.entryNotes || '').trim(),
@@ -1467,7 +1530,8 @@ export const LorryDataProvider = ({ children }) => {
           team: (data.team || data.team_name || '').trim(),
           team_name: (data.team_name || data.team || '').trim(),
           team_id: data.team_id || '',
-          entryTime: data.entryTime || new Date().toISOString(),
+          entryTime: offlineEntryIso,
+          entry_ist_date: toISTDateStrFast(offlineEntryIso),
         }
       });
       upsertMovementInState(pendingMov);
@@ -1589,18 +1653,27 @@ export const LorryDataProvider = ({ children }) => {
     }
 
     try {
+      const payload = {};
+      if (updatedFields.plate_number !== undefined) payload.plate_number = updatedFields.plate_number;
+      if (updatedFields.remarks !== undefined || updatedFields.entry_notes !== undefined) {
+        payload.remarks = updatedFields.remarks !== undefined ? updatedFields.remarks : updatedFields.entry_notes;
+      }
+      if (updatedFields.entry_time !== undefined || updatedFields.in_time !== undefined) {
+        payload.in_time = updatedFields.entry_time !== undefined ? updatedFields.entry_time : updatedFields.in_time;
+      }
+      if (updatedFields.exit_time !== undefined || updatedFields.out_time !== undefined) {
+        payload.out_time = updatedFields.exit_time !== undefined ? updatedFields.exit_time : updatedFields.out_time;
+      }
+      if (updatedFields.team_name !== undefined) payload.team_name = updatedFields.team_name;
+      if (updatedFields.team_id !== undefined) payload.team_id = updatedFields.team_id;
+      if (updatedFields.location !== undefined && updatedFields.location !== '') {
+        payload.location = normalizeSiteLocation(updatedFields.location);
+      }
+
       const res = await apiFetch(`/api/movements/${movementId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          plate_number: updatedFields.plate_number,
-          remarks: updatedFields.remarks || updatedFields.entry_notes,
-          in_time: updatedFields.entry_time || updatedFields.in_time,
-          out_time: updatedFields.exit_time || updatedFields.out_time,
-          team_name: updatedFields.team_name,
-          team_id: updatedFields.team_id,
-          ...(updatedFields.location ? { location: normalizeSiteLocation(updatedFields.location) } : {})
-        })
+        body: JSON.stringify(payload)
       });
 
       const result = await res.json();
@@ -2194,8 +2267,8 @@ export const LorryDataProvider = ({ children }) => {
 
   // Deduplicated live + archived movements for historical reports, 7-day trend, and audit PDFs
   const historicalMovements = useMemo(
-    () => reconstructArchivedMovements(weeklySummaries, movements),
-    [weeklySummaries, movements]
+    () => reconstructArchivedMovements(weeklySummaries, movements, null, isAdmin ? null : allowedSites),
+    [weeklySummaries, movements, isAdmin, allowedSites]
   );
 
   // Lorries mock list for directory fallback
@@ -2224,7 +2297,7 @@ export const LorryDataProvider = ({ children }) => {
     activeLorries,
     activeLocation,
     setActiveLocation,
-    siteLocations: SITE_LOCATIONS,
+    siteLocations,
     allowedSites,
     canAccessAllSites,
     todayIST,
@@ -2235,6 +2308,7 @@ export const LorryDataProvider = ({ children }) => {
     stats,
     isLoading,
     isSyncing,
+    isInitialSyncPending,
     isHistoryLoading,
     historyProgress,
     syncStatus,
@@ -2285,6 +2359,7 @@ export const LorryDataProvider = ({ children }) => {
     activeLorries,
     activeLocation,
     setActiveLocation,
+    siteLocations,
     allowedSites,
     canAccessAllSites,
     todayIST,
@@ -2295,6 +2370,7 @@ export const LorryDataProvider = ({ children }) => {
     stats,
     isLoading,
     isSyncing,
+    isInitialSyncPending,
     isHistoryLoading,
     historyProgress,
     syncStatus,

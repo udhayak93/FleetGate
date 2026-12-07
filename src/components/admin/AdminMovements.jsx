@@ -35,6 +35,51 @@ import {
 
 const IST_OFFSET_MS = 19800000;
 
+const IST_ROW_DATETIME_FMT = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true
+});
+
+function formatMovementISTDisplay(raw) {
+  if (!raw) return '-';
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? '-' : IST_ROW_DATETIME_FMT.format(d);
+}
+
+/**
+ * Formats an ISO/Date value as YYYY-MM-DDTHH:mm in Asia/Kolkata (IST) for <input type="datetime-local">.
+ */
+function toISTDateTimeLocalValue(raw) {
+  if (!raw) return '';
+  const ms = typeof raw === 'number' ? raw : Date.parse(raw);
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  const hh = String(ist.getUTCHours()).padStart(2, '0');
+  const mm = String(ist.getUTCMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+/**
+ * Parses a YYYY-MM-DDTHH:mm string explicitly as Asia/Kolkata (+05:30) and returns an ISO UTC string.
+ */
+function parseISTDateTimeLocalToISO(dtLocal) {
+  if (!dtLocal || typeof dtLocal !== 'string') return null;
+  const trimmed = dtLocal.trim();
+  if (!trimmed) return null;
+  const withSeconds = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed) ? `${trimmed}:00+05:30` : `${trimmed}+05:30`;
+  const ms = Date.parse(withSeconds);
+  if (!isNaN(ms)) return new Date(ms).toISOString();
+  const fallback = new Date(trimmed);
+  return isNaN(fallback.getTime()) ? null : fallback.toISOString();
+}
+
 const getMovementISTDateFast = (m) => {
   if (m?._istDate) return m._istDate;
   const time = m?.entry_time || m?.in_time || m?.created_at;
@@ -90,8 +135,8 @@ const MovementTableRow = React.memo(({
   onStartEditMovement,
   onRequestDelete
 }) => {
-  const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
-  const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
+  const inTimeFormatted = formatMovementISTDisplay(mov.entry_time);
+  const outTimeFormatted = mov.exit_time ? formatMovementISTDisplay(mov.exit_time) : 'Pending';
   const isInside = mov.status === 'IN' && mov.is_active_inside;
   const tripNum = mov.trip_number || mov.visit_number || 1;
 
@@ -409,6 +454,8 @@ export const AdminMovements = ({
     team: 'Team 1',
     entryTime: '',
     exitTime: '',
+    initialEntryTime: '',
+    initialExitTime: '',
     remarks: '',
     status: 'IN'
   });
@@ -458,8 +505,8 @@ export const AdminMovements = ({
   const [draftRowTeam, setDraftRowTeam] = useState('');
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
-  // Reactive IST Date String for Today (auto-updates across midnight rollover)
-  const { todayIST } = useLorryData();
+  // Reactive IST Date String & configured site list
+  const { todayIST, siteLocations = ['Site A', 'Site B'] } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -534,20 +581,9 @@ export const AdminMovements = ({
         });
       }
     } else {
-      const onlyInsideSelected =
-        !isSelectAll &&
-        selectedStatuses.length > 0 &&
-        selectedStatuses.every(id => id === 'INSIDE' || id === 'LONG_STAY');
-
-      // Date Filter: strict original IN entry date unless explicitly filtering Inside Now / Long Stay
+      // Date Filter: strict original IN entry date (each operational day starts fresh with Inside Now = 0)
       if (dateFilterMode === 'TODAY') {
-        list = list.filter(m => {
-          const isOpenInside = Boolean(m.is_active_inside && m.status === 'IN');
-          if (onlyInsideSelected && isOpenInside) {
-            return true;
-          }
-          return getMovementISTDateFast(m) === todayIST;
-        });
+        list = list.filter(m => getMovementISTDateFast(m) === todayIST);
       } else if (dateFilterMode === 'CUSTOM' && customDate) {
         list = list.filter(m => getMovementISTDateFast(m) === customDate);
       }
@@ -691,12 +727,16 @@ export const AdminMovements = ({
   }, [assignMovementTeam, draftRowTeam, teams]);
 
   const handleStartEditMovement = useCallback((mov) => {
+    const istEntryLocal = toISTDateTimeLocalValue(mov.entry_time || mov.in_time);
+    const istExitLocal = toISTDateTimeLocalValue(mov.exit_time || mov.out_time);
     setEditingMovement(mov);
     setEditForm({
       plateNumber: mov.plate_number,
       team: mov.team_name || mov.team || 'Team 1',
-      entryTime: mov.entry_time ? mov.entry_time.slice(0, 16) : '',
-      exitTime: mov.exit_time ? mov.exit_time.slice(0, 16) : '',
+      entryTime: istEntryLocal,
+      exitTime: istExitLocal,
+      initialEntryTime: istEntryLocal,
+      initialExitTime: istExitLocal,
       remarks: mov.remarks || mov.entry_notes || '',
       status: mov.status || 'IN'
     });
@@ -940,7 +980,9 @@ export const AdminMovements = ({
 
     manualInLockRef.current = true;
     setIsSubmittingManualIn(true);
-    const entryTime = manualInForm.entryTime ? new Date(manualInForm.entryTime).toISOString() : new Date().toISOString();
+    const entryTime = manualInForm.entryTime
+      ? (parseISTDateTimeLocalToISO(manualInForm.entryTime) || new Date().toISOString())
+      : new Date().toISOString();
 
     try {
       const targetLoc = manualInForm.location || defaultManualLoc;
@@ -989,26 +1031,45 @@ export const AdminMovements = ({
     editLockRef.current = true;
     setIsSavingEdit(true);
 
-    const updates = {
-      plate_number: norm,
-      team: editForm.team,
-      team_name: editForm.team,
-      remarks: editForm.remarks.trim(),
-      entry_notes: editForm.remarks.trim()
-    };
-
-    if (editForm.entryTime) {
-      updates.entry_time = new Date(editForm.entryTime).toISOString();
+    const updates = {};
+    const origPlate = formatStrictLorryNumber(editingMovement.plate_number || '');
+    if (norm !== origPlate) {
+      updates.plate_number = norm;
     }
 
-    if (editForm.exitTime) {
-      updates.exit_time = new Date(editForm.exitTime).toISOString();
-      updates.status = 'OUT';
-      updates.is_active_inside = false;
-    } else if (editForm.status === 'IN') {
-      updates.exit_time = null;
-      updates.status = 'IN';
-      updates.is_active_inside = true;
+    const origTeam = editingMovement.team_name || editingMovement.team || 'Team 1';
+    if (editForm.team !== origTeam) {
+      updates.team = editForm.team;
+      updates.team_name = editForm.team;
+    }
+
+    const trimmedRemarks = editForm.remarks.trim();
+    const origRemarks = (editingMovement.remarks || editingMovement.entry_notes || '').trim();
+    if (trimmedRemarks !== origRemarks) {
+      updates.remarks = trimmedRemarks;
+      updates.entry_notes = trimmedRemarks;
+    }
+
+    // Preserve original IN/OUT timestamps unless the Admin explicitly modified them
+    if (editForm.entryTime && editForm.entryTime !== editForm.initialEntryTime) {
+      const nextEntryIso = parseISTDateTimeLocalToISO(editForm.entryTime);
+      if (nextEntryIso) updates.entry_time = nextEntryIso;
+    }
+
+    if (editForm.exitTime && editForm.exitTime !== editForm.initialExitTime) {
+      const nextExitIso = parseISTDateTimeLocalToISO(editForm.exitTime);
+      if (nextExitIso) {
+        updates.exit_time = nextExitIso;
+        updates.status = 'OUT';
+        updates.is_active_inside = false;
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      setIsSavingEdit(false);
+      editLockRef.current = false;
+      setEditingMovement(null);
+      return;
     }
 
     try {
@@ -1017,7 +1078,7 @@ export const AdminMovements = ({
         logAuditEvent({
           action: 'MOVEMENT_EDITED',
           target: norm,
-          details: `Admin edited movement #${editingMovement.id}. Team: ${editForm.team}, Status: ${updates.status}`
+          details: `Admin edited movement #${editingMovement.id}. Team: ${editForm.team}, Fields: ${Object.keys(updates).join(', ')}`
         });
         setEditingMovement(null);
         setDeleteSuccessMsg(`Movement record updated for ${norm}.`);
@@ -1847,8 +1908,9 @@ export const AdminMovements = ({
                     onChange={(e) => setManualInForm({ ...manualInForm, location: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                   >
-                    <option value="Site A">Site A</option>
-                    <option value="Site B">Site B</option>
+                    {(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B']).map(loc => (
+                      <option key={loc} value={loc}>{loc}</option>
+                    ))}
                   </CustomSelect>
                 </div>
               </div>

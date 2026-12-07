@@ -1,6 +1,5 @@
 // src/components/admin/AdminReports.jsx
 import React, { useState, useMemo } from 'react';
-import { format, subDays, startOfMonth } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { generateAdminCustomReportPDF } from '../../utils/adminPdfExport';
@@ -29,7 +28,7 @@ function getReportMovementISTDate(m) {
   return time ? getISTDateString(time) : '';
 }
 
-export const AdminReports = ({ movements = [], teams = [] }) => {
+export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Sites' }) => {
   const [rangePreset, setRangePreset] = useState('TODAY');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -52,19 +51,19 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
     } else if (rangePreset === 'YESTERDAY') {
       list = list.filter(m => getMovementISTDate(m) === yesterdayIST);
     } else if (rangePreset === '7_DAYS') {
-      const start = format(subDays(new Date(), 7), 'yyyy-MM-dd');
+      const start = getISTDateString(Date.now() - 7 * 86400000);
       list = list.filter(m => {
         const d = getMovementISTDate(m);
         return d >= start && d <= todayIST;
       });
     } else if (rangePreset === '30_DAYS') {
-      const start = format(subDays(new Date(), 30), 'yyyy-MM-dd');
+      const start = getISTDateString(Date.now() - 30 * 86400000);
       list = list.filter(m => {
         const d = getMovementISTDate(m);
         return d >= start && d <= todayIST;
       });
     } else if (rangePreset === 'THIS_MONTH') {
-      const start = format(startOfMonth(new Date()), 'yyyy-MM-dd');
+      const start = `${todayIST.slice(0, 7)}-01`;
       list = list.filter(m => {
         const d = getMovementISTDate(m);
         return d >= start && d <= todayIST;
@@ -106,8 +105,10 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
       if (m.entry_time) inCount++;
       if (m.exit_time || m.status === 'OUT') outCount++;
       if (m.is_active_inside && m.status === 'IN') {
-        insideNow++;
         pendingOut++;
+        if (getMovementISTDate(m) === todayIST) {
+          insideNow++;
+        }
       }
       if (m.entry_time && (m.exit_time || m.status === 'OUT')) {
         completed++;
@@ -162,8 +163,8 @@ export const AdminReports = ({ movements = [], teams = [] }) => {
 
   const handleExportPDF = async () => {
     await generateAdminCustomReportPDF({
-      title: 'GATE OPERATIONS & VEHICLE MOVEMENT AUDIT REPORT',
-      dateRangeStr: rangeDisplayStr,
+      title: `GATE OPERATIONS & VEHICLE MOVEMENT AUDIT REPORT (${siteLabel})`,
+      dateRangeStr: `${rangeDisplayStr} · ${siteLabel}`,
       stats: {
         totalRegisteredVehicles: totalRegisteredAllTime,
         ...reportStats

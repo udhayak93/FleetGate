@@ -28,6 +28,7 @@ export const AdminHeader = React.memo(({
   movements = [],
   onSelectVehicleHistory,
   locationFilter = 'ALL',
+  siteLocations = ['Site A', 'Site B'],
   onLocationFilterChange
 }) => {
   const { profile, logout } = useAuth();
@@ -117,8 +118,10 @@ export const AdminHeader = React.memo(({
               >
                 {[
                   { id: 'ALL', label: 'All Sites' },
-                  { id: 'Site A', label: 'Site A' },
-                  { id: 'Site B', label: 'Site B' }
+                  ...(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B']).map(loc => ({
+                    id: loc,
+                    label: loc
+                  }))
                 ].map((opt) => {
                   const isActive = locationFilter === opt.id;
                   return (

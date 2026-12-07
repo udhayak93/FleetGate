@@ -224,9 +224,12 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
   let totalIn = 0;
   let totalOut = 0;
   let pendingOut = 0;
+  const siteTotals = {};
 
   dayMovements.forEach(m => {
     totalIn++;
+    const loc = normalizeSiteName(m.location);
+    siteTotals[loc] = (siteTotals[loc] || 0) + 1;
     const hasExited = (m.exit_time || m.out_time) && m.status !== 'inside' && m.status !== 'IN' && !m.is_active_inside;
     if (hasExited) {
       totalOut++;
@@ -292,6 +295,7 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     pendingOut,
     multiTripVehiclesCount,
     insideNowCount,
+    siteTotals,
     tripCategories: {
       trips1,
       trips2,
@@ -316,20 +320,21 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
  * Calculate weekly report from movements for a week range (weekStart to weekEnd YYYY-MM-DD in IST)
  */
 export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, customTripTiers = null) {
-  // If not provided, calculate current week Monday to Sunday in IST
+  // Default to fixed Monday-to-Saturday (6 days) operational week in Asia/Kolkata (Sunday excluded)
   if (!weekStartStr || !weekEndStr) {
-    const today = new Date();
-    const currentIST = getISTDateString(today);
-    // Find Monday of current week
-    const d = new Date(currentIST);
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
-    const monday = new Date(d.setDate(diff));
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-
-    weekStartStr = getISTDateString(monday);
-    weekEndStr = getISTDateString(sunday);
+    const currentIST = getISTDateString(new Date());
+    const [y, m, d] = currentIST.split('-').map(Number);
+    const utcMid = Date.UTC(y, m - 1, d, 12, 0, 0);
+    const dow = new Date(utcMid).getUTCDay(); // Sun=0, Mon=1..Sat=6
+    const diffToMon = dow === 0 ? -6 : 1 - dow;
+    const monMs = utcMid + diffToMon * 86400000;
+    const satMs = monMs + 5 * 86400000;
+    const fmt = ms => {
+      const dt = new Date(ms);
+      return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    };
+    weekStartStr = fmt(monMs);
+    weekEndStr = fmt(satMs);
   }
 
   // Filter movements within week range in IST
@@ -338,13 +343,18 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     return dateStr >= weekStartStr && dateStr <= weekEndStr;
   });
 
-  // Generate 7-day array
+  // Generate exact Monday-to-Saturday (or explicit custom span up to 7 days) array cleanly in IST
   const dailyBreakdown = [];
-  const start = new Date(weekStartStr);
-  for (let i = 0; i < 7; i++) {
-    const cur = new Date(start);
-    cur.setDate(start.getDate() + i);
-    const dateStr = getISTDateString(cur);
+  const [sy, sm, sd] = weekStartStr.split('-').map(Number);
+  const [ey, em, ed] = weekEndStr.split('-').map(Number);
+  const startNoonMs = Date.UTC(sy, sm - 1, sd, 12, 0, 0);
+  const endNoonMs = Date.UTC(ey, em - 1, ed, 12, 0, 0);
+  const spanDays = Math.min(7, Math.max(1, Math.round((endNoonMs - startNoonMs) / 86400000) + 1));
+
+  for (let i = 0; i < spanDays; i++) {
+    const curMs = startNoonMs + i * 86400000;
+    const cur = new Date(curMs);
+    const dateStr = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
     const dayName = cur.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' });
 
     const dayReport = calculateDailyReport(weekMovements, dateStr, customTripTiers);
@@ -414,6 +424,11 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
 
   const totalUniqueVehicles = vehicleSummaries.length;
   const totalTrips = weekMovements.length;
+  const siteTotals = {};
+  weekMovements.forEach(m => {
+    const loc = normalizeSiteName(m.location);
+    siteTotals[loc] = (siteTotals[loc] || 0) + 1;
+  });
 
   return {
     weekStart: weekStartStr,
@@ -422,6 +437,7 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     displayEnd: formatISTDisplayDate(weekEndStr),
     totalUniqueVehicles,
     totalTrips,
+    siteTotals,
     dailyBreakdown,
     tripCategories: {
       trips1,
@@ -445,14 +461,40 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
  * non-destructively with live movements, preventing duplicate counting across live/archive
  * boundaries and across overlapping archived week snapshots.
  */
-export function reconstructArchivedMovements(weeklySummaries = [], liveMovements = [], locationFilter = null) {
-  const normFilter =
-    locationFilter && String(locationFilter).toUpperCase() !== 'ALL'
-      ? (String(locationFilter).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB' ? 'Site B' : 'Site A')
+export function normalizeSiteName(val) {
+  const trimmed = String(val || '').trim();
+  if (!trimmed) return 'Site A';
+  const raw = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
+  if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
+  return trimmed;
+}
+
+export function reconstructArchivedMovements(
+  weeklySummaries = [],
+  liveMovements = [],
+  locationFilter = null,
+  allowedSites = null
+) {
+  const allowedSet =
+    Array.isArray(allowedSites) && allowedSites.length > 0
+      ? new Set(allowedSites.map(normalizeSiteName))
       : null;
 
-  const baseLive = normFilter
-    ? (liveMovements || []).filter(m => (m.location || 'Site A') === normFilter)
+  let normFilter = null;
+  if (locationFilter && String(locationFilter).toUpperCase() !== 'ALL') {
+    normFilter = normalizeSiteName(locationFilter);
+  }
+
+  const matchesSiteScope = (loc) => {
+    const site = normalizeSiteName(loc);
+    if (allowedSet && !allowedSet.has(site)) return false;
+    if (normFilter && site !== normFilter) return false;
+    return true;
+  };
+
+  const baseLive = (normFilter || allowedSet)
+    ? (liveMovements || []).filter(m => matchesSiteScope(m?.location))
     : (liveMovements || []);
 
   if (!Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
@@ -461,7 +503,6 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
 
   const seenIds = new Set();
   const seenCompTimeKeys = new Set();
-  const liveCountByAllDates = new Map();
 
   for (let i = 0; i < (liveMovements || []).length; i++) {
     const m = liveMovements[i];
@@ -473,10 +514,6 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
     if (compact && !isNaN(ms)) {
       seenCompTimeKeys.add(`${compact}:${ms}`);
     }
-    const dStr = m._istDate || getISTDateString(rawIn);
-    if (dStr) {
-      liveCountByAllDates.set(dStr, (liveCountByAllDates.get(dStr) || 0) + 1);
-    }
   }
 
   // Process newest archived snapshots first so edited/re-generated weeks supersede stale legacy snapshots
@@ -487,40 +524,15 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
     return String(b?.week_end || '').localeCompare(String(a?.week_end || ''));
   });
 
-  // Compute expected total trips per date from the newest summary covering that date
-  const expectedCountByDate = new Map();
-  for (let w = 0; w < orderedSummaries.length; w++) {
-    const summary = orderedSummaries[w];
-    if (Array.isArray(summary?.daily_breakdown) && summary.daily_breakdown.length > 0) {
-      for (let i = 0; i < summary.daily_breakdown.length; i++) {
-        const d = summary.daily_breakdown[i];
-        if (d?.date && !expectedCountByDate.has(d.date)) {
-          expectedCountByDate.set(d.date, Number(d.totalTrips || 0));
-        }
-      }
-    } else if (Array.isArray(summary?.vehicle_summaries)) {
-      const localCounts = new Map();
-      for (let vIdx = 0; vIdx < summary.vehicle_summaries.length; vIdx++) {
-        const recs = summary.vehicle_summaries[vIdx]?.records || [];
-        for (let rIdx = 0; rIdx < recs.length; rIdx++) {
-          const entryRaw = recs[rIdx]?.entry_time || recs[rIdx]?.in_time;
-          const dStr = entryRaw ? getISTDateString(entryRaw) : '';
-          if (dStr) localCounts.set(dStr, (localCounts.get(dStr) || 0) + 1);
-        }
-      }
-      for (const [dStr, cnt] of localCounts.entries()) {
-        if (!expectedCountByDate.has(dStr)) expectedCountByDate.set(dStr, cnt);
-      }
-    }
-  }
-
-  const archivedCountAllDates = new Map();
+  const coveredDatesByNewerSnapshots = new Set();
   const archivedRows = [];
 
   for (let w = 0; w < orderedSummaries.length; w++) {
     const summary = orderedSummaries[w];
     const vehicles = summary?.vehicle_summaries;
     if (!Array.isArray(vehicles)) continue;
+
+    const datesInThisSnapshot = new Set();
 
     for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
       const v = vehicles[vIdx];
@@ -537,13 +549,11 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
         if (isNaN(ms)) continue;
 
         const dStr = getISTDateString(ms);
-        const liveForDate = liveCountByAllDates.get(dStr) || 0;
-        const archForDate = archivedCountAllDates.get(dStr) || 0;
-        const expectedForDate = expectedCountByDate.get(dStr);
         // Do not inject stale pre-edit records from older overlapping weekly snapshots
-        if (dStr && expectedForDate !== undefined && (liveForDate + archForDate) >= expectedForDate) {
+        if (dStr && coveredDatesByNewerSnapshots.has(dStr)) {
           continue;
         }
+        if (dStr) datesInThisSnapshot.add(dStr);
 
         const key = compact ? `${compact}:${ms}` : null;
         if ((rec.id && seenIds.has(rec.id)) || (key && seenCompTimeKeys.has(key))) {
@@ -551,14 +561,9 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
         }
         if (rec.id) seenIds.add(rec.id);
         if (key) seenCompTimeKeys.add(key);
-        if (dStr) {
-          archivedCountAllDates.set(dStr, archForDate + 1);
-        }
 
-        const recLoc = String(rec.location || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '') === 'SITEB'
-          ? 'Site B'
-          : 'Site A';
-        if (normFilter && recLoc !== normFilter) continue;
+        const recLoc = normalizeSiteName(rec.location);
+        if (!matchesSiteScope(recLoc)) continue;
 
         const exitRaw = rec.exit_time || rec.out_time || null;
         const hasExited = Boolean(exitRaw) && rec.status !== 'inside' && rec.status !== 'IN' && rec.is_active_inside !== true;
@@ -587,10 +592,22 @@ export function reconstructArchivedMovements(weeklySummaries = [], liveMovements
           exit_notes: rec.exit_remarks || '',
           _istDate: dStr,
           _istHour: hr,
+          _entryMs: ms,
           is_archived: true
         });
       }
     }
+
+    // Also mark any dates listed in daily_breakdown of this snapshot as covered for older snapshots
+    if (Array.isArray(summary?.daily_breakdown)) {
+      for (let dIdx = 0; dIdx < summary.daily_breakdown.length; dIdx++) {
+        const dObj = summary.daily_breakdown[dIdx];
+        if (dObj?.date && Number(dObj.totalTrips || 0) > 0) {
+          datesInThisSnapshot.add(dObj.date);
+        }
+      }
+    }
+    datesInThisSnapshot.forEach(d => coveredDatesByNewerSnapshots.add(d));
   }
 
   return archivedRows.length > 0 ? [...baseLive, ...archivedRows] : baseLive;

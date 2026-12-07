@@ -84,13 +84,14 @@ export const AuthProvider = ({ children }) => {
     if (!authToken || !profile?.id || profile?.role !== 'admin') return;
     refreshStaffList();
 
-    // Only connect SSE when running against local/self-hosted Node server (serverless Vercel closes streams)
     const isLocalHost =
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-    let eventSource = null;
     let pollInterval = null;
+    const handleStaffSyncEvent = () => {
+      refreshStaffList();
+    };
 
     const startAdminPoll = () => {
       if (pollInterval || profile?.role !== 'admin') return;
@@ -100,33 +101,17 @@ export const AuthProvider = ({ children }) => {
       }, 30000);
     };
 
-    if (isLocalHost) {
-      try {
-        eventSource = new EventSource(apiUrl(`/api/events?token=${encodeURIComponent(authToken)}`));
-        eventSource.onmessage = (e) => {
-          try {
-            const msg = JSON.parse(e.data);
-            if (msg.event === 'staff_update' || msg.event === 'SYNC') {
-              refreshStaffList();
-            }
-          } catch (_) {}
-        };
-        eventSource.onerror = () => {
-          if (eventSource) {
-            eventSource.close();
-            eventSource = null;
-          }
-          startAdminPoll();
-        };
-      } catch (_) {
-        startAdminPoll();
-      }
-    } else {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('fleetgate_staff_sync', handleStaffSyncEvent);
+    }
+    if (!isLocalHost) {
       startAdminPoll();
     }
 
     return () => {
-      if (eventSource) eventSource.close();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('fleetgate_staff_sync', handleStaffSyncEvent);
+      }
       if (pollInterval) clearInterval(pollInterval);
     };
   }, [authToken, profile?.role, refreshStaffList]);

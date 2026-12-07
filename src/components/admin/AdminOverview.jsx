@@ -1,5 +1,5 @@
 // src/components/admin/AdminOverview.jsx
-import React, { useState, useMemo, useEffect, useRef, memo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, memo, Suspense, lazy } from 'react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { 
   Calendar, 
@@ -19,6 +19,8 @@ import {
 import { formatISTDisplayDate, getISTDateString, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { useLorryData } from '../../context/LorryDataContext';
 
+const HourlyLorryComparison = lazy(() => import('./HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
+
 function formatMovementISTDate(m) {
   if (m?._istDate) return m._istDate;
   const time = m?.entry_time || m?.in_time || m?.created_at;
@@ -31,8 +33,10 @@ function getFastCompactPlate(m) {
 
 export const AdminOverview = memo(({ 
   movements = [], 
+  historicalMovements = null,
   weeklySummaries = [],
   locationFilter = 'ALL',
+  allowedSites = null,
   teams = [],
   onNavigateToMovements,
   onSelectVehicleHistory,
@@ -47,9 +51,11 @@ export const AdminOverview = memo(({
   hideThroughputTrend = false,
   hideTripFrequency = false,
   hideShiftDuty = false,
+  hideHourlyComparison = false,
   selectedDate = null,
   isHistoryLoading = false,
-  historyProgress = null
+  historyProgress = null,
+  isInitialSyncPending = false
 }) => {
   // Current IST Date strings synced reactively across IST midnight rollover
   const { todayIST, yesterdayIST } = useLorryData();
@@ -118,46 +124,46 @@ export const AdminOverview = memo(({
   // Filter movements according to selected date range preset
   const filteredMovements = useMemo(() => {
     if (dateRangePreset === 'ALL') {
-      return movements;
+      return analyticsSourceMovements;
     }
     if (dateRangePreset === 'TODAY') {
       return movements.filter(m => formatMovementISTDate(m) === todayIST);
     }
     if (dateRangePreset === 'YESTERDAY') {
-      return movements.filter(m => formatMovementISTDate(m) === yesterdayIST);
+      return analyticsSourceMovements.filter(m => formatMovementISTDate(m) === yesterdayIST);
     }
     if (dateRangePreset === 'PARTICULAR_DATE' && particularDate) {
-      return movements.filter(m => formatMovementISTDate(m) === particularDate);
+      return analyticsSourceMovements.filter(m => formatMovementISTDate(m) === particularDate);
     }
     if (dateRangePreset === '7_DAYS') {
       const sevenDaysAgo = getISTDateString(Date.now() - 7 * 86400000);
-      return movements.filter(m => {
+      return analyticsSourceMovements.filter(m => {
         const d = formatMovementISTDate(m);
         return d >= sevenDaysAgo && d <= todayIST;
       });
     }
     if (dateRangePreset === '30_DAYS') {
       const thirtyDaysAgo = getISTDateString(Date.now() - 30 * 86400000);
-      return movements.filter(m => {
+      return analyticsSourceMovements.filter(m => {
         const d = formatMovementISTDate(m);
         return d >= thirtyDaysAgo && d <= todayIST;
       });
     }
     if (dateRangePreset === 'THIS_MONTH') {
       const monthStart = `${todayIST.slice(0, 7)}-01`;
-      return movements.filter(m => {
+      return analyticsSourceMovements.filter(m => {
         const d = formatMovementISTDate(m);
         return d >= monthStart && d <= todayIST;
       });
     }
     if (dateRangePreset === 'CUSTOM' && customStartDate && customEndDate) {
-      return movements.filter(m => {
+      return analyticsSourceMovements.filter(m => {
         const d = formatMovementISTDate(m);
         return d >= customStartDate && d <= customEndDate;
       });
     }
     return movements.filter(m => formatMovementISTDate(m) === todayIST);
-  }, [movements, dateRangePreset, particularDate, customStartDate, customEndDate, todayIST, yesterdayIST]);
+  }, [movements, analyticsSourceMovements, dateRangePreset, particularDate, customStartDate, customEndDate, todayIST, yesterdayIST]);
 
   // Single-pass computation for KPI stats, trip distribution, and team performance
   const { stats, tripDistribution, teamPerformance, overstayVehicles } = useMemo(() => {
@@ -171,10 +177,10 @@ export const AdminOverview = memo(({
     const nowMs = Date.now();
     const fourHoursMs = 4 * 3600000;
 
-    // Inside now & overstay across live movements
+    // Inside now & overstay scoped strictly to today's operational IST date (fresh daily reset at 12:00 AM IST)
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
-      if (m.is_active_inside && m.status === 'IN') {
+      if (m.is_active_inside && m.status === 'IN' && formatMovementISTDate(m) === todayIST) {
         insideNow++;
         pendingOut++;
         if (m.entry_time) {
@@ -252,6 +258,21 @@ export const AdminOverview = memo(({
     isHistoryLoading &&
     dateRangePreset !== 'TODAY';
 
+  // Reuse pre-merged historicalMovements when provided to avoid duplicate archive reconstruction
+  const overviewHistoricalMovements = useMemo(() => {
+    if (Array.isArray(historicalMovements)) return historicalMovements;
+    if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
+      return reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
+    }
+    return movements;
+  }, [historicalMovements, weeklySummaries, movements, locationFilter, allowedSites]);
+
+  // Date-filtered metrics respect archived records when querying historical presets/dates
+  const analyticsSourceMovements = useMemo(() => {
+    if (dateRangePreset === 'TODAY') return movements;
+    return overviewHistoricalMovements;
+  }, [dateRangePreset, movements, overviewHistoricalMovements]);
+
   return (
     <div className="space-y-6 animate-fadeIn">
       
@@ -260,8 +281,12 @@ export const AdminOverview = memo(({
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2 flex-wrap gap-y-1">
             <span>Executive Operations Dashboard</span>
-            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 whitespace-nowrap shrink-0">
-              Live IST Sync
+            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
+              isInitialSyncPending
+                ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800'
+                : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+            }`}>
+              {isInitialSyncPending ? 'Cached · Verifying Cloud...' : 'Live IST Sync'}
             </span>
             {showHistorySyncBadge && (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap shrink-0">
@@ -527,8 +552,10 @@ export const AdminOverview = memo(({
           {!hideThroughputTrend && (
             <ThroughputTrend7Days
               movements={movements}
+              historicalMovements={overviewHistoricalMovements}
               weeklySummaries={weeklySummaries}
               locationFilter={locationFilter}
+              allowedSites={allowedSites}
               selectedDate={
                 dateRangePreset === 'PARTICULAR_DATE'
                   ? particularDate
@@ -685,6 +712,13 @@ export const AdminOverview = memo(({
         </div>
       )}
 
+      {/* ── HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART) ── */}
+      {!hideHourlyComparison && (
+        <Suspense fallback={null}>
+          <HourlyLorryComparison movements={overviewHistoricalMovements} />
+        </Suspense>
+      )}
+
     </div>
   );
 });
@@ -709,43 +743,81 @@ const IST_SHORT_DAY_FMT = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata'
 });
 
-export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = [], locationFilter = 'ALL', onSelectDate, selectedDate = null, className = '' }) => {
+export function getCurrentMonToSatDatesIST(todayStr) {
+  const baseStr = /^\d{4}-\d{2}-\d{2}$/.test(todayStr || '') ? todayStr : getISTDateString(Date.now());
+  const [y, m, d] = baseStr.split('-').map(Number);
+  const utcMid = Date.UTC(y, m - 1, d, 12, 0, 0);
+  const dow = new Date(utcMid).getUTCDay(); // Sun=0, Mon=1..Sat=6
+  const diffToMon = dow === 0 ? -6 : 1 - dow;
+  const monMs = utcMid + diffToMon * 86400000;
+  const dates = [];
+  for (let i = 0; i < 6; i++) {
+    const dt = new Date(monMs + i * 86400000);
+    dates.push(
+      `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+    );
+  }
+  return dates;
+}
+
+export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements = null, weeklySummaries = [], locationFilter = 'ALL', allowedSites = null, onSelectDate, selectedDate = null, className = '' }) => {
   const { todayIST } = useLorryData();
-  const combinedSourceMovements = useMemo(
-    () => (Array.isArray(weeklySummaries) && weeklySummaries.length > 0
-      ? reconstructArchivedMovements(weeklySummaries, movements, locationFilter)
-      : movements),
-    [weeklySummaries, movements, locationFilter]
-  );
+  const combinedSourceMovements = useMemo(() => {
+    if (Array.isArray(historicalMovements)) return historicalMovements;
+    if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
+      return reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
+    }
+    return movements;
+  }, [historicalMovements, weeklySummaries, movements, locationFilter, allowedSites]);
 
   const trend7Days = useMemo(() => {
     const days = [];
     const bucketMap = new Map();
-    const nowMs = Date.now();
-    for (let i = 6; i >= 0; i--) {
-      const dateStr = getISTDateString(nowMs - i * 86400000);
+    const monToSatDates = getCurrentMonToSatDatesIST(todayIST);
+    for (let i = 0; i < monToSatDates.length; i++) {
+      const dateStr = monToSatDates[i];
       const istNoon = new Date(`${dateStr}T12:00:00+05:30`);
       const label = `${IST_WEEKDAY_FMT.format(istNoon)}, ${IST_SHORT_DAY_FMT.format(istNoon)}`;
-      const barColorClass = THROUGHPUT_BAR_COLORS[(6 - i) % THROUGHPUT_BAR_COLORS.length];
+      const barColorClass = THROUGHPUT_BAR_COLORS[i % THROUGHPUT_BAR_COLORS.length];
       const entry = { dateStr, label, trips: 0, plates: new Set(), legacyUniqueLorries: 0, barColorClass };
       bucketMap.set(dateStr, entry);
       days.push(entry);
     }
 
-    // Single O(N) pass across deduplicated live + archived movements
+    // Single O(N) pass across deduplicated Mon-Sat movements in current operational week (Sunday excluded)
+    const seenIds = new Set();
+    const seenCompKeys = new Set();
     for (let j = 0; j < combinedSourceMovements.length; j++) {
       const m = combinedSourceMovements[j];
+      if (!m) continue;
       const dStr = formatMovementISTDate(m);
       const bucket = dStr ? bucketMap.get(dStr) : null;
-      if (bucket) {
-        bucket.trips += 1;
+      if (!bucket) continue;
+
+      if (m.id) {
+        if (seenIds.has(m.id)) continue;
+        seenIds.add(m.id);
+      } else {
         const p = getFastCompactPlate(m);
-        if (p) bucket.plates.add(p);
+        const rawIn = m.entry_time || m.in_time || m.created_at;
+        const ms = rawIn ? (typeof rawIn === 'number' ? rawIn : Date.parse(rawIn)) : NaN;
+        if (p && !isNaN(ms)) {
+          const ck = `${p}:${ms}`;
+          if (seenCompKeys.has(ck)) continue;
+          seenCompKeys.add(ck);
+        }
       }
+
+      bucket.trips += 1;
+      const p = getFastCompactPlate(m);
+      if (p) bucket.plates.add(p);
     }
 
-    // Legacy fallback: if a pre-upgrade weekly summary has daily_breakdown counts for a purged date with no reconstructed records
-    if ((!locationFilter || locationFilter === 'ALL') && Array.isArray(weeklySummaries)) {
+    // Legacy fallback: only for All Sites when a pre-upgrade weekly summary holds counts for missing rows
+    const isUnfilteredAll =
+      (!locationFilter || locationFilter === 'ALL') &&
+      (!Array.isArray(allowedSites) || allowedSites.length > 1);
+    if (isUnfilteredAll && Array.isArray(weeklySummaries)) {
       for (let w = 0; w < weeklySummaries.length; w++) {
         const dbList = weeklySummaries[w]?.daily_breakdown;
         if (!Array.isArray(dbList)) continue;
@@ -767,7 +839,7 @@ export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = []
       uniqueLorries: plates.size > 0 ? plates.size : legacyUniqueLorries,
       barColorClass
     }));
-  }, [combinedSourceMovements, weeklySummaries, locationFilter, todayIST]);
+  }, [combinedSourceMovements, weeklySummaries, locationFilter, allowedSites, todayIST]);
 
   const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
 
@@ -780,7 +852,7 @@ export const ThroughputTrend7Days = memo(({ movements = [], weeklySummaries = []
             <span>7-Day Throughput Trend</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Daily trip counts vs unique lorries over the last week.
+            Monday to Saturday operational trips vs unique lorries (Sunday excluded · IST).
           </p>
         </div>
         <span className="text-xs font-mono font-bold text-slate-500">

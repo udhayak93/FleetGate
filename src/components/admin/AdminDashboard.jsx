@@ -31,9 +31,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     movements,
     weeklySummaries = [],
     historicalMovements = [],
+    siteLocations = ['Site A', 'Site B'],
     teams,
     states,
     isLoading,
+    isSyncing,
+    isInitialSyncPending,
     isHistoryLoading,
     historyProgress,
     recordEntry,
@@ -101,6 +104,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
         onOpenStaffView={onOpenStaffView}
         movements={filteredLocationMovements}
         locationFilter={locationFilter}
+        siteLocations={siteLocations}
         onLocationFilterChange={setLocationFilter}
         onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
       />
@@ -112,11 +116,13 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {activeTab === 'overview' && (
             <AdminOverview
               movements={filteredLocationMovements}
+              historicalMovements={filteredHistoricalMovements}
               weeklySummaries={weeklySummaries}
               locationFilter={locationFilter}
               teams={teams}
               isHistoryLoading={isHistoryLoading}
               historyProgress={historyProgress}
+              isInitialSyncPending={isInitialSyncPending}
               onNavigateToMovements={() => {
                 setMovementsDateFilter(null);
                 setActiveTab('movements');
@@ -176,6 +182,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             <AdminReports
               movements={filteredHistoricalMovements}
               teams={teams}
+              siteLabel={locationFilter === 'ALL' ? 'All Sites' : locationFilter}
             />
           )}
 

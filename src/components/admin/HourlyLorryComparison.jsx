@@ -1,12 +1,12 @@
 import React, { useState, useMemo, useRef, useEffect, memo } from 'react';
 import { BarChart3, Calendar, ArrowLeftRight } from 'lucide-react';
-import { formatISTDisplayDate, getISTHour } from '../../utils/reportCalculator';
+import { formatISTDisplayDate, getISTDateString, getISTHour } from '../../utils/reportCalculator';
 import { useLorryData } from '../../context/LorryDataContext';
 
 const START_HOUR = 5;  // 5 AM
 const END_HOUR = 19;   // 7 PM
-const Y_AXIS_MAX = 40;
-const Y_AXIS_TICKS = [40, 35, 30, 25, 20, 15, 10, 5, 0];
+const DEFAULT_Y_AXIS_MAX = 40;
+const DEFAULT_Y_AXIS_TICKS = [40, 35, 30, 25, 20, 15, 10, 5, 0];
 
 const HOUR_SLOTS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, idx) => {
   const h = START_HOUR + idx;
@@ -24,23 +24,48 @@ const HOUR_SLOT_BY_HOUR = new Map(HOUR_SLOTS.map(slot => [slot.hour, slot]));
 
 /**
  * Compute hourly IN-time counts (5 AM to 7 PM IST) for two selected dates in a single O(N) pass.
+ * Deduplicates by movement ID / plate+timestamp while counting every valid repeated IN visit once.
  */
 export function computeHourlyComparisonData(movements = [], dateA, dateB) {
   const countsA = new Array(24).fill(0);
   const countsB = new Array(24).fill(0);
+  let allDayTotalA = 0;
+  let allDayTotalB = 0;
 
   if (Array.isArray(movements) && (dateA || dateB)) {
+    const seenIds = new Set();
+    const seenKeys = new Set();
+
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
-      const rawIn = m?.entry_time || m?.in_time || m?.created_at;
-      const istDate = m?._istDate || (rawIn ? getISTDateString(rawIn) : '');
+      if (!m) continue;
+      const rawIn = m.entry_time || m.in_time || m.created_at;
+      if (!rawIn) continue;
+
+      const istDate = m._istDate || getISTDateString(rawIn);
       if (!istDate) continue;
 
       const matchA = Boolean(dateA && istDate === dateA);
       const matchB = Boolean(dateB && istDate === dateB);
       if (!matchA && !matchB) continue;
 
-      const hr = typeof m?._istHour === 'number' && m._istHour >= 0
+      if (m.id) {
+        if (seenIds.has(m.id)) continue;
+        seenIds.add(m.id);
+      } else {
+        const ms = typeof m._entryMs === 'number' && m._entryMs > 0 ? m._entryMs : Date.parse(rawIn);
+        const plateKey = m.compact_plate || String(m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const compositeKey = plateKey && !isNaN(ms) ? `${plateKey}:${ms}` : null;
+        if (compositeKey) {
+          if (seenKeys.has(compositeKey)) continue;
+          seenKeys.add(compositeKey);
+        }
+      }
+
+      if (matchA) allDayTotalA += 1;
+      if (matchB) allDayTotalB += 1;
+
+      const hr = typeof m._istHour === 'number' && m._istHour >= 0
         ? m._istHour
         : getISTHour(rawIn);
       if (hr < START_HOUR || hr > END_HOUR) continue;
@@ -77,11 +102,22 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
     };
   });
 
+  const highestBar = Math.max(peakValA, peakValB);
+  const scaleMax = highestBar <= DEFAULT_Y_AXIS_MAX
+    ? DEFAULT_Y_AXIS_MAX
+    : Math.ceil(highestBar / 10) * 10;
+  const yTicks = scaleMax === DEFAULT_Y_AXIS_MAX
+    ? DEFAULT_Y_AXIS_TICKS
+    : Array.from({ length: 9 }, (_, idx) => Math.round(((8 - idx) / 8) * scaleMax));
+
   return {
     hours,
     totalA,
     totalB,
-    scaleMax: Y_AXIS_MAX,
+    allDayTotalA,
+    allDayTotalB,
+    scaleMax,
+    yTicks,
     peakHourA,
     peakValA,
     peakHourB,
@@ -225,6 +261,11 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
             <span className="font-bold text-emerald-700 dark:text-emerald-300">{displayDateA}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalA} IN</span>
+            {data.allDayTotalA > data.totalA && (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                (24h: {data.allDayTotalA})
+              </span>
+            )}
             {peakSlotA && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
                 (Peak {peakSlotA.shortLabel}: {data.peakValA})
@@ -236,6 +277,11 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
             <span className="font-bold text-blue-700 dark:text-blue-300">{displayDateB}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalB} IN</span>
+            {data.allDayTotalB > data.totalB && (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                (24h: {data.allDayTotalB})
+              </span>
+            )}
             {peakSlotB && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
                 (Peak {peakSlotB.shortLabel}: {data.peakValB})
@@ -266,14 +312,14 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
         </div>
       </div>
 
-      {/* Grouped Bar Chart Canvas (X: 5 AM – 7 PM, Y: 0 – 40 step 5) */}
+      {/* Grouped Bar Chart Canvas (X: 5 AM – 7 PM, Y: 0 – scaleMax) */}
       <div className="mt-4 overflow-x-auto pb-1">
         <div className="min-w-[660px] pt-4">
           <div className="flex items-stretch">
-            {/* Y-Axis Scale Column (0 to 40, interval 5) */}
+            {/* Y-Axis Scale Column */}
             <div className="w-9 pr-2 h-60 relative text-right text-[10px] font-mono font-semibold text-slate-400 dark:text-slate-500 select-none shrink-0">
-              {Y_AXIS_TICKS.map((tick) => {
-                const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+              {data.yTicks.map((tick) => {
+                const topPct = ((data.scaleMax - tick) / data.scaleMax) * 100;
                 return (
                   <span
                     key={tick}
@@ -289,9 +335,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             {/* Plot Area + Exact Interval Gridlines */}
             <div className="flex-1 flex flex-col">
               <div className="relative h-60 border-b border-l border-slate-200 dark:border-slate-700/80 flex items-end justify-between gap-1.5 px-2">
-                {/* Horizontal Dashed Gridlines at intervals of 5 (5..40) */}
-                {Y_AXIS_TICKS.filter(t => t > 0).map((tick) => {
-                  const topPct = ((Y_AXIS_MAX - tick) / Y_AXIS_MAX) * 100;
+                {/* Horizontal Dashed Gridlines */}
+                {data.yTicks.filter(t => t > 0).map((tick) => {
+                  const topPct = ((data.scaleMax - tick) / data.scaleMax) * 100;
                   return (
                     <div
                       key={tick}
@@ -302,8 +348,8 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                 })}
 
                 {data.hours.map((slot) => {
-                  const pctA = Math.min(100, (slot.countA / Y_AXIS_MAX) * 100);
-                  const pctB = Math.min(100, (slot.countB / Y_AXIS_MAX) * 100);
+                  const pctA = Math.min(100, (slot.countA / data.scaleMax) * 100);
+                  const pctB = Math.min(100, (slot.countB / data.scaleMax) * 100);
                   const isHovered = hoveredHour === slot.hour;
 
                   return (

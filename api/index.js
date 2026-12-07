@@ -357,14 +357,20 @@ function normalizeVehicle(v) {
 }
 
 function normalizeLocation(val) {
-  const raw = String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2' ? 'Site B' : 'Site A';
+  const trimmed = String(val || '').trim();
+  if (!trimmed) return 'Site A';
+  const raw = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
+  if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
+  return trimmed;
 }
 
 function buildLocationFilter(loc) {
   const normalized = normalizeLocation(loc);
-  if (normalized === 'Site B') return { location: 'Site B' };
-  return { $or: [{ location: 'Site A' }, { location: { $exists: false } }, { location: null }, { location: '' }] };
+  if (normalized === 'Site A') {
+    return { $or: [{ location: 'Site A' }, { location: { $exists: false } }, { location: null }, { location: '' }] };
+  }
+  return { location: normalized };
 }
 
 function isMovementActiveInside(doc) {
@@ -393,33 +399,69 @@ const ACTIVE_INSIDE_DB_FILTER = {
   ]
 };
 
-async function findActiveInsideMovement(col, rawPlate, location = null) {
+function getISTDayUtcBounds(istDateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(istDateStr || '')) return null;
+  const startUtc = new Date(`${istDateStr}T00:00:00.000+05:30`);
+  if (isNaN(startUtc.getTime())) return null;
+  const endUtc = new Date(startUtc.getTime() + 24 * 60 * 60 * 1000);
+  return { startUtc, endUtc };
+}
+
+function buildActiveInsideDateFilter(istDateStr) {
+  const bounds = getISTDayUtcBounds(istDateStr);
+  if (!bounds) return ACTIVE_INSIDE_DB_FILTER;
+  const { startUtc, endUtc } = bounds;
+  return {
+    $and: [
+      ACTIVE_INSIDE_DB_FILTER,
+      {
+        $or: [
+          { entry_ist_date: istDateStr },
+          { entry_time: { $gte: startUtc, $lt: endUtc } },
+          { entry_time: null, in_time: { $gte: startUtc, $lt: endUtc } },
+          { entry_time: { $exists: false }, in_time: { $gte: startUtc, $lt: endUtc } },
+          { entry_time: null, in_time: null, created_at: { $gte: startUtc, $lt: endUtc } }
+        ]
+      }
+    ]
+  };
+}
+
+async function findActiveInsideMovement(col, rawPlate, location = null, operationalDateIST = getISTDateStr(new Date())) {
   const compactPlate = normalizeVehicle(rawPlate);
   if (!compactPlate || compactPlate.length <= 2) return null;
 
+  const targetDateIST = operationalDateIST === null ? null : (operationalDateIST || getISTDateStr(new Date()));
+  const matchesOperationalDate = (doc) => {
+    if (!targetDateIST) return true;
+    const dStr = doc?.entry_ist_date || getISTDateStr(doc?.entry_time || doc?.in_time || doc?.created_at);
+    return dStr === targetDateIST;
+  };
+
+  const activeFilter = targetDateIST ? buildActiveInsideDateFilter(targetDateIST) : ACTIVE_INSIDE_DB_FILTER;
   const normalizedLoc = location ? normalizeLocation(location) : null;
   const baseAnd = [
-    ACTIVE_INSIDE_DB_FILTER,
+    activeFilter,
     { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
   ];
   if (normalizedLoc) {
     baseAnd.push(buildLocationFilter(normalizedLoc));
   }
 
-  // Fast indexed lookup by compact_plate / location first
+  // Fast indexed lookup by compact_plate / location / operational IST date first
   const indexedMatches = await col
     .find({ $and: baseAnd })
     .sort({ entry_time: -1 })
-    .limit(5)
+    .limit(10)
     .toArray();
-  const validIndexed = indexedMatches.find(isMovementActiveInside);
+  const validIndexed = indexedMatches.find(doc => isMovementActiveInside(doc) && matchesOperationalDate(doc));
   if (validIndexed) return validIndexed;
 
   if (!hasLegacyMissingCompactPlate) return null;
 
   // Legacy fallback only when active records missing normalized compact_plate exist
   const legacyAnd = [
-    ACTIVE_INSIDE_DB_FILTER,
+    activeFilter,
     { compact_plate: { $exists: false } }
   ];
   if (normalizedLoc) {
@@ -432,7 +474,7 @@ async function findActiveInsideMovement(col, rawPlate, location = null) {
     .toArray();
   return (
     legacyActive.find(doc => {
-      if (!isMovementActiveInside(doc)) return false;
+      if (!isMovementActiveInside(doc) || !matchesOperationalDate(doc)) return false;
       if (normalizedLoc && normalizeLocation(doc.location) !== normalizedLoc) return false;
       return (
         normalizeVehicle(doc.plate_number) === compactPlate ||
@@ -508,14 +550,14 @@ function serializeStaffDoc(doc) {
 function getISTWeekRange(dStr) {
   const [y, m, d] = String(dStr || '').split('-').map(Number);
   if (!y || !m || !d) return null;
-  const utcDay = new Date(Date.UTC(y, m - 1, d));
+  const utcDay = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   const dow = utcDay.getUTCDay();
   const diffToMon = dow === 0 ? -6 : 1 - dow;
   const mon = new Date(utcDay.getTime() + diffToMon * 86400000);
-  const sun = new Date(mon.getTime() + 6 * 86400000);
+  const sat = new Date(mon.getTime() + 5 * 86400000);
   const fmt = dt => `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
   const start = fmt(mon);
-  const end = fmt(sun);
+  const end = fmt(sat);
   return { start, end, id: `WEEK_${start}_${end}` };
 }
 
@@ -575,11 +617,16 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
   });
 
   const dailyBreakdown = [];
-  const startUtcMs = Date.parse(`${weekStartStr}T00:00:00.000Z`);
-  for (let i = 0; i < 7; i++) {
+  const [sy, sm, sd] = String(weekStartStr).split('-').map(Number);
+  const [ey, em, ed] = String(weekEndStr).split('-').map(Number);
+  const startUtcMs = Date.UTC(sy, sm - 1, sd, 12, 0, 0);
+  const endUtcMs = Date.UTC(ey, em - 1, ed, 12, 0, 0);
+  const spanDays = Math.min(7, Math.max(1, Math.round((endUtcMs - startUtcMs) / 86400000) + 1));
+
+  for (let i = 0; i < spanDays; i++) {
     const curUtc = new Date(startUtcMs + i * 86400000);
     const curStr = `${curUtc.getUTCFullYear()}-${String(curUtc.getUTCMonth() + 1).padStart(2, '0')}-${String(curUtc.getUTCDate()).padStart(2, '0')}`;
-    const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${curStr}T00:00:00+05:30`));
+    const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(`${curStr}T12:00:00+05:30`));
 
     const dayMovs = weekMovements.filter(m => getISTDateStr(m.entry_time || m.in_time || m.created_at) === curStr);
     const vMap = {};
@@ -667,6 +714,12 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
     else if (v.total_trips >= 5) trips5Plus++;
   });
 
+  const siteCounts = {};
+  weekMovements.forEach(m => {
+    const loc = normalizeLocation(m.location);
+    siteCounts[loc] = (siteCounts[loc] || 0) + 1;
+  });
+
   return {
     week_id: `WEEK_${weekStartStr}_${weekEndStr}`,
     week_start: weekStartStr,
@@ -675,6 +728,7 @@ function computeWeeklySummaryData(weekStartStr, weekEndStr, rawMovements) {
     display_end: formatISTDisplay(`${weekEndStr}T00:00:00+05:30`),
     total_unique_vehicles: vehicleSummaries.length,
     total_trips: weekMovements.length,
+    site_counts: siteCounts,
     trip_categories: { trips1, trips2, trips3, trips4, trips5Plus },
     daily_breakdown: dailyBreakdown,
     vehicle_summaries: vehicleSummaries,
@@ -687,12 +741,9 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
     lastMaintenanceTime = new Date().toISOString();
     const now = new Date();
     const todayIST = getISTDateStr(now);
-    const cutoffDateObj = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const cutoffIST = getISTDateStr(cutoffDateObj);
-    const cutoffUtc = new Date(`${cutoffIST}T00:00:00+05:30`);
-
     const allMovements = await movementsCol.find({}).toArray();
 
+    // Archive completed Monday-Saturday operational weeks non-destructively (ZERO DATA LOSS: never delete old records)
     const weeksToArchive = new Map();
     for (const m of allMovements) {
       const dStr = getISTDateStr(m.entry_time || m.in_time || m.created_at);
@@ -700,7 +751,7 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
       const range = getISTWeekRange(dStr);
       if (!range) continue;
 
-      if ((range.end < todayIST || dStr < cutoffIST) && !weeksToArchive.has(range.id)) {
+      if (range.end < todayIST && dStr >= range.start && dStr <= range.end && !weeksToArchive.has(range.id)) {
         weeksToArchive.set(range.id, range);
       }
     }
@@ -718,7 +769,11 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
       const summary = computeWeeklySummaryData(range.start, range.end, combined);
 
       if (summary.total_trips > 0) {
-        const shouldSave = !existing || summary.total_trips > existing.total_trips || !existing.vehicle_summaries?.[0]?.records?.[0]?.plate_number;
+        const shouldSave =
+          !existing ||
+          summary.total_trips !== existing.total_trips ||
+          !existing.site_counts ||
+          !existing.vehicle_summaries?.[0]?.records?.[0]?.plate_number;
         if (shouldSave) {
           await weeklySummariesCol.updateOne(
             { week_id: weekId },
@@ -738,49 +793,12 @@ async function runWeeklyMaintenance(movementsCol, weeklySummariesCol) {
       }
     }
 
-    const eligibleIds = [];
-    let protectedPendingCount = 0;
-    let skippedUnverifiedCount = 0;
-    for (const m of allMovements) {
-      const entryRaw = m.entry_time || m.in_time || m.created_at;
-      if (!entryRaw) continue;
-      const entryDate = new Date(entryRaw);
-      if (isNaN(entryDate.getTime()) || entryDate >= cutoffUtc) continue;
-
-      const isPending = isMovementActiveInside(m) || !m.exit_time;
-      if (isPending) {
-        protectedPendingCount++;
-        continue;
-      }
-
-      const dStr = getISTDateStr(entryDate);
-      const range = dStr ? getISTWeekRange(dStr) : null;
-      if (range && verifiedArchivedWeeks.has(range.id)) {
-        eligibleIds.push(m.id);
-      } else {
-        skippedUnverifiedCount++;
-      }
-    }
-
-    let deletedCount = 0;
-    if (eligibleIds.length > 0) {
-      const deleteResult = await movementsCol.deleteMany({
-        id: { $in: eligibleIds },
-        status: { $nin: ['inside', 'IN'] },
-        is_active_inside: { $ne: true },
-        exit_time: { $ne: null }
-      });
-      deletedCount = deleteResult.deletedCount;
-    }
-
     return {
       success: true,
-      cutoffDate: cutoffIST,
       archivedWeeksCount: archivedCount,
       verifiedWeeksCount: verifiedArchivedWeeks.size,
-      deletedCount,
-      protectedPendingCount,
-      skippedUnverifiedCount,
+      deletedCount: 0,
+      preservedMovementsCount: allMovements.length,
       lastMaintenanceTime
     };
   } catch (err) {
@@ -1037,7 +1055,15 @@ export default async function handler(req, res) {
     if (path_ === '/api/movements' && method === 'GET') {
       const filter = {};
       const statusParam = url.searchParams.get('status');
-      if (statusParam) filter.status = statusParam;
+      const isActiveInsideQuery = statusParam === 'active_inside';
+      if (isActiveInsideQuery) {
+        const includePrev = url.searchParams.get('include_previous_days') === '1';
+        const opDate = url.searchParams.get('date') || getISTDateStr(new Date());
+        filter.$and = filter.$and || [];
+        filter.$and.push(includePrev ? ACTIVE_INSIDE_DB_FILTER : buildActiveInsideDateFilter(opDate));
+      } else if (statusParam) {
+        filter.status = statusParam;
+      }
       const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
       const locParam = url.searchParams.get('location');
       if (locParam && locParam.toUpperCase() !== 'ALL') {
@@ -1045,7 +1071,13 @@ export default async function handler(req, res) {
         if (userAllowedSites && !userAllowedSites.includes(requestedLoc)) {
           return json(res, 403, { success: false, error: `Forbidden: access restricted to ${userAllowedSites.join(', ')}.` });
         }
-        Object.assign(filter, buildLocationFilter(requestedLoc));
+        const locCond = buildLocationFilter(requestedLoc);
+        if (locCond.$or) {
+          filter.$and = filter.$and || [];
+          filter.$and.push(locCond);
+        } else {
+          Object.assign(filter, locCond);
+        }
       } else if (userAllowedSites) {
         filter.$and = filter.$and || [];
         filter.$and.push({ $or: userAllowedSites.map(s => buildLocationFilter(s)) });
@@ -1058,17 +1090,19 @@ export default async function handler(req, res) {
       const skip = isNaN(rawSkip) ? 0 : Math.max(rawSkip, 0);
 
       const hasFilter = Object.keys(filter).length > 0;
+      const canUseEtag = !statusParam && !q && (!locParam || locParam.toUpperCase() === 'ALL');
+      const scopeTag = userAllowedSites ? userAllowedSites.join('|') : 'ALL';
       const ifNoneMatch = req.headers['if-none-match'];
 
-      if (!hasFilter && ifNoneMatch) {
+      if (canUseEtag && ifNoneMatch) {
         const [preTotal, preLatestDoc] = await Promise.all([
-          movementsCol.estimatedDocumentCount(),
-          movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } }),
+          hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
+          movementsCol.findOne(filter, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } }),
         ]);
         const preLatestTs = preLatestDoc?.updated_at
           ? new Date(preLatestDoc.updated_at).getTime()
           : (preLatestDoc?.entry_time ? new Date(preLatestDoc.entry_time).getTime() : 0);
-        const preEtag = `"mv-${preTotal}-${preLatestTs}-${preLatestDoc?.id || ''}-${skip}-${limit}"`;
+        const preEtag = `"mv-${scopeTag}-${preTotal}-${preLatestTs}-${preLatestDoc?.id || ''}-${skip}-${limit}"`;
 
         if (ifNoneMatch === preEtag) {
           res.writeHead(304, {
@@ -1089,16 +1123,16 @@ export default async function handler(req, res) {
           .limit(limit)
           .toArray(),
         hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
-        !hasFilter
-          ? movementsCol.findOne({}, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
+        canUseEtag
+          ? movementsCol.findOne(filter, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
           : Promise.resolve(null),
       ]);
 
       const latestTs = latestDoc?.updated_at
         ? new Date(latestDoc.updated_at).getTime()
         : (latestDoc?.entry_time ? new Date(latestDoc.entry_time).getTime() : 0);
-      const etag = !hasFilter
-        ? `"mv-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
+      const etag = canUseEtag
+        ? `"mv-${scopeTag}-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
         : null;
 
       return json(
@@ -1117,24 +1151,26 @@ export default async function handler(req, res) {
       );
     }
 
-    // ── Check Active Inside Status in DB (independent per location)
+    // ── Check Active Inside Status in DB (independent per location + operational day IST)
     if (path_ === '/api/movements/check-inside' && method === 'GET') {
       const rawPlate = url.searchParams.get('plate') || '';
       const locParam = url.searchParams.get('location');
+      const dateParam = url.searchParams.get('date') || getISTDateStr(new Date());
       const location = locParam ? normalizeLocation(locParam) : 'Site A';
       if (!isLocationAllowedForUser(authUser, location, normalizeLocation)) {
         return json(res, 403, { success: false, error: `Forbidden: not authorized for ${location}.` });
       }
-      const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
+      const open = await findActiveInsideMovement(movementsCol, rawPlate, location, dateParam);
       return json(res, 200, {
         success: true,
         location,
+        date: dateParam,
         isInside: Boolean(open),
         activeMovement: open ? serializeDoc(open) : null
       });
     }
 
-    // ── Vehicle IN (independent per location)
+    // ── Vehicle IN (independent per location + Asia/Kolkata operational day)
     if (path_ === '/api/movements/in' && method === 'POST') {
       const body = await readBody(req);
       const rawPlate = body.plate_number || body.plateNumber || body.vehicleNumber || body.vehicle_number || '';
@@ -1150,25 +1186,25 @@ export default async function handler(req, res) {
         ? body.client_op_id.trim()
         : (typeof body.clientOperationId === 'string' && body.clientOperationId.trim() ? body.clientOperationId.trim() : null);
 
-      if (!hasActiveUniqueIndex) {
-        const [existingOp, open] = await Promise.all([
-          clientOpId ? movementsCol.findOne({ client_op_id: clientOpId }) : Promise.resolve(null),
-          findActiveInsideMovement(movementsCol, rawPlate, location)
-        ]);
-        if (existingOp) {
-          return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
-        }
-        if (open) {
-          return json(res, 409, {
-            success: false,
-            error: `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
-          });
-        }
-      }
-
       const rawEntry = body.entryTime || body.entry_time || body.in_time;
       const parsedEntry = rawEntry ? new Date(rawEntry) : new Date();
       const safeEntryDate = isNaN(parsedEntry.getTime()) ? new Date() : parsedEntry;
+      const targetISTDate = getISTDateStr(safeEntryDate);
+
+      const [existingOp, openSameDay] = await Promise.all([
+        clientOpId ? movementsCol.findOne({ client_op_id: clientOpId }) : Promise.resolve(null),
+        findActiveInsideMovement(movementsCol, rawPlate, location, targetISTDate)
+      ]);
+      if (existingOp) {
+        return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
+      }
+      if (openSameDay) {
+        return json(res, 409, {
+          success: false,
+          error: `${rawPlate.trim()} already inside ${location} today (${targetISTDate}) since ${new Date(openSameDay.entry_time).toLocaleTimeString('en-IN')}`
+        });
+      }
+
       const nowServer = new Date();
       const movement = {
         id: randomUUID(),
@@ -1177,6 +1213,7 @@ export default async function handler(req, res) {
         vehicle_number: compactPlate,
         plate_number: rawPlate.trim(),
         location,
+        entry_ist_date: targetISTDate,
         entry_time: safeEntryDate,
         exit_time: null,
         out_time: null,
@@ -1203,42 +1240,40 @@ export default async function handler(req, res) {
       } catch (insertErr) {
         if (insertErr?.code === 11000) {
           if (clientOpId && (insertErr.keyPattern?.client_op_id || String(insertErr.message).includes('client_op_id'))) {
-            const existingOp = await movementsCol.findOne({ client_op_id: clientOpId });
-            if (existingOp) {
-              return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
+            const existingOpDup = await movementsCol.findOne({ client_op_id: clientOpId });
+            if (existingOpDup) {
+              return json(res, 200, { success: true, movement: serializeDoc(existingOpDup), idempotent: true });
             }
           }
-          const open = await findActiveInsideMovement(movementsCol, rawPlate, location);
+          const openCheck = await findActiveInsideMovement(movementsCol, rawPlate, location, targetISTDate);
           return json(res, 409, {
             success: false,
-            error: open
-              ? `${rawPlate.trim()} already inside ${location} (since ${new Date(open.entry_time).toLocaleTimeString('en-IN')})`
-              : `${rawPlate.trim()} already inside ${location}`
+            error: openCheck
+              ? `${rawPlate.trim()} already inside ${location} today (since ${new Date(openCheck.entry_time).toLocaleTimeString('en-IN')})`
+              : `Entry blocked by legacy MongoDB unique active-IN index because ${rawPlate.trim()} has an unexited previous-day IN at ${location}. Database index migration approval is required to drop the non-dated unique index.`
           });
         }
         throw insertErr;
       }
 
-      if (!hasActiveUniqueIndex) {
-        // Post-insert serverless concurrency guard: ensure only 1 active IN record per vehicle per location
-        const concurrentActive = await movementsCol
-          .find({
-            $and: [
-              ACTIVE_INSIDE_DB_FILTER,
-              buildLocationFilter(location),
-              { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
-            ]
-          })
-          .sort({ created_at: 1, _id: 1 })
-          .toArray();
-        const validActive = concurrentActive.filter(isMovementActiveInside);
-        if (validActive.length > 1 && validActive[0].id !== movement.id) {
-          await movementsCol.deleteOne({ id: movement.id });
-          return json(res, 409, {
-            success: false,
-            error: `${rawPlate.trim()} already inside ${location} (concurrent entry rejected)`
-          });
-        }
+      // Post-insert serverless concurrency guard scoped to same operational IST date
+      const concurrentActive = await movementsCol
+        .find({
+          $and: [
+            buildActiveInsideDateFilter(targetISTDate),
+            buildLocationFilter(location),
+            { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
+          ]
+        })
+        .sort({ created_at: 1, _id: 1 })
+        .toArray();
+      const validActive = concurrentActive.filter(isMovementActiveInside);
+      if (validActive.length > 1 && validActive[0].id !== movement.id) {
+        await movementsCol.deleteOne({ id: movement.id });
+        return json(res, 409, {
+          success: false,
+          error: `${rawPlate.trim()} already inside ${location} today (concurrent entry rejected)`
+        });
       }
 
       return json(res, 201, { success: true, movement: serializeDoc(movement) });
@@ -1312,9 +1347,9 @@ export default async function handler(req, res) {
       };
       if (body.team_id !== undefined) updateData.team_id = body.team_id || '';
 
-      const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
-      if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
+      const existingForTeam = await movementsCol.findOne({ id }, { projection: { _id: 0, id: 1, location: 1 } });
+      if (existingForTeam && !isLocationAllowedForUser(authUser, existingForTeam.location, normalizeLocation)) {
+        return json(res, 403, { success: false, error: `Forbidden: not authorized to update movements at ${normalizeLocation(existingForTeam.location)}.` });
       }
 
       const updatedRes = await movementsCol.findOneAndUpdate(
@@ -1432,24 +1467,37 @@ export default async function handler(req, res) {
         updateData.compact_plate = normalizeVehicle(p);
         updateData.vehicle_number = normalizeVehicle(p);
       }
-      if (body.remarks !== undefined) updateData.remarks = body.remarks.trim();
+      if (body.remarks !== undefined) updateData.remarks = String(body.remarks ?? '').trim();
       if (body.team_name !== undefined) {
         updateData.team_name = body.team_name ? body.team_name.trim() : null;
         updateData.team = updateData.team_name;
       }
       if (body.team_id !== undefined) updateData.team_id = body.team_id;
       if (body.location !== undefined) updateData.location = normalizeLocation(body.location);
-      if (body.in_time || body.entry_time) updateData.entry_time = new Date(body.in_time || body.entry_time);
-      if (body.out_time || body.exit_time) {
-        updateData.exit_time = new Date(body.out_time || body.exit_time);
-        updateData.out_time = updateData.exit_time;
+      const rawIn = body.in_time !== undefined ? body.in_time : body.entry_time;
+      if (rawIn !== undefined && rawIn !== null && String(rawIn).trim() !== '') {
+        const parsedIn = new Date(rawIn);
+        if (isNaN(parsedIn.getTime())) {
+          return json(res, 400, { success: false, error: 'Invalid IN date/time format.' });
+        }
+        updateData.entry_time = parsedIn;
+        updateData.in_time = parsedIn;
+      }
+      const rawOut = body.out_time !== undefined ? body.out_time : body.exit_time;
+      if (rawOut !== undefined && rawOut !== null && String(rawOut).trim() !== '') {
+        const parsedOut = new Date(rawOut);
+        if (isNaN(parsedOut.getTime())) {
+          return json(res, 400, { success: false, error: 'Invalid OUT date/time format.' });
+        }
+        updateData.exit_time = parsedOut;
+        updateData.out_time = parsedOut;
         updateData.status = 'exited';
         updateData.is_active_inside = false;
       }
 
-      const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
-      if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
+      const existingForEdit = await movementsCol.findOne({ id }, { projection: { _id: 0, id: 1, location: 1 } });
+      if (existingForEdit && !isLocationAllowedForUser(authUser, existingForEdit.location, normalizeLocation)) {
+        return json(res, 403, { success: false, error: `Forbidden: not authorized to update movements at ${normalizeLocation(existingForEdit.location)}.` });
       }
 
       const updatedRes = await movementsCol.findOneAndUpdate(
@@ -1530,13 +1578,16 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, id });
     }
 
-    // ── Stats
+    // ── Stats (Asia/Kolkata operational day scoped)
     if (path_ === '/api/stats' && method === 'GET') {
+      const todayIST = getISTDateStr(new Date());
+      const bounds = getISTDayUtcBounds(todayIST);
+      const todayRange = bounds ? { $gte: bounds.startUtc, $lt: bounds.endUtc } : { $gte: new Date(new Date().setHours(0, 0, 0, 0)) };
       const [total, inside, today_in, today_out] = await Promise.all([
         movementsCol.countDocuments(),
-        movementsCol.countDocuments(ACTIVE_INSIDE_DB_FILTER),
-        movementsCol.countDocuments({ entry_time: { $gte: new Date(new Date().setHours(0,0,0,0)) } }),
-        movementsCol.countDocuments({ exit_time: { $gte: new Date(new Date().setHours(0,0,0,0)) } }),
+        movementsCol.countDocuments(buildActiveInsideDateFilter(todayIST)),
+        movementsCol.countDocuments({ entry_time: todayRange }),
+        movementsCol.countDocuments({ exit_time: todayRange }),
       ]);
       return json(res, 200, { success: true, stats: { total, inside, today_in, today_out } });
     }
@@ -1576,13 +1627,22 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, dates });
     }
 
-    // ── Reports: Get All Saved Weekly Summaries
+    // ── Reports: Get All Saved Weekly Summaries (scoped by userAllowedSites for restricted Staff)
     if (path_ === '/api/reports/weekly' && method === 'GET') {
+      const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
       const summaries = await weeklySummariesCol
         .find({})
         .sort({ week_start: -1 })
         .toArray();
-      return json(res, 200, { success: true, summaries: summaries.map(serializeDoc) });
+      if (!userAllowedSites) {
+        return json(res, 200, { success: true, summaries: summaries.map(serializeDoc) });
+      }
+      const allowedSet = new Set(userAllowedSites);
+      const scoped = summaries.map(s => {
+        const extracted = extractArchiveRecordsFromSummary(s).filter(r => allowedSet.has(normalizeLocation(r.location)));
+        return computeWeeklySummaryData(s.week_start, s.week_end, extracted);
+      });
+      return json(res, 200, { success: true, summaries: scoped });
     }
 
     // ── Reports: Get Specific Weekly Summary

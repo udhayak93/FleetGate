@@ -23,10 +23,22 @@ export async function generateDailyReportPDF(dailyReport) {
     pendingOut,
     multiTripVehiclesCount,
     insideNowCount,
+    siteTotals,
     tripCategories,
     individualRecords,
     rawMovements
   } = dailyReport;
+
+  const computedSiteTotals = siteTotals && Object.keys(siteTotals).length > 0
+    ? siteTotals
+    : (rawMovements || []).reduce((acc, m) => {
+        const loc = m?.location || 'Site A';
+        acc[loc] = (acc[loc] || 0) + 1;
+        return acc;
+      }, {});
+  const siteSummaryLabel = Object.keys(computedSiteTotals).length > 0
+    ? `${Object.entries(computedSiteTotals).map(([s, c]) => `${s}: ${c}`).join('  |  ')}  (All Sites: ${totalTrips})`
+    : `All Sites: ${totalTrips}`;
 
   // A4 Landscape: 297mm x 210mm
   const doc = new jsPDF({
@@ -67,7 +79,7 @@ export async function generateDailyReportPDF(dailyReport) {
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(203, 213, 225); // slate-300
   const genTimestamp = formatISTDateTime(new Date());
-  doc.text(`Generated (IST): ${genTimestamp}`, pageWidth - 14, 20, { align: 'right' });
+  doc.text(`Generated (IST): ${genTimestamp}  |  ${siteSummaryLabel}`, pageWidth - 14, 20, { align: 'right' });
 
   // ── Section 1: Executive KPI Metrics (5 Cards in 1 Row) ──
   const kpiY = 35;
@@ -347,10 +359,17 @@ export async function generateWeeklyReportPDF(weeklyReport) {
     displayEnd,
     totalUniqueVehicles,
     totalTrips,
+    siteTotals,
+    site_counts,
     dailyBreakdown,
     tripCategories,
     vehicleSummaries
   } = weeklyReport;
+
+  const mergedSiteTotals = siteTotals || site_counts || {};
+  const weeklySiteLabel = Object.keys(mergedSiteTotals).length > 0
+    ? `  |  ${Object.entries(mergedSiteTotals).map(([s, c]) => `${s}: ${c}`).join(' · ')} (All: ${totalTrips})`
+    : '';
 
   // A4 Landscape
   const doc = new jsPDF({
@@ -379,7 +398,8 @@ export async function generateWeeklyReportPDF(weeklyReport) {
   doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(251, 191, 36); // amber-400
-  doc.text('INTELLIGENT GATE LOGISTICS · 7-DAY CONSOLIDATED REPORT', 14, 20);
+  const dayCount = Array.isArray(dailyBreakdown) && dailyBreakdown.length > 0 ? dailyBreakdown.length : 6;
+  doc.text(`INTELLIGENT GATE LOGISTICS · ${dayCount}-DAY CONSOLIDATED REPORT`, 14, 20);
 
   // Right-aligned Metadata (Week Range)
   doc.setTextColor(255, 255, 255);
@@ -391,16 +411,16 @@ export async function generateWeeklyReportPDF(weeklyReport) {
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(203, 213, 225);
   const genTimestamp = formatISTDateTime(new Date());
-  doc.text(`Generated (IST): ${genTimestamp}`, pageWidth - 14, 20, { align: 'right' });
+  doc.text(`Generated (IST): ${genTimestamp}${weeklySiteLabel}`, pageWidth - 14, 20, { align: 'right' });
 
   // ── Section 1: Executive KPI Metrics ──
   const kpiY = 35;
   const cardWidth = (pageWidth - 28 - (3 * 4)) / 4;
   const cardHeight = 16;
 
-  const avgTripsPerDay = totalTrips > 0 ? (totalTrips / 7).toFixed(1) : '0';
+  const avgTripsPerDay = totalTrips > 0 ? (totalTrips / dayCount).toFixed(1) : '0';
   const avgVehiclesPerDay = dailyBreakdown.length > 0 
-    ? (dailyBreakdown.reduce((sum, d) => sum + d.uniqueVehicles, 0) / 7).toFixed(1) 
+    ? (dailyBreakdown.reduce((sum, d) => sum + d.uniqueVehicles, 0) / dayCount).toFixed(1) 
     : '0';
 
   const kpis = [
@@ -495,10 +515,13 @@ export async function generateWeeklyReportPDF(weeklyReport) {
     ];
   });
 
+  const totalColIdx = 2 + dayHeaders.length;
+  const emptyWeeklyRow = ['-', 'No Records', ...dayHeaders.map(() => '-'), '0'];
+
   autoTable(doc, {
     startY: vehicleSummaryY,
     head: [['#', 'Lorry Number', ...dayHeaders, 'Total Weekly Trips']],
-    body: vehicleRows.length > 0 ? vehicleRows : [['-', 'No Records', '-', '-', '-', '-', '-', '-', '-', '0']],
+    body: vehicleRows.length > 0 ? vehicleRows : [emptyWeeklyRow],
     theme: 'striped',
     margin: { left: 14, right: 14, bottom: 15 },
     tableWidth: pageWidth - 28,
@@ -519,7 +542,7 @@ export async function generateWeeklyReportPDF(weeklyReport) {
     columnStyles: {
       0: { cellWidth: 8 },
       1: { cellWidth: 40, fontStyle: 'bold', halign: 'left', textColor: [4, 120, 87] },
-      9: { fontStyle: 'bold', halign: 'center', textColor: [180, 83, 9] }
+      [totalColIdx]: { fontStyle: 'bold', halign: 'center', textColor: [180, 83, 9] }
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252]

@@ -48,7 +48,15 @@ export async function generateAdminCustomReportPDF({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(203, 213, 225); // slate-300
-  doc.text(`Period: ${dateRangeStr}  |  Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`, pageWidth - 14, 19, { align: 'right' });
+  const siteCounts = movements.reduce((acc, m) => {
+    const loc = m?.location || 'Site A';
+    acc[loc] = (acc[loc] || 0) + 1;
+    return acc;
+  }, {});
+  const siteBreakdownText = Object.keys(siteCounts).length > 0
+    ? `  |  ${Object.entries(siteCounts).map(([s, c]) => `${s}: ${c}`).join(' · ')}`
+    : '';
+  doc.text(`Period: ${dateRangeStr}${siteBreakdownText}  |  Generated: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`, pageWidth - 14, 19, { align: 'right' });
 
   // ── Executive KPI Summary Cards ──
   const startY = 35;
