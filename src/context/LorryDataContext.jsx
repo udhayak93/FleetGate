@@ -1870,6 +1870,71 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
+  // Staff-limited edit: strictly permits Site and Vehicle Number on authenticated staff's own records
+  const staffEditMovement = async (movementId, { location, plate_number, expected_updated_at } = {}) => {
+    if (!isAuthenticated || !authToken) {
+      return { success: false, error: 'Authentication required to edit records.' };
+    }
+    if (!movementId || String(movementId).startsWith('offline_')) {
+      return { success: false, error: 'Please sync this movement to the cloud before editing.' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { success: false, error: 'Internet connection is required to verify permissions and log audit history.' };
+    }
+
+    const opKey = `staff_edit:${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Edit is already being saved for this movement.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+    setIsSyncing(true);
+
+    try {
+      const payload = {};
+      if (location !== undefined && location !== '') {
+        payload.location = normalizeSiteLocation(location);
+      }
+      if (plate_number !== undefined && String(plate_number).trim() !== '') {
+        payload.plate_number = String(plate_number).trim();
+      }
+      if (expected_updated_at) {
+        payload.expected_updated_at = expected_updated_at;
+      }
+
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/staff-edit`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) {
+        if (res.status === 409) {
+          refreshData();
+        }
+        return { success: false, error: result.error || 'Failed to save changes.' };
+      }
+
+      const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (!applied) {
+        await refreshData();
+      }
+      return {
+        success: true,
+        movement: applied || result.movement,
+        auditLog: result.auditLog || null
+      };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while saving changes.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+      setIsSyncing(false);
+    }
+  };
+
   // Admin-only: Safely revoke/undo an accidental OUT and restore vehicle to Inside Now / Pending OUT
   const revertMovementOut = async (movementId, reason = '') => {
     if (!profile || profile.role !== 'admin') {
@@ -2504,6 +2569,7 @@ export const LorryDataProvider = ({ children }) => {
     verifyLorryInsideStatusInDB,
     getLorryTripInfo,
     updateMovement,
+    staffEditMovement,
     revertMovementOut,
     deletedMovements,
     isLoadingDeleted,

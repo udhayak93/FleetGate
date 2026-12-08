@@ -26,7 +26,8 @@ import {
   detectMovementUniqueIndexMode,
   executeCheckInside,
   executeGlobalVehicleIn,
-  executeAdminMovementUpdate
+  executeAdminMovementUpdate,
+  executeStaffLimitedEdit
 } from './lib/movementEntryGuard.js';
 import { executeGetStats } from './lib/movementStats.js';
 
@@ -1429,6 +1430,32 @@ async function handleAPI(req, res) {
       isMovementActiveInside,
       findActiveInsideMovement,
       serializeDoc
+    });
+    if (result.statusCode === 200 && result.payload?.movement) {
+      broadcast('movement_update', { type: 'update', movement: result.payload.movement });
+      broadcast('SYNC', { entity: 'movements' });
+    }
+    return json(res, result.statusCode, result.payload);
+  }
+
+  // ── Staff Limited Edit (Site & Vehicle Number only — authenticated owner + allowedSites + audit)
+  const staffEditMatch = path_.match(/^\/api\/movements\/([^/]+)\/staff-edit$/);
+  if (staffEditMatch && (method === 'PATCH' || method === 'PUT')) {
+    const id = decodeURIComponent(staffEditMatch[1]);
+    const body = await readBody(req);
+    const result = await executeStaffLimitedEdit({
+      db,
+      movementsCol,
+      id,
+      authUser,
+      body,
+      normalizeVehicle,
+      normalizeLocation,
+      isLocationAllowedForUser,
+      isMovementActiveInside,
+      findActiveInsideMovement,
+      serializeDoc,
+      randomUUID
     });
     if (result.statusCode === 200 && result.payload?.movement) {
       broadcast('movement_update', { type: 'update', movement: result.payload.movement });

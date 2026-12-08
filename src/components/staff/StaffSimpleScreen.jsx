@@ -106,7 +106,9 @@ const StaffRecordRow = React.memo(({
   onDraftTeamChange,
   onCustomTeamMode,
   onCustomTeamInputChange,
-  onDirectRecordOut
+  onDirectRecordOut,
+  canEditLimited = false,
+  onStartStaffEdit
 }) => {
   const isPending = mov.status === 'IN' && mov.is_active_inside;
   const entryIst = mov._istDate || (mov.entry_time ? getISTDateString(mov.entry_time) : '');
@@ -148,6 +150,18 @@ const StaffRecordRow = React.memo(({
             <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
               Carry-over ({formatISTDisplayDate(entryIst)})
             </span>
+          )}
+          {canEditLimited && (
+            <button
+              type="button"
+              onClick={() => onStartStaffEdit(mov)}
+              className="inline-flex items-center gap-1 text-[10px] font-sans font-bold px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 transition cursor-pointer"
+              title={`Edit Site or Vehicle Number for ${mov.plate_number}`}
+              aria-label={`Edit Site or Vehicle Number for ${mov.plate_number}`}
+            >
+              <Pencil className="w-2.5 h-2.5" />
+              <span>Edit</span>
+            </button>
           )}
         </div>
       </td>
@@ -351,6 +365,7 @@ export const StaffSimpleScreen = () => {
     refreshData,
     fetchActiveInsideByDate,
     assignMovementTeam,
+    staffEditMovement,
     addTeam,
     todayIST,
     yesterdayIST,
@@ -550,6 +565,194 @@ export const StaffSimpleScreen = () => {
       setErrorMsg(res.error);
     }
   }, [draftTeamValue, isCustomTeamMode, customTeamInput, teams, assignMovementTeam, handleCancelTeamEdit]);
+
+  // Staff Limited Edit Modal State (Site & Vehicle Number only — Admin-only fields never exposed)
+  const [editingStaffMov, setEditingStaffMov] = useState(null);
+  const [staffEditSite, setStaffEditSite] = useState('Site A');
+  const [staffEditState, setStaffEditState] = useState(() => defaultStateCode);
+  const [staffEditPlate, setStaffEditPlate] = useState('');
+  const [staffEditError, setStaffEditError] = useState(null);
+  const [staffEditSuccessNotice, setStaffEditSuccessNotice] = useState(null);
+  const [isSavingStaffEdit, setIsSavingStaffEdit] = useState(false);
+  const [staffEditDbCheck, setStaffEditDbCheck] = useState({ checking: false, conflict: null });
+
+  const canStaffEditMovement = useCallback((mov) => {
+    if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
+    const movSite = mov.location || 'Site A';
+    if (!allowedSitesSet.has(movSite)) return false;
+    if (isAdmin) return true;
+    const ownerId = mov.created_by_id || mov.staff_id || null;
+    return Boolean(profile?.id && ownerId && ownerId === profile.id);
+  }, [allowedSitesSet, isAdmin, profile]);
+
+  const handleStartStaffEdit = useCallback((mov) => {
+    if (!canStaffEditMovement(mov)) return;
+    const currentSite = mov.location || 'Site A';
+    const nextSite = allowedSitesSet.has(currentSite) ? currentSite : (allowedSites[0] || 'Site A');
+    const detected = extractStateFromPlate(mov.plate_number || '', defaultStateCode);
+    const resolvedState = activeStates.some(s => s.code === detected) ? detected : defaultStateCode;
+    const formatted = formatStrictLorryNumber(mov.plate_number || '', resolvedState);
+    setEditingStaffMov(mov);
+    setStaffEditSite(nextSite);
+    setStaffEditState(resolvedState);
+    setStaffEditPlate(formatted || `${resolvedState} `);
+    setStaffEditError(null);
+    setStaffEditDbCheck({ checking: false, conflict: null });
+  }, [canStaffEditMovement, allowedSitesSet, allowedSites, defaultStateCode, activeStates]);
+
+  const handleCancelStaffEdit = useCallback(() => {
+    if (isSavingStaffEdit) return;
+    setEditingStaffMov(null);
+    setStaffEditError(null);
+    setStaffEditDbCheck({ checking: false, conflict: null });
+  }, [isSavingStaffEdit]);
+
+  const handleStaffEditStateChange = useCallback((nextState) => {
+    setStaffEditState(nextState);
+    setStaffEditPlate(prev => replaceStateInPlate(prev || '', nextState));
+    setStaffEditError(null);
+  }, []);
+
+  const handleStaffEditPlateChange = useCallback((val) => {
+    setStaffEditError(null);
+    if (!val || val.trim() === '' || val.trim() === staffEditState) {
+      setStaffEditPlate(`${staffEditState} `);
+      return;
+    }
+    const formatted = formatStrictLorryNumber(val, staffEditState);
+    const detected = extractStateFromPlate(formatted, staffEditState);
+    if (detected !== staffEditState && activeStates.some(s => s.code === detected)) {
+      setStaffEditState(detected);
+    }
+    setStaffEditPlate(formatted === staffEditState ? `${staffEditState} ` : formatted);
+  }, [staffEditState, activeStates]);
+
+  const staffEditFormattedPlate = useMemo(
+    () => formatStrictLorryNumber(staffEditPlate || '', staffEditState),
+    [staffEditPlate, staffEditState]
+  );
+  const activeStateCodes = useMemo(
+    () => activeStates.map(s => String(s.code || '').toUpperCase()).filter(Boolean),
+    [activeStates]
+  );
+  const isStaffEditPlateValid = useMemo(
+    () => isValidLorryNumber(staffEditFormattedPlate, activeStateCodes),
+    [staffEditFormattedPlate, activeStateCodes]
+  );
+  const staffEditCompactPlate = useMemo(
+    () => staffEditFormattedPlate.replace(/\s+/g, '').toUpperCase(),
+    [staffEditFormattedPlate]
+  );
+  const originalEditCompactPlate = useMemo(() => {
+    if (!editingStaffMov) return '';
+    return String(editingStaffMov.compact_plate || editingStaffMov.plate_number || '')
+      .replace(/\s+/g, '')
+      .toUpperCase();
+  }, [editingStaffMov]);
+  const staffEditPlateChanged = Boolean(
+    editingStaffMov && staffEditCompactPlate && staffEditCompactPlate !== originalEditCompactPlate
+  );
+
+  // Live duplicate active vehicle check when staff edits vehicle number
+  useEffect(() => {
+    if (!editingStaffMov || !staffEditPlateChanged || !isStaffEditPlateValid) {
+      setStaffEditDbCheck({ checking: false, conflict: null });
+      return;
+    }
+    let cancelled = false;
+    setStaffEditDbCheck({ checking: true, conflict: null });
+    const timer = setTimeout(async () => {
+      try {
+        const res = await verifyLorryInsideStatusInDB(staffEditFormattedPlate, staffEditSite);
+        if (cancelled) return;
+        const conflictingMov = res?.activeMovement || null;
+        const isOtherSameDayActive = Boolean(
+          res?.isInside &&
+          conflictingMov &&
+          conflictingMov.id !== editingStaffMov.id
+        );
+        const recentConflict = res?.recentCompletedMovement && res.recentCompletedMovement.id !== editingStaffMov.id
+          ? res.recentCompletedMovement
+          : null;
+        if (isOtherSameDayActive) {
+          setStaffEditDbCheck({
+            checking: false,
+            conflict: `Vehicle ${staffEditFormattedPlate} already has an active entry today at ${conflictingMov.location || 'another site'}.`
+          });
+        } else if (recentConflict) {
+          setStaffEditDbCheck({
+            checking: false,
+            conflict: `Vehicle ${staffEditFormattedPlate} completed OUT less than 1 hour ago (${recentConflict.location || 'Site'}).`
+          });
+        } else {
+          setStaffEditDbCheck({ checking: false, conflict: null });
+        }
+      } catch {
+        if (!cancelled) setStaffEditDbCheck({ checking: false, conflict: null });
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [editingStaffMov, staffEditPlateChanged, isStaffEditPlateValid, staffEditFormattedPlate, staffEditSite, verifyLorryInsideStatusInDB]);
+
+  const handleSaveStaffEdit = useCallback(async (e) => {
+    e?.preventDefault();
+    if (!editingStaffMov || isSavingStaffEdit) return;
+
+    if (!allowedSitesSet.has(staffEditSite)) {
+      setStaffEditError('You are not authorized to assign this site.');
+      return;
+    }
+    if (!isStaffEditPlateValid) {
+      setStaffEditError(`Strict format required: ${staffEditState} [2 Digits] [1-2 Letters] [4 Digits] (e.g. ${staffEditState} 20 BV 4231).`);
+      return;
+    }
+
+    const originalSite = editingStaffMov.location || 'Site A';
+    if (!staffEditPlateChanged && staffEditSite === originalSite) {
+      setStaffEditError('No changes made to Site or Vehicle Number.');
+      return;
+    }
+
+    setIsSavingStaffEdit(true);
+    setStaffEditError(null);
+    try {
+      const res = await staffEditMovement(editingStaffMov.id, {
+        location: staffEditSite,
+        plate_number: staffEditFormattedPlate,
+        expected_updated_at: editingStaffMov.updated_at || null
+      });
+      if (res?.success) {
+        const updated = res.movement || {};
+        setEditingStaffMov(null);
+        setStaffEditDbCheck({ checking: false, conflict: null });
+        setStaffEditSuccessNotice(
+          `Updated ${updated.plate_number || staffEditFormattedPlate} (${updated.location || staffEditSite})`
+        );
+        setTimeout(() => {
+          setStaffEditSuccessNotice(null);
+        }, 4000);
+      } else {
+        setStaffEditError(res?.error || 'Failed to update movement record.');
+      }
+    } catch (err) {
+      setStaffEditError(err?.message || 'Failed to update movement record.');
+    } finally {
+      setIsSavingStaffEdit(false);
+    }
+  }, [
+    editingStaffMov,
+    isSavingStaffEdit,
+    allowedSitesSet,
+    staffEditSite,
+    isStaffEditPlateValid,
+    staffEditState,
+    staffEditPlateChanged,
+    staffEditMovement,
+    staffEditFormattedPlate
+  ]);
 
   // Admin Login Modal State (Staff requires NO login, only Admin needs login)
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
@@ -2333,6 +2536,8 @@ export const StaffSimpleScreen = () => {
                       onCustomTeamMode={setIsCustomTeamMode}
                       onCustomTeamInputChange={setCustomTeamInput}
                       onDirectRecordOut={handleDirectRecordOut}
+                      canEditLimited={canStaffEditMovement(mov)}
+                      onStartStaffEdit={handleStartStaffEdit}
                     />
                   ))
                 )}
@@ -2813,6 +3018,168 @@ export const StaffSimpleScreen = () => {
               </button>
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* ================= TOAST: STAFF LIMITED EDIT SUCCESS ================= */}
+      {staffEditSuccessNotice && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-emerald-600 text-white px-4 py-3 rounded-2xl shadow-xl border border-emerald-400/40 flex items-center gap-2.5 text-xs font-bold">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{staffEditSuccessNotice}</span>
+        </div>
+      )}
+
+      {/* ================= MODAL: STAFF LIMITED EDIT (SITE & VEHICLE NUMBER ONLY) ================= */}
+      {editingStaffMov && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-slate-950/85 backdrop-blur-sm animate-fadeIn"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') handleCancelStaffEdit();
+          }}
+        >
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-500/10 border border-indigo-300 dark:border-indigo-500/30 flex items-center justify-center text-indigo-700 dark:text-indigo-400">
+                  <Pencil className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Edit Site / Vehicle Number</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Only Site and Vehicle Number can be modified</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelStaffEdit}
+                disabled={isSavingStaffEdit}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 cursor-pointer disabled:opacity-50"
+                aria-label="Close staff edit modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {staffEditError && (
+              <div className="p-2.5 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-500/50 rounded-xl text-xs text-rose-800 dark:text-rose-300 font-medium">
+                {staffEditError}
+              </div>
+            )}
+
+            {staffEditDbCheck.conflict && !staffEditError && (
+              <div className="p-2.5 bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-500/50 rounded-xl text-xs text-amber-800 dark:text-amber-300 font-semibold">
+                {staffEditDbCheck.conflict}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveStaffEdit} className="space-y-4">
+              {/* 1. Authorized Site Selection */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                  Site
+                </label>
+                <select
+                  value={staffEditSite}
+                  onChange={(e) => {
+                    setStaffEditSite(e.target.value);
+                    setStaffEditError(null);
+                  }}
+                  disabled={isSavingStaffEdit || allowedSites.length <= 1}
+                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-70"
+                >
+                  {allowedSites.map(site => (
+                    <option key={site} value={site}>
+                      {site}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* 2. Vehicle Number (State Dropdown + Formatted Registration Input) */}
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-1.5">
+                  Vehicle Number
+                </label>
+                <div className={`flex items-stretch rounded-xl border-2 transition overflow-hidden shadow-xs bg-white dark:bg-slate-950 ${
+                  staffEditDbCheck.conflict
+                    ? 'border-amber-500 ring-2 ring-amber-500/20'
+                    : isStaffEditPlateValid
+                      ? 'border-emerald-500 dark:border-emerald-500/80 ring-2 ring-emerald-500/15'
+                      : 'border-slate-300 dark:border-slate-700 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20'
+                }`}>
+                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-3 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800 transition select-none">
+                    <span className="text-sm font-mono font-black text-blue-700 dark:text-blue-400">
+                      {staffEditState}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 pointer-events-none" />
+                    <select
+                      value={staffEditState}
+                      onChange={(e) => handleStaffEditStateChange(e.target.value)}
+                      disabled={isSavingStaffEdit}
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                      title="Select Registration State (Default: TN)"
+                      aria-label="Edit Vehicle State Code"
+                    >
+                      {activeStates.map(s => (
+                        <option key={s.code} value={s.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium">
+                          {s.code} - {s.name}{s.is_default ? ' (Default)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    disabled={isSavingStaffEdit}
+                    placeholder={`${staffEditState} 20 BV 4231`}
+                    value={staffEditPlate}
+                    onChange={(e) => handleStaffEditPlateChange(e.target.value)}
+                    className="w-full min-w-0 bg-white dark:bg-slate-950 px-3 py-2.5 text-base font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
+                    aria-label="Edit Vehicle Number"
+                  />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+                  {isStaffEditPlateValid ? (
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center space-x-1">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span>Valid Format ({staffEditFormattedPlate})</span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-500 dark:text-slate-400 font-medium">
+                      Must be: <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{staffEditState} [2 Digits] [1-2 Letters] [4 Digits]</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={handleCancelStaffEdit}
+                  disabled={isSavingStaffEdit}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingStaffEdit || !isStaffEditPlateValid || Boolean(staffEditDbCheck.conflict)}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-400 active:scale-[0.99] text-white font-black text-xs shadow-md transition inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {isSavingStaffEdit ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <span>Save Changes</span>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
