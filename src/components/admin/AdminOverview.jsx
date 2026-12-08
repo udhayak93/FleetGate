@@ -121,6 +121,21 @@ export const AdminOverview = memo(({
     }
   }, [selectedDate, todayIST, yesterdayIST]);
 
+  // Reuse pre-merged historicalMovements when provided to avoid duplicate archive reconstruction
+  const overviewHistoricalMovements = useMemo(() => {
+    if (Array.isArray(historicalMovements)) return historicalMovements;
+    if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
+      return reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
+    }
+    return movements;
+  }, [historicalMovements, weeklySummaries, movements, locationFilter, allowedSites]);
+
+  // Date-filtered metrics respect archived records when querying historical presets/dates
+  const analyticsSourceMovements = useMemo(() => {
+    if (dateRangePreset === 'TODAY') return movements;
+    return overviewHistoricalMovements;
+  }, [dateRangePreset, movements, overviewHistoricalMovements]);
+
   // Filter movements according to selected date range preset
   const filteredMovements = useMemo(() => {
     if (dateRangePreset === 'ALL') {
@@ -257,21 +272,6 @@ export const AdminOverview = memo(({
   const showHistorySyncBadge =
     isHistoryLoading &&
     dateRangePreset !== 'TODAY';
-
-  // Reuse pre-merged historicalMovements when provided to avoid duplicate archive reconstruction
-  const overviewHistoricalMovements = useMemo(() => {
-    if (Array.isArray(historicalMovements)) return historicalMovements;
-    if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
-      return reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
-    }
-    return movements;
-  }, [historicalMovements, weeklySummaries, movements, locationFilter, allowedSites]);
-
-  // Date-filtered metrics respect archived records when querying historical presets/dates
-  const analyticsSourceMovements = useMemo(() => {
-    if (dateRangePreset === 'TODAY') return movements;
-    return overviewHistoricalMovements;
-  }, [dateRangePreset, movements, overviewHistoricalMovements]);
 
   return (
     <div className="space-y-6 animate-fadeIn">
