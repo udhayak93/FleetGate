@@ -16,7 +16,7 @@ import {
   ChevronRight,
   Filter
 } from 'lucide-react';
-import { formatISTDisplayDate, getISTDateString, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import { formatISTDisplayDate, getISTDateString, normalizeSiteName, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { compareTeamEntries } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
 
@@ -46,6 +46,19 @@ export function isMovementPendingOut(m) {
     return false;
   }
   return status === 'IN' || status === 'INSIDE' || m.is_active_inside === true;
+}
+
+export function isMovementCompletedTrip(m) {
+  if (!m) return false;
+  const hasIn = Boolean(m.entry_time || m.in_time || m.created_at);
+  const exitTime = m.exit_time || m.out_time;
+  const hasOut = exitTime !== null && exitTime !== undefined && String(exitTime).trim() !== '';
+  if (!hasIn || !hasOut) return false;
+  const status = String(m.status || '').trim().toUpperCase();
+  if (m.is_active_inside === true || status === 'IN' || status === 'INSIDE') {
+    return false;
+  }
+  return true;
 }
 
 export const AdminOverview = memo(({ 
@@ -818,92 +831,150 @@ export function getCurrentMonToSatDatesIST(todayStr) {
   return dates;
 }
 
-export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements = null, weeklySummaries = [], locationFilter = 'ALL', allowedSites = null, onSelectDate, selectedDate = null, className = '' }) => {
-  const { todayIST } = useLorryData();
-  const combinedSourceMovements = useMemo(() => {
-    if (Array.isArray(historicalMovements)) return historicalMovements;
-    if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
-      return reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
+export function computeWeeklyThroughputTrend({
+  movements = [],
+  historicalMovements = null,
+  weeklySummaries = [],
+  locationFilter = 'ALL',
+  allowedSites = null,
+  todayIST = ''
+} = {}) {
+  const activeToday = /^\d{4}-\d{2}-\d{2}$/.test(todayIST || '') ? todayIST : getISTDateString(Date.now());
+  const normFilter = locationFilter && locationFilter !== 'ALL' ? normalizeSiteName(locationFilter) : null;
+  const allowedSet = Array.isArray(allowedSites) && allowedSites.length > 0
+    ? new Set(allowedSites.map(normalizeSiteName))
+    : null;
+  const matchesSite = (loc) => {
+    const n = normalizeSiteName(loc);
+    if (allowedSet && !allowedSet.has(n)) return false;
+    if (normFilter && n !== normFilter) return false;
+    return true;
+  };
+
+  let sourceMovements;
+  if (Array.isArray(historicalMovements)) {
+    sourceMovements = (normFilter || allowedSet)
+      ? historicalMovements.filter(m => m && matchesSite(m.location))
+      : historicalMovements;
+  } else if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
+    sourceMovements = reconstructArchivedMovements(weeklySummaries, movements, locationFilter, allowedSites);
+  } else {
+    sourceMovements = (normFilter || allowedSet)
+      ? (movements || []).filter(m => m && matchesSite(m.location))
+      : (movements || []);
+  }
+
+  const days = [];
+  const bucketMap = new Map();
+  const monToSatDates = getCurrentMonToSatDatesIST(activeToday);
+  for (let i = 0; i < monToSatDates.length; i++) {
+    const dateStr = monToSatDates[i];
+    const istNoon = new Date(`${dateStr}T12:00:00+05:30`);
+    const label = `${IST_WEEKDAY_FMT.format(istNoon)}, ${IST_SHORT_DAY_FMT.format(istNoon)}`;
+    const barColorClass = THROUGHPUT_BAR_COLORS[i % THROUGHPUT_BAR_COLORS.length];
+    const entry = { dateStr, label, trips: 0, completed: 0, plates: new Set(), legacyUniqueLorries: 0, barColorClass };
+    bucketMap.set(dateStr, entry);
+    days.push(entry);
+  }
+
+  // Single O(N) pass across deduplicated Mon-Sat movements in current operational week (Sunday excluded)
+  const seenIds = new Set();
+  const seenCompKeys = new Set();
+  for (let j = 0; j < (sourceMovements || []).length; j++) {
+    const m = sourceMovements[j];
+    if (!m) continue;
+    const dStr = formatMovementISTDate(m);
+    const bucket = dStr ? bucketMap.get(dStr) : null;
+    if (!bucket) continue;
+
+    const p = getFastCompactPlate(m);
+    const rawIn = m.entry_time || m.in_time || m.created_at;
+    const ms = rawIn ? (typeof rawIn === 'number' ? rawIn : Date.parse(rawIn)) : NaN;
+    const ck = p && !isNaN(ms) ? `${p}:${ms}` : null;
+
+    if ((m.id && seenIds.has(m.id)) || (ck && seenCompKeys.has(ck))) {
+      continue;
     }
-    return movements;
-  }, [historicalMovements, weeklySummaries, movements, locationFilter, allowedSites]);
+    if (m.id) seenIds.add(m.id);
+    if (ck) seenCompKeys.add(ck);
 
-  const trend7Days = useMemo(() => {
-    const days = [];
-    const bucketMap = new Map();
-    const monToSatDates = getCurrentMonToSatDatesIST(todayIST);
-    for (let i = 0; i < monToSatDates.length; i++) {
-      const dateStr = monToSatDates[i];
-      const istNoon = new Date(`${dateStr}T12:00:00+05:30`);
-      const label = `${IST_WEEKDAY_FMT.format(istNoon)}, ${IST_SHORT_DAY_FMT.format(istNoon)}`;
-      const barColorClass = THROUGHPUT_BAR_COLORS[i % THROUGHPUT_BAR_COLORS.length];
-      const entry = { dateStr, label, trips: 0, plates: new Set(), legacyUniqueLorries: 0, barColorClass };
-      bucketMap.set(dateStr, entry);
-      days.push(entry);
+    bucket.trips += 1;
+    if (isMovementCompletedTrip(m)) {
+      bucket.completed += 1;
     }
+    if (p) bucket.plates.add(p);
+  }
 
-    // Single O(N) pass across deduplicated Mon-Sat movements in current operational week (Sunday excluded)
-    const seenIds = new Set();
-    const seenCompKeys = new Set();
-    for (let j = 0; j < combinedSourceMovements.length; j++) {
-      const m = combinedSourceMovements[j];
-      if (!m) continue;
-      const dStr = formatMovementISTDate(m);
-      const bucket = dStr ? bucketMap.get(dStr) : null;
-      if (!bucket) continue;
-
-      if (m.id) {
-        if (seenIds.has(m.id)) continue;
-        seenIds.add(m.id);
-      } else {
-        const p = getFastCompactPlate(m);
-        const rawIn = m.entry_time || m.in_time || m.created_at;
-        const ms = rawIn ? (typeof rawIn === 'number' ? rawIn : Date.parse(rawIn)) : NaN;
-        if (p && !isNaN(ms)) {
-          const ck = `${p}:${ms}`;
-          if (seenCompKeys.has(ck)) continue;
-          seenCompKeys.add(ck);
+  // Legacy fallback: only for All Sites when a pre-upgrade weekly summary holds counts for missing rows
+  const isUnfilteredAll =
+    (!locationFilter || locationFilter === 'ALL') &&
+    (!Array.isArray(allowedSites) || allowedSites.length > 1);
+  if (isUnfilteredAll && Array.isArray(weeklySummaries)) {
+    for (let w = 0; w < weeklySummaries.length; w++) {
+      const dbList = weeklySummaries[w]?.daily_breakdown;
+      if (!Array.isArray(dbList)) continue;
+      for (let k = 0; k < dbList.length; k++) {
+        const dSum = dbList[k];
+        const bucket = dSum?.date ? bucketMap.get(dSum.date) : null;
+        if (bucket && bucket.trips === 0 && dSum.totalTrips > 0) {
+          bucket.trips = dSum.totalTrips;
+          bucket.completed = Math.min(dSum.totalTrips, Math.max(0, Number(dSum.totalOut || 0)));
+          bucket.legacyUniqueLorries = dSum.uniqueVehicles || 0;
         }
       }
-
-      bucket.trips += 1;
-      const p = getFastCompactPlate(m);
-      if (p) bucket.plates.add(p);
     }
+  }
 
-    // Legacy fallback: only for All Sites when a pre-upgrade weekly summary holds counts for missing rows
-    const isUnfilteredAll =
-      (!locationFilter || locationFilter === 'ALL') &&
-      (!Array.isArray(allowedSites) || allowedSites.length > 1);
-    if (isUnfilteredAll && Array.isArray(weeklySummaries)) {
-      for (let w = 0; w < weeklySummaries.length; w++) {
-        const dbList = weeklySummaries[w]?.daily_breakdown;
-        if (!Array.isArray(dbList)) continue;
-        for (let k = 0; k < dbList.length; k++) {
-          const dSum = dbList[k];
-          const bucket = dSum?.date ? bucketMap.get(dSum.date) : null;
-          if (bucket && bucket.trips === 0 && dSum.totalTrips > 0) {
-            bucket.trips = dSum.totalTrips;
-            bucket.legacyUniqueLorries = dSum.uniqueVehicles || 0;
-          }
-        }
-      }
-    }
+  const maxTrips = Math.max(...days.map(d => d.trips), 1);
 
-    return days.map(({ dateStr, label, trips, plates, legacyUniqueLorries, barColorClass }) => ({
+  return days.map(({ dateStr, label, trips, completed, plates, legacyUniqueLorries, barColorClass }) => {
+    const safeCompleted = Math.min(trips, Math.max(0, completed));
+    const pending = Math.max(0, trips - safeCompleted);
+    const totalBarPct = trips > 0 ? Math.min(100, Number(((trips / maxTrips) * 100).toFixed(2))) : 0;
+    const completedPctOfFilled = trips > 0 ? Number(((safeCompleted / trips) * 100).toFixed(2)) : 0;
+    const pendingPctOfFilled = trips > 0 ? Number(Math.max(0, 100 - completedPctOfFilled).toFixed(2)) : 0;
+    return {
       dateStr,
       label,
       trips,
+      completed: safeCompleted,
+      pending,
       uniqueLorries: plates.size > 0 ? plates.size : legacyUniqueLorries,
+      totalBarPct,
+      completedPctOfFilled,
+      pendingPctOfFilled,
       barColorClass
-    }));
-  }, [combinedSourceMovements, weeklySummaries, locationFilter, allowedSites, todayIST]);
+    };
+  });
+}
 
-  const maxTripsInTrend = Math.max(...trend7Days.map(d => d.trips), 1);
+export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements = null, weeklySummaries = [], locationFilter = 'ALL', allowedSites = null, onSelectDate, selectedDate = null, className = '' }) => {
+  const { todayIST } = useLorryData();
+
+  const trend7Days = useMemo(() => computeWeeklyThroughputTrend({
+    movements,
+    historicalMovements,
+    weeklySummaries,
+    locationFilter,
+    allowedSites,
+    todayIST
+  }), [movements, historicalMovements, weeklySummaries, locationFilter, allowedSites, todayIST]);
+
+  const weeklyTotals = useMemo(() => {
+    let trips = 0;
+    let completed = 0;
+    let pending = 0;
+    for (let i = 0; i < trend7Days.length; i++) {
+      trips += trend7Days[i].trips;
+      completed += trend7Days[i].completed;
+      pending += trend7Days[i].pending;
+    }
+    return { trips, completed, pending };
+  }, [trend7Days]);
 
   return (
     <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+      <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
         <div>
           <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
             <TrendingUp className="w-4 h-4 text-amber-500" />
@@ -913,28 +984,49 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
             Monday to Saturday operational trips vs unique lorries (Sunday excluded · IST).
           </p>
         </div>
-        <span className="text-xs font-mono font-bold text-slate-500">
-          Total: {trend7Days.reduce((acc, d) => acc + d.trips, 0)} trips
+        <div className="text-right shrink-0">
+          <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200 block">
+            Total: {weeklyTotals.trips} trips
+          </span>
+          <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{weeklyTotals.completed}</span> done ·{' '}
+            <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{weeklyTotals.pending}</span> pending
+          </span>
+        </div>
+      </div>
+
+      {/* Compact Color Legend */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+        <span className="inline-flex items-center space-x-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0" />
+          <span className="font-medium">Completed Trips</span>
+        </span>
+        <span className="inline-flex items-center space-x-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 inline-block shrink-0" />
+          <span className="font-medium">Pending Trips</span>
+        </span>
+        <span className="inline-flex items-center space-x-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 inline-block shrink-0" />
+          <span className="font-medium">Unused Capacity</span>
         </span>
       </div>
 
-      <div className="mt-4 space-y-2.5">
+      <div className="mt-3.5 space-y-3">
         {trend7Days.map((d) => {
-          const pct = Math.round((d.trips / maxTripsInTrend) * 100);
           const isSelected = selectedDate === d.dateStr;
           return (
             <button
               key={d.dateStr}
               type="button"
               onClick={() => onSelectDate?.(d.dateStr)}
-              className={`w-full text-left space-y-1 rounded-xl px-2 py-1 -mx-2 transition group ${
+              className={`w-full text-left space-y-1.5 rounded-xl px-2.5 py-1.5 -mx-2.5 transition group ${
                 onSelectDate ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.99]' : ''
               } ${
                 isSelected ? 'bg-amber-50/70 dark:bg-amber-950/20 ring-1 ring-amber-400/50' : ''
               }`}
-              title={onSelectDate ? `View lorry records for ${d.label}` : undefined}
+              title={`${d.label}: ${d.trips} Total Trips (${d.completed} Completed | ${d.pending} Pending) · ${d.uniqueLorries} Unique Lorries`}
             >
-              <div className="flex items-center justify-between text-xs font-medium">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-medium">
                 <span className={`font-semibold transition-colors ${
                   isSelected
                     ? 'text-amber-700 dark:text-amber-300 font-bold'
@@ -943,14 +1035,41 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
                   {d.label}
                 </span>
                 <span className="font-mono font-bold text-slate-900 dark:text-white">
-                  {d.trips} trips <span className="text-slate-400 font-normal">({d.uniqueLorries} lorries)</span>
+                  {d.trips} Total Trips
                 </span>
               </div>
+
               <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
-                <div 
-                  className={`${d.barColorClass} h-full rounded-full transition-all duration-500`} 
-                  style={{ width: `${pct}%` }}
-                />
+                {d.totalBarPct > 0 && (
+                  <div
+                    className="h-full rounded-full overflow-hidden flex transition-all duration-500 ease-out"
+                    style={{ width: `${d.totalBarPct}%` }}
+                  >
+                    {d.completedPctOfFilled > 0 && (
+                      <div
+                        className="bg-emerald-500 h-full transition-all duration-500 ease-out"
+                        style={{ width: `${d.completedPctOfFilled}%` }}
+                      />
+                    )}
+                    {d.pendingPctOfFilled > 0 && (
+                      <div
+                        className="bg-gradient-to-r from-blue-500 to-purple-500 h-full transition-all duration-500 ease-out"
+                        style={{ width: `${d.pendingPctOfFilled}%` }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
+                <span className="font-mono">
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{d.completed} Completed</span>
+                  <span className="text-slate-300 dark:text-slate-600 mx-1.5">|</span>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{d.pending} Pending</span>
+                </span>
+                <span className="text-slate-500 dark:text-slate-400 font-mono">
+                  {d.uniqueLorries} {d.uniqueLorries === 1 ? 'Unique Lorry' : 'Unique Lorries'}
+                </span>
               </div>
             </button>
           );
