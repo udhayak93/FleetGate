@@ -101,6 +101,7 @@ let weeklySummariesCol;
 let teamsCol;
 let lastMaintenanceTime = null;
 let hasActiveUniqueIndex = false;
+let activeUniqueIndexMode = 'none';
 let hasLegacyMissingCompactPlate = true;
 
 async function connectDB() {
@@ -116,8 +117,8 @@ async function connectDB() {
   weeklySummariesCol = db.collection('weekly_summaries');
   teamsCol           = db.collection('teams');
 
-  // Create verified indexes cleanly
-  const [, , , , , , , , , , , , , , , , , legacyCheckDoc, legacyLocDoc, activeUniqOk, opUniqOk] = await Promise.all([
+  // Create verified non-destructive query indexes cleanly (read existing unique indexes without recreating legacy global active-IN index)
+  const [, , , , , , , , , , , , , , , , , legacyCheckDoc, legacyLocDoc, existingIndexes, opUniqOk] = await Promise.all([
     movementsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
     movementsCol.createIndex({ compact_plate: 1, location: 1, status: 1, exit_time: 1 }).catch(() => {}),
     movementsCol.createIndex({ location: 1, entry_time: -1 }).catch(() => {}),
@@ -136,13 +137,7 @@ async function connectDB() {
     db.collection('settings').createIndex({ key: 1 }, { unique: true }).catch(() => {}),
     movementsCol.findOne({ ...ACTIVE_INSIDE_DB_FILTER, compact_plate: { $exists: false } }, { projection: { _id: 1 } }).catch(() => null),
     movementsCol.findOne({ is_active_inside: true, $or: [{ compact_plate: { $exists: false } }, { location: { $exists: false } }] }, { projection: { _id: 1 } }).catch(() => null),
-    movementsCol
-      .createIndex(
-        { compact_plate: 1, location: 1 },
-        { unique: true, partialFilterExpression: { is_active_inside: true } }
-      )
-      .then(() => true)
-      .catch(() => false),
+    (typeof movementsCol.indexes === 'function' ? movementsCol.indexes().catch(() => []) : Promise.resolve([])),
     movementsCol
       .createIndex(
         { client_op_id: 1 },
@@ -152,8 +147,16 @@ async function connectDB() {
       .catch(() => false),
     ensureSecurityOpsIndexes(db),
   ]);
+  const indexList = Array.isArray(existingIndexes) ? existingIndexes : [];
+  const hasDailyIstUnique = indexList.some(
+    ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && ix?.key?.entry_ist_date === 1
+  );
+  const hasLegacyGlobalUnique = indexList.some(
+    ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && !ix?.key?.entry_ist_date
+  );
+  activeUniqueIndexMode = hasDailyIstUnique ? 'daily_ist' : (hasLegacyGlobalUnique ? 'legacy_global' : 'none');
   hasLegacyMissingCompactPlate = Boolean(legacyCheckDoc);
-  hasActiveUniqueIndex = Boolean(activeUniqOk && opUniqOk && !legacyLocDoc);
+  hasActiveUniqueIndex = Boolean(hasDailyIstUnique && opUniqOk && !legacyLocDoc);
 
   // Seed admin if not exists & update password if changed
   const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
@@ -824,6 +827,7 @@ async function handleAPI(req, res) {
       service: 'FleetGate MongoDB Edition',
       db: DB_NAME,
       movements_count: count,
+      active_unique_index: activeUniqueIndexMode,
       server_time: new Date().toISOString(),
     });
   }

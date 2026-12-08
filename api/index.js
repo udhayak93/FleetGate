@@ -102,6 +102,7 @@ function getAuthUser(req, url) {
 let indexesEnsuredPromise = null;
 let defaultsSeeded = false;
 let hasActiveUniqueIndex = false;
+let activeUniqueIndexMode = 'none';
 let hasLegacyMissingCompactPlate = true;
 
 async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
@@ -122,13 +123,8 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       db.collection('settings').createIndex({ key: 1 }, { unique: true }).catch(() => {}),
       mCol.findOne({ is_active_inside: true, compact_plate: { $exists: false } }, { projection: { _id: 1 } }).catch(() => null),
       mCol.findOne({ is_active_inside: true, $or: [{ compact_plate: { $exists: false } }, { location: { $exists: false } }] }, { projection: { _id: 1 } }).catch(() => null),
-      mCol
-        .createIndex(
-          { compact_plate: 1, location: 1 },
-          { unique: true, partialFilterExpression: { is_active_inside: true } }
-        )
-        .then(() => true)
-        .catch(() => false),
+      // Read existing indexes safely without recreating legacy global { compact_plate, location } unique constraint
+      (typeof mCol.indexes === 'function' ? mCol.indexes().catch(() => []) : Promise.resolve([])),
       mCol
         .createIndex(
           { client_op_id: 1 },
@@ -140,10 +136,17 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
     ]).then((results) => {
       const legacyDoc = results[13];
       const legacyLocDoc = results[14];
-      const activeUniqOk = results[15];
+      const existingIndexes = Array.isArray(results[15]) ? results[15] : [];
       const opUniqOk = results[16];
+      const hasDailyIstUnique = existingIndexes.some(
+        ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && ix?.key?.entry_ist_date === 1
+      );
+      const hasLegacyGlobalUnique = existingIndexes.some(
+        ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && !ix?.key?.entry_ist_date
+      );
+      activeUniqueIndexMode = hasDailyIstUnique ? 'daily_ist' : (hasLegacyGlobalUnique ? 'legacy_global' : 'none');
       hasLegacyMissingCompactPlate = Boolean(legacyDoc);
-      hasActiveUniqueIndex = Boolean(activeUniqOk && opUniqOk && !legacyLocDoc);
+      hasActiveUniqueIndex = Boolean(hasDailyIstUnique && opUniqOk && !legacyLocDoc);
     });
   }
   await indexesEnsuredPromise;
@@ -834,6 +837,7 @@ export default async function handler(req, res) {
         service: 'FleetGate Vercel Edition',
         db: DB_NAME,
         movements_count: count,
+        active_unique_index: activeUniqueIndexMode,
         server_time: new Date().toISOString(),
       });
     }
