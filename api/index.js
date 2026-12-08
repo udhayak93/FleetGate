@@ -16,6 +16,13 @@ import {
   restoreDeletedMovement,
   permanentlyDeleteArchivedMovement
 } from '../lib/movementSecurityOps.js';
+import {
+  detectMovementUniqueIndexMode,
+  executeCheckInside,
+  executeGlobalVehicleIn,
+  executeAdminMovementUpdate
+} from '../lib/movementEntryGuard.js';
+import { executeGetStats } from '../lib/movementStats.js';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
@@ -138,15 +145,10 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       const legacyLocDoc = results[14];
       const existingIndexes = Array.isArray(results[15]) ? results[15] : [];
       const opUniqOk = results[16];
-      const hasDailyIstUnique = existingIndexes.some(
-        ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && ix?.key?.entry_ist_date === 1
-      );
-      const hasLegacyGlobalUnique = existingIndexes.some(
-        ix => ix?.unique && ix?.key?.compact_plate === 1 && ix?.key?.location === 1 && !ix?.key?.entry_ist_date
-      );
-      activeUniqueIndexMode = hasDailyIstUnique ? 'daily_ist' : (hasLegacyGlobalUnique ? 'legacy_global' : 'none');
+      const ixInfo = detectMovementUniqueIndexMode(existingIndexes);
+      activeUniqueIndexMode = ixInfo.mode;
       hasLegacyMissingCompactPlate = Boolean(legacyDoc);
-      hasActiveUniqueIndex = Boolean(hasDailyIstUnique && opUniqOk && !legacyLocDoc);
+      hasActiveUniqueIndex = Boolean(ixInfo.hasGlobalDailyIstUnique && opUniqOk && !legacyLocDoc);
     });
   }
   await indexesEnsuredPromise;
@@ -1155,132 +1157,39 @@ export default async function handler(req, res) {
       );
     }
 
-    // ── Check Active Inside Status in DB (independent per location + operational day IST)
+    // ── Check Active Inside Status in DB (global across all sites for operational day IST)
     if (path_ === '/api/movements/check-inside' && method === 'GET') {
-      const rawPlate = url.searchParams.get('plate') || '';
-      const locParam = url.searchParams.get('location');
-      const dateParam = url.searchParams.get('date') || getISTDateStr(new Date());
-      const location = locParam ? normalizeLocation(locParam) : 'Site A';
-      if (!isLocationAllowedForUser(authUser, location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized for ${location}.` });
-      }
-      const open = await findActiveInsideMovement(movementsCol, rawPlate, location, dateParam);
-      return json(res, 200, {
-        success: true,
-        location,
-        date: dateParam,
-        isInside: Boolean(open),
-        activeMovement: open ? serializeDoc(open) : null
+      const result = await executeCheckInside({
+        movementsCol,
+        authUser,
+        searchParams: url.searchParams,
+        normalizeVehicle,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        findActiveInsideMovement,
+        serializeDoc
       });
+      return json(res, result.statusCode, result.payload);
     }
 
-    // ── Vehicle IN (independent per location + Asia/Kolkata operational day)
+    // ── Vehicle IN (global across all sites per Asia/Kolkata operational day)
     if (path_ === '/api/movements/in' && method === 'POST') {
       const body = await readBody(req);
-      const rawPlate = body.plate_number || body.plateNumber || body.vehicleNumber || body.vehicle_number || '';
-      const compactPlate = normalizeVehicle(rawPlate);
-      if (!compactPlate || compactPlate.length <= 2) return json(res, 400, { success: false, error: 'Vehicle number required' });
-
-      const location = normalizeLocation(body.location || body.site || body.entryGate);
-      if (!isLocationAllowedForUser(authUser, location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to record entries at ${location}.` });
-      }
-
-      const clientOpId = typeof body.client_op_id === 'string' && body.client_op_id.trim()
-        ? body.client_op_id.trim()
-        : (typeof body.clientOperationId === 'string' && body.clientOperationId.trim() ? body.clientOperationId.trim() : null);
-
-      const rawEntry = body.entryTime || body.entry_time || body.in_time;
-      const parsedEntry = rawEntry ? new Date(rawEntry) : new Date();
-      const safeEntryDate = isNaN(parsedEntry.getTime()) ? new Date() : parsedEntry;
-      const targetISTDate = getISTDateStr(safeEntryDate);
-
-      const [existingOp, openSameDay] = await Promise.all([
-        clientOpId ? movementsCol.findOne({ client_op_id: clientOpId }) : Promise.resolve(null),
-        findActiveInsideMovement(movementsCol, rawPlate, location, targetISTDate)
-      ]);
-      if (existingOp) {
-        return json(res, 200, { success: true, movement: serializeDoc(existingOp), idempotent: true });
-      }
-      if (openSameDay) {
-        return json(res, 409, {
-          success: false,
-          error: `${rawPlate.trim()} already inside ${location} today (${targetISTDate}) since ${new Date(openSameDay.entry_time).toLocaleTimeString('en-IN')}`
-        });
-      }
-
-      const nowServer = new Date();
-      const movement = {
-        id: randomUUID(),
-        ...(clientOpId ? { client_op_id: clientOpId } : {}),
-        compact_plate: compactPlate,
-        vehicle_number: compactPlate,
-        plate_number: rawPlate.trim(),
-        location,
-        entry_ist_date: targetISTDate,
-        entry_time: safeEntryDate,
-        exit_time: null,
-        out_time: null,
-        wheel_type: body.wheel_type || body.wheelType || '12 Wheel',
-        vehicle_type: body.vehicle_type || body.vehicleType || '12 Wheel Tipper',
-        driver_name: (body.driver_name || body.driverName || '').trim(),
-        driver_phone: (body.driver_phone || body.driverPhone || '').trim(),
-        staff_name: body.staff_name || body.staffName || body.created_by || 'Gate Staff',
-        created_by: body.staff_name || body.staffName || body.created_by || 'Gate Staff',
-        remarks: (body.remarks || body.entryNotes || body.entry_notes || '').trim(),
-        team: (body.team || body.team_name || 'Team 1').trim(),
-        team_name: (body.team_name || body.team || 'Team 1').trim(),
-        team_id: body.team_id || '',
-        entry_gate: body.entryGate || location,
-        exit_gate: null,
-        status: 'inside',
-        is_active_inside: true,
-        created_at: nowServer,
-        updated_at: nowServer,
-      };
-
-      try {
-        await movementsCol.insertOne(movement);
-      } catch (insertErr) {
-        if (insertErr?.code === 11000) {
-          if (clientOpId && (insertErr.keyPattern?.client_op_id || String(insertErr.message).includes('client_op_id'))) {
-            const existingOpDup = await movementsCol.findOne({ client_op_id: clientOpId });
-            if (existingOpDup) {
-              return json(res, 200, { success: true, movement: serializeDoc(existingOpDup), idempotent: true });
-            }
-          }
-          const openCheck = await findActiveInsideMovement(movementsCol, rawPlate, location, targetISTDate);
-          return json(res, 409, {
-            success: false,
-            error: openCheck
-              ? `${rawPlate.trim()} already inside ${location} today (since ${new Date(openCheck.entry_time).toLocaleTimeString('en-IN')})`
-              : `Entry blocked by legacy MongoDB unique active-IN index because ${rawPlate.trim()} has an unexited previous-day IN at ${location}. Database index migration approval is required to drop the non-dated unique index.`
-          });
-        }
-        throw insertErr;
-      }
-
-      // Post-insert serverless concurrency guard scoped to same operational IST date
-      const concurrentActive = await movementsCol
-        .find({
-          $and: [
-            buildActiveInsideDateFilter(targetISTDate),
-            buildLocationFilter(location),
-            { $or: [{ compact_plate: compactPlate }, { vehicle_number: compactPlate }] }
-          ]
-        })
-        .sort({ created_at: 1, _id: 1 })
-        .toArray();
-      const validActive = concurrentActive.filter(isMovementActiveInside);
-      if (validActive.length > 1 && validActive[0].id !== movement.id) {
-        await movementsCol.deleteOne({ id: movement.id });
-        return json(res, 409, {
-          success: false,
-          error: `${rawPlate.trim()} already inside ${location} today (concurrent entry rejected)`
-        });
-      }
-
-      return json(res, 201, { success: true, movement: serializeDoc(movement) });
+      const result = await executeGlobalVehicleIn({
+        db,
+        movementsCol,
+        authUser,
+        body,
+        normalizeVehicle,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        buildActiveInsideDateFilter,
+        findActiveInsideMovement,
+        isMovementActiveInside,
+        serializeDoc,
+        randomUUID
+      });
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Vehicle OUT (single atomic roundtrip in happy path)
@@ -1464,54 +1373,19 @@ export default async function handler(req, res) {
         return json(res, result.statusCode, result.payload);
       }
 
-      const updateData = { updated_at: new Date() };
-      if (body.plate_number || body.vehicle_number) {
-        const p = body.plate_number || body.vehicle_number;
-        updateData.plate_number = p.trim();
-        updateData.compact_plate = normalizeVehicle(p);
-        updateData.vehicle_number = normalizeVehicle(p);
-      }
-      if (body.remarks !== undefined) updateData.remarks = String(body.remarks ?? '').trim();
-      if (body.team_name !== undefined) {
-        updateData.team_name = body.team_name ? body.team_name.trim() : null;
-        updateData.team = updateData.team_name;
-      }
-      if (body.team_id !== undefined) updateData.team_id = body.team_id;
-      if (body.location !== undefined) updateData.location = normalizeLocation(body.location);
-      const rawIn = body.in_time !== undefined ? body.in_time : body.entry_time;
-      if (rawIn !== undefined && rawIn !== null && String(rawIn).trim() !== '') {
-        const parsedIn = new Date(rawIn);
-        if (isNaN(parsedIn.getTime())) {
-          return json(res, 400, { success: false, error: 'Invalid IN date/time format.' });
-        }
-        updateData.entry_time = parsedIn;
-        updateData.in_time = parsedIn;
-      }
-      const rawOut = body.out_time !== undefined ? body.out_time : body.exit_time;
-      if (rawOut !== undefined && rawOut !== null && String(rawOut).trim() !== '') {
-        const parsedOut = new Date(rawOut);
-        if (isNaN(parsedOut.getTime())) {
-          return json(res, 400, { success: false, error: 'Invalid OUT date/time format.' });
-        }
-        updateData.exit_time = parsedOut;
-        updateData.out_time = parsedOut;
-        updateData.status = 'exited';
-        updateData.is_active_inside = false;
-      }
-
-      const existingForEdit = await movementsCol.findOne({ id }, { projection: { _id: 0, id: 1, location: 1 } });
-      if (existingForEdit && !isLocationAllowedForUser(authUser, existingForEdit.location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to update movements at ${normalizeLocation(existingForEdit.location)}.` });
-      }
-
-      const updatedRes = await movementsCol.findOneAndUpdate(
-        { id },
-        { $set: updateData },
-        { returnDocument: 'after' }
-      );
-      const updated = updatedRes?.value ?? updatedRes;
-      if (!updated) return json(res, 404, { success: false, error: 'Not found' });
-      return json(res, 200, { success: true, movement: serializeDoc(updated) });
+      const result = await executeAdminMovementUpdate({
+        movementsCol,
+        id,
+        authUser,
+        body,
+        normalizeVehicle,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        isMovementActiveInside,
+        findActiveInsideMovement,
+        serializeDoc
+      });
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Batch Delete Movements (Admin only — archives to Recently Deleted before removal)
@@ -1582,18 +1456,20 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, id });
     }
 
-    // ── Stats (Asia/Kolkata operational day scoped)
+    // ── Stats (Asia/Kolkata operational day & site scoped)
     if (path_ === '/api/stats' && method === 'GET') {
-      const todayIST = getISTDateStr(new Date());
-      const bounds = getISTDayUtcBounds(todayIST);
-      const todayRange = bounds ? { $gte: bounds.startUtc, $lt: bounds.endUtc } : { $gte: new Date(new Date().setHours(0, 0, 0, 0)) };
-      const [total, inside, today_in, today_out] = await Promise.all([
-        movementsCol.countDocuments(),
-        movementsCol.countDocuments(buildActiveInsideDateFilter(todayIST)),
-        movementsCol.countDocuments({ entry_time: todayRange }),
-        movementsCol.countDocuments({ exit_time: todayRange }),
-      ]);
-      return json(res, 200, { success: true, stats: { total, inside, today_in, today_out } });
+      const result = await executeGetStats({
+        movementsCol,
+        authUser,
+        searchParams: url.searchParams,
+        normalizeLocation,
+        resolveUserAllowedSites,
+        buildLocationFilter,
+        ACTIVE_INSIDE_DB_FILTER,
+        getISTDateStr,
+        getISTDayUtcBounds
+      });
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Reports: Distinct Dates (MongoDB aggregation pipeline)

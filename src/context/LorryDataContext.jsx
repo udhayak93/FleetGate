@@ -33,6 +33,7 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
+const RECENT_ENTRY_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour global anti-repeat across all sites
 export const SITE_LOCATIONS = ['Site A', 'Site B'];
 
 export function normalizeSiteLocation(val) {
@@ -1232,9 +1233,10 @@ export const LorryDataProvider = ({ children }) => {
   // ============================================================================
   // DERIVED STATE & METRICS (Single-pass O(N) index + O(1) lookups)
   // ============================================================================
-  const { activeLorries, activeByLocPlate, todayTripsByLocPlate, stats } = useMemo(() => {
+  const { activeLorries, activeByLocPlate, activeByGlobalPlate, todayTripsByLocPlate, stats } = useMemo(() => {
     const active = [];
     const activeMap = new Map();
+    const activeGlobalMap = new Map();
     const todayMap = new Map();
     let today_in = 0;
     let today_out = 0;
@@ -1243,7 +1245,7 @@ export const LorryDataProvider = ({ children }) => {
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
       if (!m) continue;
-      const loc = m.location || 'Site A';
+      const loc = normalizeSiteLocation(m.location);
       const compact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
 
       const entryDate = m._istDate || toISTDateStrFast(m.in_time || m.entry_time || m.created_at);
@@ -1253,6 +1255,7 @@ export const LorryDataProvider = ({ children }) => {
         if (compact) {
           const key = `${loc}:${compact}`;
           if (!activeMap.has(key)) activeMap.set(key, m);
+          if (!activeGlobalMap.has(compact)) activeGlobalMap.set(compact, m);
         }
       }
 
@@ -1288,6 +1291,7 @@ export const LorryDataProvider = ({ children }) => {
     return {
       activeLorries: active,
       activeByLocPlate: activeMap,
+      activeByGlobalPlate: activeGlobalMap,
       todayTripsByLocPlate: todayMap,
       stats: {
         inside_now: active.length,
@@ -1302,46 +1306,204 @@ export const LorryDataProvider = ({ children }) => {
 
   const activeByLocPlateRef = useRef(activeByLocPlate);
   activeByLocPlateRef.current = activeByLocPlate;
+  const activeByGlobalPlateRef = useRef(activeByGlobalPlate);
+  activeByGlobalPlateRef.current = activeByGlobalPlate;
 
-  // Check if a lorry is currently inside at the given location in O(1)
-  const checkLorryInsideStatus = useCallback((plateNumber, location = activeLocation) => {
+  // Check if a lorry is currently inside (globally across all sites on todayIST by default) in O(1)
+  const checkLorryInsideStatus = useCallback((plateNumber, location = activeLocation, options = {}) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
-      return { isInside: false, activeMovement: null, movement: null };
+      return { isInside: false, activeMovement: null, movement: null, existingSite: null };
     }
+    const checkGlobal = options?.global !== false;
     const targetLoc = normalizeSiteLocation(location);
-    const active = activeByLocPlateRef.current.get(`${targetLoc}:${compact}`) || null;
+    const active = checkGlobal
+      ? (activeByGlobalPlateRef.current.get(compact) || activeByLocPlateRef.current.get(`${targetLoc}:${compact}`) || null)
+      : (activeByLocPlateRef.current.get(`${targetLoc}:${compact}`) || null);
 
     return {
       isInside: Boolean(active),
       activeMovement: active,
-      movement: active
+      movement: active,
+      existingSite: active ? normalizeSiteLocation(active.location) : null
     };
   }, [activeLocation]);
 
-  // Authoritative live DB check (MongoDB API -> Supabase fallback -> local normalized fallback), scoped per location
+  const checkLorryRepeatCooldown = useCallback((plateNumber, referenceTime = Date.now()) => {
+    const compact = normalizeCompactPlate(plateNumber);
+    if (!compact || compact.length <= 2) {
+      return { isCooldownBlocked: false, remainingMinutes: 0, nextAllowedTime: null, existingSite: null, recentMovement: null };
+    }
+    const refMs = referenceTime instanceof Date ? referenceTime.getTime() : (typeof referenceTime === 'number' ? referenceTime : Date.parse(referenceTime));
+    const safeRefMs = isNaN(refMs) ? Date.now() : refMs;
+    const targetDateIST = toISTDateStrFast(safeRefMs) || todayIST;
+    let latestMatch = null;
+    let latestMs = -Infinity;
+
+    const list = movementsRef.current || [];
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      if (!m) continue;
+      const mCompact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
+      if (mCompact !== compact) continue;
+      const rawEntry = m.entry_time || m.in_time || m.created_at;
+      const entryDateIST = m._istDate || toISTDateStrFast(rawEntry);
+      if (targetDateIST && entryDateIST !== targetDateIST) continue;
+      const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0 ? m._entryMs : (rawEntry ? Date.parse(rawEntry) : NaN);
+      if (isNaN(entryMs)) continue;
+      if (Math.abs(safeRefMs - entryMs) < RECENT_ENTRY_COOLDOWN_MS && entryMs > latestMs) {
+        latestMs = entryMs;
+        latestMatch = m;
+      }
+    }
+
+    if (!latestMatch) {
+      return { isCooldownBlocked: false, remainingMinutes: 0, nextAllowedTime: null, existingSite: null, recentMovement: null };
+    }
+
+    const dayEndMs = targetDateIST ? new Date(`${targetDateIST}T00:00:00.000+05:30`).getTime() + 86400000 : NaN;
+    const capMs = !isNaN(dayEndMs) ? Math.min(latestMs + RECENT_ENTRY_COOLDOWN_MS, dayEndMs) : latestMs + RECENT_ENTRY_COOLDOWN_MS;
+    const remainingMinutes = Math.max(1, Math.ceil(Math.max(60000, capMs - safeRefMs) / 60000));
+    const nextAllowedTime = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(capMs)).toUpperCase();
+    const entryDateDisplay = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    }).format(new Date(latestMs));
+    const entryTime = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(latestMs)).toUpperCase();
+
+    return {
+      isCooldownBlocked: true,
+      remainingMinutes,
+      nextAllowedTime,
+      existingSite: normalizeSiteLocation(latestMatch.location),
+      entryDateDisplay,
+      entryTime,
+      recentMovement: latestMatch
+    };
+  }, [todayIST]);
+
+  // Lightweight backend aggregation for date- & site-scoped Inside Now count (avoids fetching full history)
+  const fetchDateInsideStats = useCallback(async (dateStr, location = 'ALL') => {
+    if (!isAuthenticated || !authToken || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) {
+      return null;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return null;
+    }
+    try {
+      const locParam = location && String(location).toUpperCase() !== 'ALL'
+        ? normalizeSiteLocation(location)
+        : 'ALL';
+      const res = await apiFetch(
+        `/api/stats?date=${encodeURIComponent(dateStr)}&location=${encodeURIComponent(locParam)}`,
+        { headers: { Authorization: `Bearer ${authToken}` } }
+      );
+      if (!res || !res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (!data?.success || !data?.stats) return null;
+      return data.stats;
+    } catch (_) {
+      return null;
+    }
+  }, [isAuthenticated, authToken]);
+
+  // Targeted fetch for unexited movements of a specific IST date (e.g. yesterday) without pulling full history
+  const fetchActiveInsideByDate = useCallback(async (dateStr, location = 'ALL') => {
+    if (!isAuthenticated || !authToken || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr || '')) {
+      return [];
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return [];
+    }
+    try {
+      const locParam = location && String(location).toUpperCase() !== 'ALL'
+        ? normalizeSiteLocation(location)
+        : 'ALL';
+      const res = await apiFetch(
+        `/api/movements?status=active_inside&date=${encodeURIComponent(dateStr)}&location=${encodeURIComponent(locParam)}&limit=500`,
+        { headers: { Authorization: `Bearer ${authToken}` } }
+      );
+      if (!res || !res.ok) return [];
+      const data = await res.json().catch(() => null);
+      if (!data?.success || !Array.isArray(data.movements)) return [];
+
+      const normalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
+      if (normalized.length > 0) {
+        const queuedIds = new Set(
+          offlineQueueRef.current.map(q => q.payload?.movementId || q.optimisticMovement?.id).filter(Boolean)
+        );
+        setMovements(prev => {
+          const map = new Map(prev.map(m => [m.id, m]));
+          let changed = false;
+          for (let i = 0; i < normalized.length; i++) {
+            const m = normalized[i];
+            if (!m?.id || queuedIds.has(m.id)) continue;
+            if (!map.has(m.id)) {
+              map.set(m.id, m);
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          const merged = Array.from(map.values());
+          movementsDigestRef.current = computeMovementsDigest(merged);
+          return merged;
+        });
+      }
+      return normalized;
+    } catch (_) {
+      return [];
+    }
+  }, [isAuthenticated, authToken]);
+
+  // Authoritative live DB check (MongoDB API -> Supabase fallback -> local normalized fallback), global across sites
   const verifyLorryInsideStatusInDB = useCallback(async (plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
-      return { isInside: false, activeMovement: null, movement: null, verifiedFromDB: true };
+      return { isInside: false, activeMovement: null, movement: null, existingSite: null, verifiedFromDB: true };
     }
     const targetLoc = normalizeSiteLocation(location);
 
     try {
-      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}&date=${encodeURIComponent(todayIST)}`);
+      const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}&date=${encodeURIComponent(todayIST)}&scope=global`);
       if (res.ok) {
         const data = await res.json();
         if (data.success) {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
+          const recent = data.recentMovement ? normalizeMovementRecord(data.recentMovement) : null;
           const activeEntryDate = active ? (active._istDate || toISTDateStrFast(active.in_time || active.entry_time || active.created_at)) : '';
+          const recentEntryDate = recent ? (recent._istDate || toISTDateStrFast(recent.in_time || recent.entry_time || recent.created_at)) : '';
           const isInside = Boolean(data.isInside && active && isMovementActiveInside(active) && activeEntryDate === todayIST);
-          if (!isInside && activeByLocPlateRef.current.has(`${targetLoc}:${compact}`)) {
-            // Reconcile stale local cache if local state still marked this lorry inside at this location
+          const isCooldownBlocked = Boolean(!isInside && data.isCooldownBlocked && recent && recentEntryDate === todayIST);
+          const existingSite = isInside
+            ? normalizeSiteLocation(active.location || data.existingSite)
+            : (isCooldownBlocked ? normalizeSiteLocation(recent.location || data.existingSite) : null);
+          if (!isInside && (activeByGlobalPlateRef.current.has(compact) || activeByLocPlateRef.current.has(`${targetLoc}:${compact}`))) {
+            // Reconcile stale local cache if local state still marked this lorry inside
             refreshData();
           }
           return {
             isInside,
+            isCooldownBlocked,
+            remainingMinutes: isCooldownBlocked ? Number(data.remainingMinutes || 0) : 0,
+            nextAllowedTime: isCooldownBlocked ? (data.nextAllowedTime || null) : null,
+            existingSite,
+            entryDate: (isInside || isCooldownBlocked) ? (activeEntryDate || data.entryDate || null) : null,
+            entryDateDisplay: (isInside || isCooldownBlocked) ? (data.entryDateDisplay || null) : null,
+            entryTime: (isInside || isCooldownBlocked) ? (data.entryTime || null) : null,
             activeMovement: isInside ? active : null,
+            recentMovement: isCooldownBlocked ? recent : null,
             movement: isInside ? active : null,
             verifiedFromDB: true
           };
@@ -1366,7 +1528,6 @@ export const LorryDataProvider = ({ children }) => {
               if (!isMovementActiveInside(row)) return false;
               const rowDate = toISTDateStrFast(row.entry_time || row.in_time || row.created_at);
               if (rowDate !== todayIST) return false;
-              if (normalizeSiteLocation(row.location) !== targetLoc) return false;
               return (
                 normalizeCompactPlate(row.plate_number) === compact ||
                 normalizeCompactPlate(row.vehicle_number) === compact
@@ -1375,6 +1536,7 @@ export const LorryDataProvider = ({ children }) => {
             const active = matchedRow ? normalizeMovementRecord(matchedRow) : null;
             return {
               isInside: Boolean(active),
+              existingSite: active ? normalizeSiteLocation(active.location) : null,
               activeMovement: active,
               movement: active,
               verifiedFromDB: true
@@ -1384,9 +1546,15 @@ export const LorryDataProvider = ({ children }) => {
       } catch (_) {}
     }
 
-    const fallback = checkLorryInsideStatus(plateNumber, targetLoc);
-    return { ...fallback, verifiedFromDB: false };
-  }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus, todayIST]);
+    const fallback = checkLorryInsideStatus(plateNumber, targetLoc, { global: true });
+    if (!fallback.isInside) {
+      const cooldown = checkLorryRepeatCooldown(plateNumber);
+      if (cooldown.isCooldownBlocked) {
+        return { ...fallback, ...cooldown, verifiedFromDB: false };
+      }
+    }
+    return { ...fallback, isCooldownBlocked: false, remainingMinutes: 0, nextAllowedTime: null, verifiedFromDB: false };
+  }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus, checkLorryRepeatCooldown, todayIST]);
 
   // Calculate trip count today at target location in O(1) for intimating 2nd trip, 3rd trip
   const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
@@ -1420,9 +1588,9 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: 'Vehicle number is required.' };
     }
 
-    const opKey = `in:${compactPlate}:${targetLoc}`;
+    const opKey = `in:${compactPlate}`;
     if (inFlightOpsRef.current.has(opKey)) {
-      return { success: false, error: `Entry submission already in progress for this vehicle at ${targetLoc}.` };
+      return { success: false, error: `Entry submission already in progress for ${normPlate}.` };
     }
     inFlightOpsRef.current.add(opKey);
 
@@ -1479,15 +1647,24 @@ export const LorryDataProvider = ({ children }) => {
     } catch (err) {
       console.error('[Record IN] Error:', err);
       // Never silently drop a failed network IN operation: queue idempotently for replay
-      const localCheck = checkLorryInsideStatus(normPlate, targetLoc);
+      const localCheck = checkLorryInsideStatus(normPlate, targetLoc, { global: true });
       if (localCheck.isInside) {
         setIsSyncing(false);
+        const existingSite = localCheck.existingSite || localCheck.activeMovement?.location || targetLoc;
         return {
           success: false,
-          error: `Duplicate active IN: Vehicle ${normPlate} is already marked inside ${targetLoc} locally.`
+          error: `Vehicle Already Inside ${existingSite}. (${normPlate} must record OUT before entering again.)`
         };
       }
       const offlineEntryIso = data.entryTime || new Date().toISOString();
+      const cooldownCheck = checkLorryRepeatCooldown(normPlate, offlineEntryIso);
+      if (cooldownCheck.isCooldownBlocked) {
+        setIsSyncing(false);
+        return {
+          success: false,
+          error: `1-Hour Repeat Blocked: ${normPlate} already entered ${cooldownCheck.existingSite} on ${cooldownCheck.entryDateDisplay} at ${cooldownCheck.entryTime} IST. Wait ${cooldownCheck.remainingMinutes} min before entering at any site.`
+        };
+      }
       const pendingMov = normalizeMovementRecord({
         id: `offline_${clientOpId}`,
         client_op_id: clientOpId,
@@ -2317,6 +2494,8 @@ export const LorryDataProvider = ({ children }) => {
     offlineSyncNotice,
     dismissOfflineSyncNotice,
     refreshData,
+    fetchDateInsideStats,
+    fetchActiveInsideByDate,
     recordEntry,
     recordExit,
     checkLorryInsideStatus,
@@ -2379,6 +2558,8 @@ export const LorryDataProvider = ({ children }) => {
     offlineSyncNotice,
     dismissOfflineSyncNotice,
     refreshData,
+    fetchDateInsideStats,
+    fetchActiveInsideByDate,
     fetchDeletedMovements,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,

@@ -31,6 +31,22 @@ function getFastCompactPlate(m) {
   return m?.compact_plate || (m?.plate_number || m?.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
 }
 
+export function isMovementPendingOut(m) {
+  if (!m) return false;
+  const exitTime = m.exit_time || m.out_time;
+  if (exitTime !== null && exitTime !== undefined && String(exitTime).trim() !== '') {
+    return false;
+  }
+  const status = String(m.status || '').trim().toUpperCase();
+  if (status === 'OUT' || status === 'EXITED' || status === 'COMPLETED') {
+    return false;
+  }
+  if (m.is_active_inside === false) {
+    return false;
+  }
+  return status === 'IN' || status === 'INSIDE' || m.is_active_inside === true;
+}
+
 export const AdminOverview = memo(({ 
   movements = [], 
   historicalMovements = null,
@@ -58,7 +74,7 @@ export const AdminOverview = memo(({
   isInitialSyncPending = false
 }) => {
   // Current IST Date strings synced reactively across IST midnight rollover
-  const { todayIST, yesterdayIST } = useLorryData();
+  const { todayIST, yesterdayIST, fetchDateInsideStats, pendingSyncCount = 0 } = useLorryData();
   const prevTodayRef = useRef(todayIST);
 
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL, PARTICULAR_DATE)
@@ -180,24 +196,52 @@ export const AdminOverview = memo(({
     return movements.filter(m => formatMovementISTDate(m) === todayIST);
   }, [movements, analyticsSourceMovements, dateRangePreset, particularDate, customStartDate, customEndDate, todayIST, yesterdayIST]);
 
+  const activeStatsDate =
+    dateRangePreset === 'YESTERDAY'
+      ? yesterdayIST
+      : (dateRangePreset === 'PARTICULAR_DATE' && particularDate && particularDate !== todayIST)
+      ? particularDate
+      : null;
+  const activeStatsKey = activeStatsDate ? `${activeStatsDate}:${locationFilter || 'ALL'}` : null;
+  const [serverInsideStat, setServerInsideStat] = useState(null);
+
+  useEffect(() => {
+    if (!activeStatsDate || typeof fetchDateInsideStats !== 'function') {
+      setServerInsideStat(null);
+      return;
+    }
+    let cancelled = false;
+    const targetKey = `${activeStatsDate}:${locationFilter || 'ALL'}`;
+    fetchDateInsideStats(activeStatsDate, locationFilter || 'ALL').then((resStats) => {
+      if (cancelled) return;
+      if (resStats && typeof resStats.inside === 'number') {
+        setServerInsideStat({ key: targetKey, count: resStats.inside });
+      } else {
+        setServerInsideStat(prev => (prev?.key === targetKey ? null : prev));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStatsDate, locationFilter, movements, fetchDateInsideStats]);
+
   // Single-pass computation for KPI stats, trip distribution, and team performance
   const { stats, tripDistribution, teamPerformance, overstayVehicles } = useMemo(() => {
     let inEntries = 0;
     let outEntries = 0;
-    let insideNow = 0;
-    let pendingOut = 0;
+    let todayInsideNow = 0;
+    let filteredPendingOut = 0;
     let completedVisits = 0;
     const vehicleTripsMap = new Map();
     const overstay = [];
     const nowMs = Date.now();
     const fourHoursMs = 4 * 3600000;
 
-    // Inside now & overstay scoped strictly to today's operational IST date (fresh daily reset at 12:00 AM IST)
+    // Live Today Inside Now & Yard Overstay Alert scoped strictly to today's operational IST date
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
-      if (m.is_active_inside && m.status === 'IN' && formatMovementISTDate(m) === todayIST) {
-        insideNow++;
-        pendingOut++;
+      if (isMovementPendingOut(m) && formatMovementISTDate(m) === todayIST) {
+        todayInsideNow++;
         if (m.entry_time) {
           const entryMs = typeof m.entry_time === 'number' ? m.entry_time : Date.parse(m.entry_time);
           if (!isNaN(entryMs) && nowMs - entryMs >= fourHoursMs) {
@@ -221,6 +265,7 @@ export const AdminOverview = memo(({
       if (m.entry_time) inEntries++;
       if (m.exit_time || m.status === 'OUT') outEntries++;
       if (m.entry_time && (m.exit_time || m.status === 'OUT')) completedVisits++;
+      if (isMovementPendingOut(m)) filteredPendingOut++;
 
       const plate = getFastCompactPlate(m);
       if (plate) {
@@ -238,6 +283,18 @@ export const AdminOverview = memo(({
         if (plate) tEntry.plates.add(plate);
       }
     }
+
+    const hasMatchingServerStat =
+      Boolean(activeStatsKey) &&
+      serverInsideStat?.key === activeStatsKey &&
+      typeof serverInsideStat.count === 'number' &&
+      !pendingSyncCount;
+
+    const insideNow =
+      dateRangePreset === 'TODAY'
+        ? todayInsideNow
+        : (hasMatchingServerStat ? serverInsideStat.count : filteredPendingOut);
+    const pendingOut = insideNow;
 
     let multiTripVehiclesCount = 0;
     const dist = { 1: 0, 2: 0, 3: 0, '4+': 0 };
@@ -267,7 +324,7 @@ export const AdminOverview = memo(({
       teamPerformance: Array.from(teamMap.values()),
       overstayVehicles: overstay
     };
-  }, [movements, filteredMovements, teams, hideShiftDuty]);
+  }, [movements, filteredMovements, teams, hideShiftDuty, dateRangePreset, todayIST, activeStatsKey, serverInsideStat, pendingSyncCount]);
 
   const showHistorySyncBadge =
     isHistoryLoading &&

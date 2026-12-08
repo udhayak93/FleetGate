@@ -23,7 +23,7 @@ import {
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
-import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance } from '../admin/AdminOverview';
+import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
@@ -40,6 +40,22 @@ const getCanonicalTeamName = (mov) => {
   let t = mov?.team || mov?.team_name || 'Team 1';
   if (t.includes(':')) t = t.split(':')[0].trim();
   return t || 'Team 1';
+};
+
+const formatISTTimeOnly = (isoString) => {
+  if (!isoString) return '';
+  try {
+    const dt = new Date(isoString);
+    if (isNaN(dt.getTime())) return '';
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    }).format(dt).toUpperCase();
+  } catch {
+    return '';
+  }
 };
 
 const formatStaffTime = (isoString, todayIST = '', istDate = '', includeDate = false) => {
@@ -332,6 +348,7 @@ export const StaffSimpleScreen = () => {
     offlineSyncNotice,
     dismissOfflineSyncNotice,
     refreshData,
+    fetchActiveInsideByDate,
     assignMovementTeam,
     addTeam,
     todayIST,
@@ -783,18 +800,19 @@ export const StaffSimpleScreen = () => {
   const isValidPlate = isValidLorryNumber(lorryNumber);
   const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  // Verify against live database records before displaying duplicate warning (scoped per activeLocation)
+  // Verify against live database records before displaying duplicate warning (global across all sites + 1-hour repeat window)
   const [dbInsideState, setDbInsideState] = useState(null);
   const lastVerifiedRef = useRef({ key: '', ts: 0 });
+  const globalActiveCount = activeLorries.length;
+  const globalMovementCount = (movements || []).length;
   useEffect(() => {
     if (!isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
       return;
     }
     let cancelled = false;
-    const activeSnapshotCount = siteActiveLorries.length;
     const checkedLocation = activeLocation;
-    const cacheKey = `${checkedLocation}:${compactLorryNumber}:${activeSnapshotCount}`;
+    const cacheKey = `${todayIST}:${checkedLocation}:${compactLorryNumber}:${globalActiveCount}:${globalMovementCount}`;
     if (lastVerifiedRef.current.key === cacheKey && Date.now() - lastVerifiedRef.current.ts < 5000) {
       return;
     }
@@ -802,14 +820,28 @@ export const StaffSimpleScreen = () => {
       const res = await verifyLorryInsideStatusInDB(lorryNumber, checkedLocation);
       if (!cancelled) {
         lastVerifiedRef.current = { key: cacheKey, ts: Date.now() };
+        const activeMov = res?.activeMovement || null;
+        const recentMov = res?.recentMovement || null;
+        const refMov = activeMov || recentMov;
+        const entryRaw = refMov?.entry_time || refMov?.in_time || refMov?.created_at;
         setDbInsideState({
           compact: compactLorryNumber,
-          location: checkedLocation,
+          todayIST,
+          checkedLocation,
           isInside: Boolean(res?.isInside),
-          activeMovement: res?.activeMovement || null,
-          movement: res?.activeMovement || null,
+          isCooldownBlocked: Boolean(!res?.isInside && res?.isCooldownBlocked),
+          remainingMinutes: Number(res?.remainingMinutes || 0),
+          nextAllowedTime: res?.nextAllowedTime || null,
+          existingSite: res?.existingSite || refMov?.location || null,
+          entryDate: res?.entryDate || (entryRaw ? getISTDateString(entryRaw) : null),
+          entryDateDisplay: res?.entryDateDisplay || (entryRaw ? formatISTDisplayDate(entryRaw) : ''),
+          entryTime: res?.entryTime || (entryRaw ? formatISTTimeOnly(entryRaw) : ''),
+          activeMovement: activeMov,
+          recentMovement: recentMov,
+          movement: activeMov,
           verifiedFromDB: Boolean(res?.verifiedFromDB),
-          activeSnapshotCount
+          activeSnapshotCount: globalActiveCount,
+          movementSnapshotCount: globalMovementCount
         });
       }
     }, 150);
@@ -818,23 +850,35 @@ export const StaffSimpleScreen = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, siteActiveLorries.length, verifyLorryInsideStatusInDB]);
+  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, todayIST, globalActiveCount, globalMovementCount, verifyLorryInsideStatusInDB]);
 
   const duplicateCheck = useMemo(() => {
     if (!isValidPlate || !compactLorryNumber) {
-      return { isInside: false, activeMovement: null, movement: null };
+      return { isInside: false, isCooldownBlocked: false, isBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
     }
     if (
       dbInsideState &&
       dbInsideState.compact === compactLorryNumber &&
-      dbInsideState.location === activeLocation &&
-      dbInsideState.activeSnapshotCount === siteActiveLorries.length
+      dbInsideState.todayIST === todayIST &&
+      dbInsideState.checkedLocation === activeLocation &&
+      dbInsideState.activeSnapshotCount === globalActiveCount &&
+      dbInsideState.movementSnapshotCount === globalMovementCount
     ) {
-      return dbInsideState;
+      const existingSite = dbInsideState.existingSite || dbInsideState.activeMovement?.location || dbInsideState.recentMovement?.location || activeLocation;
+      const isDifferentSite = Boolean(dbInsideState.isInside && existingSite && existingSite !== activeLocation);
+      const canDirectOutHere = Boolean(dbInsideState.isInside && dbInsideState.activeMovement && (!isDifferentSite || allowedSitesSet.has(existingSite)));
+      const isBlocked = Boolean(dbInsideState.isInside || dbInsideState.isCooldownBlocked);
+      return {
+        ...dbInsideState,
+        existingSite,
+        isDifferentSite,
+        canDirectOutHere,
+        isBlocked
+      };
     }
-    // Never flash a stale local "Already Inside" warning before DB verification finishes
-    return { isInside: false, activeMovement: null, movement: null };
-  }, [isValidPlate, compactLorryNumber, activeLocation, dbInsideState, siteActiveLorries.length]);
+    // Never flash a stale local warning before DB verification finishes
+    return { isInside: false, isCooldownBlocked: false, isBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
+  }, [isValidPlate, compactLorryNumber, todayIST, activeLocation, dbInsideState, globalActiveCount, globalMovementCount, allowedSitesSet]);
 
   // Check trip history for the entered lorry at the active location (intimation for 2nd Trip, 3rd Trip, etc.)
   const tripInfo = getLorryTripInfo(lorryNumber, activeLocation);
@@ -865,6 +909,25 @@ export const StaffSimpleScreen = () => {
       }
     });
   }, [siteMovements, selectedRecordsDate]);
+
+  // Targeted fetch for unexited records when viewing a non-today date (e.g. Yesterday) without fetching all history
+  useEffect(() => {
+    if (
+      selectedRecordsDate &&
+      selectedRecordsDate !== 'ALL' &&
+      selectedRecordsDate !== todayIST &&
+      typeof fetchActiveInsideByDate === 'function'
+    ) {
+      fetchActiveInsideByDate(selectedRecordsDate, effectiveLocationFilter);
+    }
+  }, [selectedRecordsDate, todayIST, effectiveLocationFilter, fetchActiveInsideByDate]);
+
+  const dateScopedActiveLorries = useMemo(() => {
+    if (selectedRecordsDate === todayIST) {
+      return siteActiveLorries;
+    }
+    return staffDayMovements.filter(isMovementPendingOut);
+  }, [selectedRecordsDate, todayIST, siteActiveLorries, staffDayMovements]);
 
   // Breakdown of vehicles by their exact trip counts (1st Trip, 2nd Trip, 3rd Trip, etc.)
   const vehicleTripBreakdown = useMemo(() => {
@@ -937,8 +1000,8 @@ export const StaffSimpleScreen = () => {
         list = completedPool;
       }
     } else if (activeFilter === 'INSIDE') {
-      // Inside Now always reflects open IN movements across all entry dates
-      list = siteActiveLorries;
+      // Strictly scope Inside Now table filter to the selected operational date (never mix yesterday into Today's Lorry Records)
+      list = dateScopedActiveLorries;
     } else if (activeFilter === 'COMPLETED') {
       list = list.filter(m => !m.is_active_inside && m.status !== 'IN' && (m.status === 'OUT' || Boolean(m.exit_time || m.out_time)));
     }
@@ -987,7 +1050,7 @@ export const StaffSimpleScreen = () => {
       }
       return getMovementMsFast(b, false) - getMovementMsFast(a, false);
     });
-  }, [staffDayMovements, siteMovements, siteActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
+  }, [staffDayMovements, siteMovements, dateScopedActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
 
   // Progressive windowing for 10,000+ records so DOM stays light and responsive
   const [visibleRowsLimit, setVisibleRowsLimit] = useState(50);
@@ -1121,7 +1184,19 @@ export const StaffSimpleScreen = () => {
     }
 
     if (duplicateCheck.isInside) {
-      setErrorMsg(`Duplicate active IN: Lorry ${normPlate} is already recorded inside. Record OUT before entering again.`);
+      const conflictSite = duplicateCheck.existingSite || activeLocation;
+      const detail = duplicateCheck.entryDateDisplay
+        ? ` (Entered on ${duplicateCheck.entryDateDisplay} at ${duplicateCheck.entryTime} IST)`
+        : '';
+      setErrorMsg(`Vehicle Already Inside ${conflictSite}.${detail} Record OUT before entering again.`);
+      return;
+    }
+
+    if (duplicateCheck.isCooldownBlocked) {
+      const conflictSite = duplicateCheck.existingSite || activeLocation;
+      const waitStr = duplicateCheck.remainingMinutes ? ` Wait ${duplicateCheck.remainingMinutes} min` : '';
+      const untilStr = duplicateCheck.nextAllowedTime ? ` (until ${duplicateCheck.nextAllowedTime} IST)` : '';
+      setErrorMsg(`1-Hour Repeat Blocked: ${normPlate} already entered ${conflictSite} on ${duplicateCheck.entryDateDisplay} at ${duplicateCheck.entryTime} IST.${waitStr}${untilStr} before entering at any site.`);
       return;
     }
 
@@ -1501,7 +1576,7 @@ export const StaffSimpleScreen = () => {
                   </div>
 
                   {/* Trip Indicator Badge beside the label */}
-                  {lorryNumber.trim().length >= 4 && !duplicateCheck.isInside && (
+                  {lorryNumber.trim().length >= 4 && !duplicateCheck.isBlocked && (
                     <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${
                       tripInfo.isReturning
                         ? 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40'
@@ -1666,7 +1741,7 @@ export const StaffSimpleScreen = () => {
                 )}
 
                 {/* INTIMATION BANNER FOR 2nd TRIP / RETURNING LORRY */}
-                {isValidPlate && tripInfo.isReturning && !duplicateCheck.isInside && (
+                {isValidPlate && tripInfo.isReturning && !duplicateCheck.isBlocked && (
                   <div className="mt-2 bg-amber-50 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-500/50 rounded-xl px-3 py-2 text-xs flex items-center justify-between text-amber-900 dark:text-amber-300 font-medium">
                     <div className="flex items-center space-x-2">
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse inline-block" />
@@ -1684,7 +1759,22 @@ export const StaffSimpleScreen = () => {
                 {/* DUPLICATE ACTIVE IN NOTICE */}
                 {isValidPlate && duplicateCheck.isInside && (
                   <div className="mt-2 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-500/60 rounded-xl px-3 py-2 text-xs text-rose-800 dark:text-rose-300 font-medium">
-                    ⚠️ Already Inside: Lorry {lorryNumber} is currently inside. Tap <strong>RECORD OUT</strong> on the right to complete visit.
+                    ⚠️ <strong>Vehicle Already Inside {duplicateCheck.existingSite}.</strong>{' '}
+                    (Lorry {lorryNumber} entered on <strong>{duplicateCheck.entryDateDisplay}</strong> at <strong>{duplicateCheck.entryTime} IST</strong>.{' '}
+                    {duplicateCheck.canDirectOutHere
+                      ? <>Tap <strong>RECORD OUT</strong> on the right to complete visit.</>
+                      : <>Record OUT at <strong>{duplicateCheck.existingSite}</strong> before entering here.</>})
+                  </div>
+                )}
+
+                {/* 1-HOUR CROSS-SITE ANTI-REPEAT NOTICE */}
+                {isValidPlate && !duplicateCheck.isInside && duplicateCheck.isCooldownBlocked && (
+                  <div className="mt-2 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-500/60 rounded-xl px-3 py-2 text-xs text-rose-800 dark:text-rose-300 font-medium">
+                    ⏳ <strong>1-Hour Repeat Blocked ({duplicateCheck.existingSite}).</strong>{' '}
+                    Lorry {lorryNumber} already entered <strong>{duplicateCheck.existingSite}</strong> on{' '}
+                    <strong>{duplicateCheck.entryDateDisplay}</strong> at <strong>{duplicateCheck.entryTime} IST</strong>.{' '}
+                    Wait <strong>{duplicateCheck.remainingMinutes} min</strong>
+                    {duplicateCheck.nextAllowedTime ? <> (until <strong>{duplicateCheck.nextAllowedTime} IST</strong>)</> : null} before entering at any site.
                   </div>
                 )}
               </div>
@@ -1764,9 +1854,9 @@ export const StaffSimpleScreen = () => {
               {/* Left Button: RECORD IN */}
               <button
                 type="submit"
-                disabled={isSubmitting || !isValidPlate || duplicateCheck.isInside}
+                disabled={isSubmitting || !isValidPlate || duplicateCheck.isBlocked}
                 className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 ${
-                  !isValidPlate || duplicateCheck.isInside
+                  !isValidPlate || duplicateCheck.isBlocked
                     ? 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed shadow-none'
                     : tripInfo.isReturning
                     ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/25 ring-2 ring-amber-400/50 cursor-pointer animate-pulse'
@@ -1781,7 +1871,9 @@ export const StaffSimpleScreen = () => {
                       : 'IN — Complete 4-Digit Number Required'}
                   </span>
                 ) : duplicateCheck.isInside ? (
-                  <span>Vehicle Already Inside (Tap OUT on right)</span>
+                  <span>Vehicle Already Inside {duplicateCheck.existingSite}</span>
+                ) : duplicateCheck.isCooldownBlocked ? (
+                  <span>1-Hour Cooldown Active ({duplicateCheck.remainingMinutes}m left)</span>
                 ) : tripInfo.isReturning ? (
                   <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)}){locationScope === 'ALL' ? ` • ${activeLocation}` : ''}</span>
                 ) : (
@@ -1794,7 +1886,7 @@ export const StaffSimpleScreen = () => {
                 type="button"
                 onClick={() => {
                   const activeMov = duplicateCheck.activeMovement || duplicateCheck.movement;
-                  if (duplicateCheck.isInside && activeMov) {
+                  if (duplicateCheck.isInside && activeMov && duplicateCheck.canDirectOutHere) {
                     handleDirectRecordOut(activeMov);
                   } else {
                     setIsQuickOutPickerOpen(true);
@@ -1802,12 +1894,12 @@ export const StaffSimpleScreen = () => {
                 }}
                 disabled={isSubmitting}
                 className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-70 ${
-                  duplicateCheck.isInside
+                  duplicateCheck.isInside && duplicateCheck.canDirectOutHere
                     ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30 ring-2 ring-sky-400 animate-pulse'
                     : 'bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 shadow-slate-900/30'
                 }`}
               >
-                {duplicateCheck.isInside && exitingMovementId === (duplicateCheck.activeMovement?.id || duplicateCheck.movement?.id) ? (
+                {duplicateCheck.isInside && duplicateCheck.canDirectOutHere && exitingMovementId === (duplicateCheck.activeMovement?.id || duplicateCheck.movement?.id) ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
                     <span>Saving OUT...</span>
@@ -1815,8 +1907,11 @@ export const StaffSimpleScreen = () => {
                 ) : (
                   <>
                     <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
-                    {duplicateCheck.isInside ? (
-                      <span>RECORD OUT — {lorryNumber} (Ready to Exit)</span>
+                    {duplicateCheck.isInside && duplicateCheck.canDirectOutHere ? (
+                      <span>
+                        RECORD OUT — {lorryNumber}{' '}
+                        {duplicateCheck.isDifferentSite ? `(${duplicateCheck.existingSite})` : '(Ready to Exit)'}
+                      </span>
                     ) : (
                       <span>RECORD OUT ({siteActiveLorries.length} Inside)</span>
                     )}
@@ -1996,7 +2091,7 @@ export const StaffSimpleScreen = () => {
                     <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
                       activeFilter === 'INSIDE' ? 'bg-black/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
                     }`}>
-                      {siteActiveLorries.length}
+                      {dateScopedActiveLorries.length}
                     </span>
                   </button>
                   <button
