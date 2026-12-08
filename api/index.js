@@ -17,6 +17,7 @@ import {
   permanentlyDeleteArchivedMovement
 } from '../lib/movementSecurityOps.js';
 import {
+  sortTeamsInOrder,
   detectMovementUniqueIndexMode,
   executeCheckInside,
   executeGlobalVehicleIn,
@@ -1619,7 +1620,7 @@ export default async function handler(req, res) {
     if (path_ === '/api/teams' && method === 'GET') {
       await ensureDefaultsSeeded(staffCol, teamsCol);
       const teams = await teamsCol.find({}).sort({ created_at: 1 }).toArray();
-      return json(res, 200, { success: true, teams: teams.map(serializeTeamDoc) });
+      return json(res, 200, { success: true, teams: sortTeamsInOrder(teams.map(serializeTeamDoc)) });
     }
 
     // ── Teams: Create Team (POST - Admin only)

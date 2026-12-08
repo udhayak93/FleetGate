@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { logAuditEvent } from '../../utils/auditLogger';
 import { CustomSelect } from '../common/CustomSelect';
+import { sortTeamsInOrder } from '../../utils/teamOrder';
 import { 
   Users, 
   UserCheck, 
@@ -390,7 +391,7 @@ export const AdminStaffTeams = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                  {teams.map(t => (
+                  {sortTeamsInOrder(teams).map(t => (
                     <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
                         <span className="font-mono text-amber-600 dark:text-amber-400">{t.name}</span>

@@ -17,6 +17,7 @@ import {
   Filter
 } from 'lucide-react';
 import { formatISTDisplayDate, getISTDateString, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import { compareTeamEntries } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
 
 const HourlyLorryComparison = lazy(() => import('./HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
@@ -321,7 +322,7 @@ export const AdminOverview = memo(({
         completedVisits
       },
       tripDistribution: dist,
-      teamPerformance: Array.from(teamMap.values()),
+      teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
       overstayVehicles: overstay
     };
   }, [movements, filteredMovements, teams, hideShiftDuty, dateRangePreset, todayIST, activeStatsKey, serverInsideStat, pendingSyncCount]);
@@ -1081,7 +1082,7 @@ export const ShiftDutyPerformance = memo(({
       if (p) map[teamName].plates.add(p);
     });
 
-    return Object.values(map);
+    return Object.values(map).sort(compareTeamEntries);
   }, [movements, teams]);
 
   return (

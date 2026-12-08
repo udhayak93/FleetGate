@@ -28,6 +28,7 @@ const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison'
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
+import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
 
 const getCompactTeamNumber = (mov) => {
   let t = mov?.team || mov?.team_name || 'Team 1';
@@ -446,20 +447,37 @@ export const StaffSimpleScreen = () => {
     setLorryNumber(prev => replaceStateInPlate(prev, nextState));
   };
   
-  // Team Selection State (Initial: Team 1 & 2 enabled, Team 3 & 4 disabled)
+  // Strict order-wise teams (Team 1, Team 2, Team 3, Team 4, ...) and per-site default (Site A -> Team 1, Site B -> Team 2)
+  const orderedTeams = useMemo(() => sortTeamsInOrder(teams), [teams]);
+
   const [selectedTeamId, setSelectedTeamId] = useState(() => {
     try {
-      const saved = localStorage.getItem('fleetgate_active_team');
-      if (saved) return saved;
+      const siteSaved = localStorage.getItem(`fleetgate_site_team_v1_${activeLocation}`);
+      if (siteSaved) return siteSaved;
     } catch (_) {}
-    return 'team-1';
+    return resolveDefaultTeamForSite(teams, activeLocation)?.id || (activeLocation === 'Site B' ? 'team-2' : 'team-1');
   });
+
+  useEffect(() => {
+    let savedForSite = '';
+    try {
+      savedForSite = localStorage.getItem(`fleetgate_site_team_v1_${activeLocation}`) || '';
+    } catch (_) {}
+    const savedValid = savedForSite
+      ? orderedTeams.find(t => t.id === savedForSite && t.is_active !== false)
+      : null;
+    const siteDefault = resolveDefaultTeamForSite(orderedTeams, activeLocation);
+    const nextTeam = savedValid || siteDefault;
+    if (nextTeam?.id) {
+      setSelectedTeamId(prev => (prev === nextTeam.id ? prev : nextTeam.id));
+    }
+  }, [activeLocation, orderedTeams]);
 
   const [teamFilter, setTeamFilter] = useState('ALL'); // 'ALL' | team name
 
   const activeTeam = useMemo(() => {
-    return teams.find(t => t.id === selectedTeamId) || teams.find(t => t.is_active) || teams[0];
-  }, [teams, selectedTeamId]);
+    return orderedTeams.find(t => t.id === selectedTeamId) || resolveDefaultTeamForSite(orderedTeams, activeLocation);
+  }, [orderedTeams, selectedTeamId, activeLocation]);
 
   // Quick OUT Picker Modal State
   const [isQuickOutPickerOpen, setIsQuickOutPickerOpen] = useState(false);
@@ -1797,11 +1815,11 @@ export const StaffSimpleScreen = () => {
                   onChange={(e) => {
                     const val = e.target.value;
                     setSelectedTeamId(val);
-                    try { localStorage.setItem('fleetgate_active_team', val); } catch {}
+                    try { localStorage.setItem(`fleetgate_site_team_v1_${activeLocation}`, val); } catch {}
                   }}
                   className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl px-3.5 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 shadow-xs transition-colors"
                 >
-                  {teams.map(t => (
+                  {orderedTeams.map(t => (
                     <option
                       key={t.id}
                       value={t.id}
@@ -2299,7 +2317,7 @@ export const StaffSimpleScreen = () => {
                       todayIST={todayIST}
                       isRecentOutView={activeFilter === 'RECENT_OUT'}
                       tripNumber={getMovementTripNumber(mov)}
-                      teams={teams}
+                      teams={orderedTeams}
                       isEditingTeam={editingTeamMovId === mov.id}
                       isCustomTeamMode={editingTeamMovId === mov.id && isCustomTeamMode}
                       draftTeamValue={editingTeamMovId === mov.id ? draftTeamValue : ''}
@@ -2349,6 +2367,7 @@ export const StaffSimpleScreen = () => {
             />
             <ShiftDutyPerformance 
               movements={staffDayMovements}
+              teams={orderedTeams}
               onSelectTeam={handleSideTeamSelect}
               teamFilter={teamFilter}
             />

@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext';
 import { formatLorryNumber } from '../utils/vehicleFormatter';
 import { apiFetch, apiUrl } from '../utils/api';
 import { reconstructArchivedMovements } from '../utils/reportCalculator';
+import { sortTeamsInOrder } from '../utils/teamOrder';
 
 function createClientOpId(prefix = 'op') {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -270,16 +271,16 @@ export const LorryDataProvider = ({ children }) => {
   const [deletedMovements, setDeletedMovements] = useState([]);
   const [isLoadingDeleted, setIsLoadingDeleted] = useState(false);
 
-  // Primary shared teams state (configured with Team 1 & 2 enabled, Team 3 & 4 disabled)
+  // Primary shared teams state (configured with Team 1 & 2 enabled, Team 3 & 4 disabled; strictly ordered)
   const [teams, setTeams] = useState(() => {
     try {
       const cached = localStorage.getItem(LOCAL_TEAMS_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return sortTeamsInOrder(parsed);
       }
     } catch (_) {}
-    return INITIAL_TEAMS;
+    return sortTeamsInOrder(INITIAL_TEAMS);
   });
 
   // Primary shared vehicle states (TN default, AP, and customizable KA, KL, etc.)
@@ -762,7 +763,8 @@ export const LorryDataProvider = ({ children }) => {
             if (!resTeams || !resTeams.ok || seq !== syncRequestSeqRef.current) return;
             const dTeams = await resTeams.json().catch(() => null);
             if (dTeams?.success && Array.isArray(dTeams.teams) && dTeams.teams.length > 0) {
-              setTeams(prev => (JSON.stringify(prev) === JSON.stringify(dTeams.teams) ? prev : dTeams.teams));
+              const orderedTeams = sortTeamsInOrder(dTeams.teams);
+              setTeams(prev => (JSON.stringify(prev) === JSON.stringify(orderedTeams) ? prev : orderedTeams));
             }
           })
           .catch(() => {});
@@ -1678,8 +1680,8 @@ export const LorryDataProvider = ({ children }) => {
         exit_time: null,
         out_time: null,
         remarks: (data.remarks || data.entryNotes || '').trim(),
-        team: (data.team || data.team_name || 'Team 1').trim(),
-        team_name: (data.team_name || data.team || 'Team 1').trim(),
+        team: (data.team || data.team_name || (targetLoc === 'Site B' ? 'Team 2' : 'Team 1')).trim(),
+        team_name: (data.team_name || data.team || (targetLoc === 'Site B' ? 'Team 2' : 'Team 1')).trim(),
         team_id: data.team_id || '',
         status: 'inside',
         is_active_inside: true,
@@ -2272,7 +2274,7 @@ export const LorryDataProvider = ({ children }) => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.team) {
-        setTeams(prev => [...prev, data.team]);
+        setTeams(prev => sortTeamsInOrder([...prev, data.team]));
         return { success: true, team: data.team };
       }
       return { success: false, error: data.error || 'Failed to create team.' };
@@ -2290,7 +2292,7 @@ export const LorryDataProvider = ({ children }) => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.team) {
-        setTeams(prev => prev.map(t => (t.id === id ? data.team : t)));
+        setTeams(prev => sortTeamsInOrder(prev.map(t => (t.id === id ? data.team : t))));
         return { success: true, team: data.team };
       }
       return { success: false, error: data.error || 'Failed to update team.' };
@@ -2304,7 +2306,7 @@ export const LorryDataProvider = ({ children }) => {
       const res = await apiFetch(`/api/teams/${id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        setTeams(prev => prev.filter(t => t.id !== id));
+        setTeams(prev => sortTeamsInOrder(prev.filter(t => t.id !== id)));
         return { success: true };
       }
       return { success: false, error: data.error || 'Failed to delete team.' };

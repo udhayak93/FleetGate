@@ -6,6 +6,7 @@ import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicle
 import { logAuditEvent } from '../../utils/auditLogger';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
+import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
 import { 
   Search, 
@@ -437,11 +438,13 @@ export const AdminMovements = ({
   const [pageSize, setPageSize] = useState(25);
 
   // Modals
+  const orderedTeams = useMemo(() => sortTeamsInOrder(teams), [teams]);
   const [isManualInModalOpen, setIsManualInModalOpen] = useState(false);
   const defaultManualLoc = activeLocationFilter === 'Site B' ? 'Site B' : 'Site A';
+  const defaultManualTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : 'Team 1');
   const [manualInForm, setManualInForm] = useState({
     plateNumber: '',
-    team: 'Team 1',
+    team: defaultManualTeam,
     location: defaultManualLoc,
     remarks: '',
     entryTime: ''
@@ -1005,7 +1008,8 @@ export const AdminMovements = ({
           details: `Admin recorded manual gate IN at ${targetLoc}. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
         });
         setIsManualInModalOpen(false);
-        setManualInForm({ plateNumber: '', team: 'Team 1', location: defaultManualLoc, remarks: '', entryTime: '' });
+        const resetTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : 'Team 1');
+        setManualInForm({ plateNumber: '', team: resetTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
         setDeleteSuccessMsg(`Manual IN entry recorded for ${norm} (${targetLoc}).`);
       } else {
         setManualInError(res.error || 'Failed to record entry.');
@@ -1236,7 +1240,12 @@ export const AdminMovements = ({
           {/* Manual Entry Button */}
           <button
             type="button"
-            onClick={() => setIsManualInModalOpen(true)}
+            onClick={() => {
+              const siteDefTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : 'Team 1');
+              setManualInError(null);
+              setManualInForm({ plateNumber: '', team: siteDefTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
+              setIsManualInModalOpen(true);
+            }}
             className="flex items-center space-x-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -1537,7 +1546,7 @@ export const AdminMovements = ({
               iconClassName="w-3.5 h-3.5 text-slate-400 dark:text-slate-500"
             >
               <option value="ALL">All Teams</option>
-              {teams.map(t => (
+              {orderedTeams.map(t => (
                 <option key={t.id} value={t.name}>{t.name}</option>
               ))}
             </CustomSelect>
@@ -1640,7 +1649,7 @@ export const AdminMovements = ({
                     mov={mov}
                     serialNumber={(currentPage - 1) * pageSize + idx + 1}
                     isRowSelected={selectedRowIds.has(mov.id)}
-                    teams={teams}
+                    teams={orderedTeams}
                     assignMovementTeam={assignMovementTeam}
                     isEditingTeamRow={editingTeamRowId === mov.id}
                     draftRowTeam={editingTeamRowId === mov.id ? draftRowTeam : ''}
@@ -1893,7 +1902,7 @@ export const AdminMovements = ({
                     onChange={(e) => setManualInForm({ ...manualInForm, team: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                   >
-                    {teams.filter(t => t.is_active).map(t => (
+                    {orderedTeams.filter(t => t.is_active).map(t => (
                       <option key={t.id} value={t.name}>{t.name} ({t.members || 'Active'})</option>
                     ))}
                   </CustomSelect>
@@ -1905,7 +1914,11 @@ export const AdminMovements = ({
                   </label>
                   <CustomSelect
                     value={manualInForm.location || defaultManualLoc}
-                    onChange={(e) => setManualInForm({ ...manualInForm, location: e.target.value })}
+                    onChange={(e) => {
+                      const nextLoc = e.target.value;
+                      const nextTeam = resolveDefaultTeamForSite(orderedTeams, nextLoc)?.name || (nextLoc === 'Site B' ? 'Team 2' : 'Team 1');
+                      setManualInForm({ ...manualInForm, location: nextLoc, team: nextTeam });
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                   >
                     {(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B']).map(loc => (
@@ -2008,7 +2021,7 @@ export const AdminMovements = ({
                   onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                 >
-                  {teams.map(t => (
+                  {orderedTeams.map(t => (
                     <option key={t.id} value={t.name}>{t.name}</option>
                   ))}
                 </CustomSelect>

@@ -2,6 +2,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
+import { resolveDefaultTeamForSite } from '../../utils/teamOrder';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
@@ -33,6 +34,7 @@ export const StaffEntryScreen = () => {
   const { 
     movements = [], 
     teams = [], 
+    activeLocation = 'Site A',
     recordEntry, 
     recordExit, 
     checkLorryInsideStatus,
@@ -75,13 +77,13 @@ export const StaffEntryScreen = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // Set default team
+  // Set default team (Site A -> Team 1, Site B -> Team 2)
   useEffect(() => {
-    const activeTeams = teams.filter(t => t.is_active);
-    if (activeTeams.length > 0 && !selectedTeamId) {
-      setSelectedTeamId(activeTeams[0].id);
+    const defTeam = resolveDefaultTeamForSite(teams, activeLocation);
+    if (defTeam?.id && !selectedTeamId) {
+      setSelectedTeamId(defTeam.id);
     }
-  }, [teams, selectedTeamId]);
+  }, [teams, activeLocation, selectedTeamId]);
 
   // Today IST String
   const todayIST = useMemo(() => {
