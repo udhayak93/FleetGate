@@ -19,6 +19,7 @@ import {
 import {
   sortTeamsInOrder,
   detectMovementUniqueIndexMode,
+  ensureDailyGlobalMovementIndexes,
   executeCheckInside,
   executeGlobalVehicleIn,
   executeGlobalVehicleOut,
@@ -114,6 +115,7 @@ let defaultsSeeded = false;
 let hasActiveUniqueIndex = false;
 let activeUniqueIndexMode = 'none';
 let hasLegacyMissingCompactPlate = true;
+let movementIndexesSummary = [];
 
 async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
   if (!indexesEnsuredPromise) {
@@ -132,9 +134,7 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       tCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
       db.collection('settings').createIndex({ key: 1 }, { unique: true }).catch(() => {}),
       mCol.findOne({ is_active_inside: true, compact_plate: { $exists: false } }, { projection: { _id: 1 } }).catch(() => null),
-      mCol.findOne({ is_active_inside: true, $or: [{ compact_plate: { $exists: false } }, { location: { $exists: false } }] }, { projection: { _id: 1 } }).catch(() => null),
-      // Read existing indexes safely without recreating legacy global { compact_plate, location } unique constraint
-      (typeof mCol.indexes === 'function' ? mCol.indexes().catch(() => []) : Promise.resolve([])),
+      ensureDailyGlobalMovementIndexes(mCol),
       mCol
         .createIndex(
           { client_op_id: 1 },
@@ -143,16 +143,20 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
         .then(() => true)
         .catch(() => false),
       ensureSecurityOpsIndexes(db),
-    ]).then((results) => {
-      const legacyDoc = results[13];
-      const legacyLocDoc = results[14];
-      const existingIndexes = Array.isArray(results[15]) ? results[15] : [];
-      const opUniqOk = results[16];
-      const ixInfo = detectMovementUniqueIndexMode(existingIndexes);
-      activeUniqueIndexMode = ixInfo.mode;
-      hasLegacyMissingCompactPlate = Boolean(legacyDoc);
-      hasActiveUniqueIndex = Boolean(ixInfo.hasGlobalDailyIstUnique && opUniqOk && !legacyLocDoc);
-    });
+    ])
+      .then((results) => {
+        const legacyDoc = results[13];
+        const dailyIdxState = results[14] || {};
+        const opUniqOk = results[15];
+        activeUniqueIndexMode = dailyIdxState.mode || 'none';
+        movementIndexesSummary = Array.isArray(dailyIdxState.indexesSummary) ? dailyIdxState.indexesSummary : [];
+        hasLegacyMissingCompactPlate = Boolean(legacyDoc);
+        hasActiveUniqueIndex = Boolean(dailyIdxState.hasActiveUniqueIndex && opUniqOk);
+      })
+      .catch((err) => {
+        indexesEnsuredPromise = null;
+        throw err;
+      });
   }
   await indexesEnsuredPromise;
 }
@@ -311,8 +315,8 @@ async function getDB() {
   weeklySummariesCol = cachedDb.collection('weekly_summaries');
   teamsCol = cachedDb.collection('teams');
 
-  // Ensure indexes asynchronously without blocking hot IN/OUT cold-start requests
-  void ensureIndexes(cachedDb, movementsCol, staffCol, weeklySummariesCol, teamsCol);
+  // Ensure indexes once per container before serving requests (cached promise on warm invocations)
+  await ensureIndexes(cachedDb, movementsCol, staffCol, weeklySummariesCol, teamsCol);
 
   return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
 }
@@ -843,6 +847,7 @@ export default async function handler(req, res) {
         db: DB_NAME,
         movements_count: count,
         active_unique_index: activeUniqueIndexMode,
+        movements_indexes: movementIndexesSummary,
         server_time: new Date().toISOString(),
       });
     }

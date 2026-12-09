@@ -217,6 +217,8 @@ export const StaffEntryScreen = () => {
     try {
       const res = await recordEntry({
         plateNumber: norm,
+        location: activeLocation,
+        entryGate: activeLocation,
         vehicleType,
         wheelType,
         driverName: driverName.trim(),
@@ -261,6 +263,8 @@ export const StaffEntryScreen = () => {
       const res = await recordExit({
         movementId: selectedInsideLorry.id,
         plateNumber: selectedInsideLorry.plate_number,
+        location: activeLocation,
+        exitGate: activeLocation,
         exitTime: new Date().toISOString(),
         exitRemarks: outRemarks.trim()
       });

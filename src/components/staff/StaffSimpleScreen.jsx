@@ -961,7 +961,7 @@ export const StaffSimpleScreen = () => {
   const isValidPlate = isValidLorryNumber(lorryNumber);
   const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  // Verify against live database records before displaying duplicate warning (global across all sites + 1-hour repeat window)
+  // Verify against live database records before displaying duplicate warning (global across all sites for current IST operational day)
   const [dbInsideState, setDbInsideState] = useState(null);
   const lastVerifiedRef = useRef({ key: '', ts: 0 });
   const globalActiveCount = activeLorries.length;

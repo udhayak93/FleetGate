@@ -24,6 +24,7 @@ import {
 import {
   sortTeamsInOrder,
   detectMovementUniqueIndexMode,
+  ensureDailyGlobalMovementIndexes,
   executeCheckInside,
   executeGlobalVehicleIn,
   executeGlobalVehicleOut,
@@ -113,6 +114,7 @@ let lastMaintenanceTime = null;
 let hasActiveUniqueIndex = false;
 let activeUniqueIndexMode = 'none';
 let hasLegacyMissingCompactPlate = true;
+let movementIndexesSummary = [];
 
 async function connectDB() {
   console.log('🔗 Connecting to MongoDB Atlas...');
@@ -127,8 +129,8 @@ async function connectDB() {
   weeklySummariesCol = db.collection('weekly_summaries');
   teamsCol           = db.collection('teams');
 
-  // Create verified non-destructive query indexes cleanly (read existing unique indexes without recreating legacy global active-IN index)
-  const [, , , , , , , , , , , , , , , , , legacyCheckDoc, legacyLocDoc, existingIndexes, opUniqOk] = await Promise.all([
+  // Create verified non-destructive query indexes cleanly and migrate legacy global active-IN index once daily index is verified
+  const initResults = await Promise.all([
     movementsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
     movementsCol.createIndex({ compact_plate: 1, location: 1, status: 1, exit_time: 1 }).catch(() => {}),
     movementsCol.createIndex({ location: 1, entry_time: -1 }).catch(() => {}),
@@ -146,8 +148,7 @@ async function connectDB() {
     teamsCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
     db.collection('settings').createIndex({ key: 1 }, { unique: true }).catch(() => {}),
     movementsCol.findOne({ ...ACTIVE_INSIDE_DB_FILTER, compact_plate: { $exists: false } }, { projection: { _id: 1 } }).catch(() => null),
-    movementsCol.findOne({ is_active_inside: true, $or: [{ compact_plate: { $exists: false } }, { location: { $exists: false } }] }, { projection: { _id: 1 } }).catch(() => null),
-    (typeof movementsCol.indexes === 'function' ? movementsCol.indexes().catch(() => []) : Promise.resolve([])),
+    ensureDailyGlobalMovementIndexes(movementsCol),
     movementsCol
       .createIndex(
         { client_op_id: 1 },
@@ -157,10 +158,13 @@ async function connectDB() {
       .catch(() => false),
     ensureSecurityOpsIndexes(db),
   ]);
-  const ixInfo = detectMovementUniqueIndexMode(existingIndexes);
-  activeUniqueIndexMode = ixInfo.mode;
+  const legacyCheckDoc = initResults[16];
+  const dailyIdxState = initResults[17] || {};
+  const opUniqOk = initResults[18];
+  activeUniqueIndexMode = dailyIdxState.mode || 'none';
+  movementIndexesSummary = Array.isArray(dailyIdxState.indexesSummary) ? dailyIdxState.indexesSummary : [];
   hasLegacyMissingCompactPlate = Boolean(legacyCheckDoc);
-  hasActiveUniqueIndex = Boolean(ixInfo.hasGlobalDailyIstUnique && opUniqOk && !legacyLocDoc);
+  hasActiveUniqueIndex = Boolean(dailyIdxState.hasActiveUniqueIndex && opUniqOk);
 
   // Seed admin if not exists & update password if changed
   const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
@@ -832,6 +836,7 @@ async function handleAPI(req, res) {
       db: DB_NAME,
       movements_count: count,
       active_unique_index: activeUniqueIndexMode,
+      movements_indexes: movementIndexesSummary,
       server_time: new Date().toISOString(),
     });
   }

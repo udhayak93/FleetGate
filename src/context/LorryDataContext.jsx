@@ -579,7 +579,7 @@ export const LorryDataProvider = ({ children }) => {
           if (data.movement) {
             upsertMovementInState(data.movement);
           }
-        } else if (res.status === 400 || res.status === 404 || res.status === 409) {
+        } else if (res.status === 400 || res.status === 403 || res.status === 404 || res.status === 409) {
           // Permanent business conflict (e.g. already exited or duplicate active IN); do not loop forever
           const idx = remaining.findIndex(item => item.client_op_id === op.client_op_id);
           if (idx >= 0) remaining.splice(idx, 1);
@@ -1692,6 +1692,11 @@ export const LorryDataProvider = ({ children }) => {
     inFlightOpsRef.current.add(opKey);
 
     const clientOpId = data.clientOperationId || data.client_op_id || createClientOpId('out');
+    const rawOutSite = data.location ?? data.site;
+    const outSite = rawOutSite && String(rawOutSite).trim() && String(rawOutSite).trim().toUpperCase() !== 'ALL'
+      ? normalizeSiteLocation(rawOutSite)
+      : activeLocation;
+    const outGate = data.exitGate || outSite;
     setIsSyncing(true);
 
     try {
@@ -1709,8 +1714,8 @@ export const LorryDataProvider = ({ children }) => {
           plate_number: rawPlate,
           vehicle_number: rawPlate,
           exitTime: data.exitTime,
-          location: data.location ? normalizeSiteLocation(data.location) : activeLocation,
-          exitGate: data.exitGate || data.location || activeLocation,
+          location: outSite,
+          exitGate: outGate,
           staff_name: profile?.full_name || profile?.name || 'Gate Security Staff',
           remarks: (data.exitRemarks || data.exitNotes || data.remarks || '').trim()
         })
@@ -1734,7 +1739,7 @@ export const LorryDataProvider = ({ children }) => {
       return { success: true, movement: applied || result.movement };
     } catch (err) {
       console.error('[Record OUT] Error:', err);
-      // Queue offline OUT safely using unique client_op_id for idempotent replay on reconnect
+      // Queue offline OUT safely preserving location, exitGate, and client_op_id for idempotent same-site replay
       const exitIso = data.exitTime || new Date().toISOString();
       enqueueOfflineOp({
         type: 'OUT',
@@ -1746,6 +1751,8 @@ export const LorryDataProvider = ({ children }) => {
           id: movementId,
           plate_number: rawPlate,
           vehicle_number: rawPlate,
+          location: outSite,
+          exitGate: outGate,
           exitTime: exitIso,
           staff_name: profile?.full_name || profile?.name || 'Gate Security Staff',
           remarks: (data.exitRemarks || data.exitNotes || data.remarks || '').trim()

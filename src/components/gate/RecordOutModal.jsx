@@ -11,7 +11,7 @@ export const RecordOutModal = ({
   onClose,
   selectedMovementId = ''
 }) => {
-  const { activeLorries, recordExit } = useLorryData();
+  const { activeLorries, activeLocation, recordExit } = useLorryData();
 
   const [movementId, setMovementId] = useState(selectedMovementId);
   const [exitGate, setExitGate] = useState('Main Gate');
@@ -50,6 +50,7 @@ export const RecordOutModal = ({
     try {
       const result = await recordExit({
         movementId,
+        location: activeLocation,
         exitGate,
         exitOdometer: exitOdometer ? parseInt(exitOdometer, 10) : undefined,
         exitNotes: exitNotes.trim()
