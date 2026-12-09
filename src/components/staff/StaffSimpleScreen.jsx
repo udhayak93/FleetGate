@@ -13,6 +13,7 @@ import {
   getTripColorConfig,
   getTripOrdinal,
   extractTrailingDigits,
+  buildKnownVehiclesList,
   findMatchingVehicleByLastDigits
 } from '../../utils/vehicleFormatter';
 import { 
@@ -146,11 +147,6 @@ const StaffRecordRow = React.memo(({
           }`}>
             {siteName}
           </span>
-          {isPending && entryIst && todayIST && entryIst !== todayIST && (
-            <span className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-              Carry-over ({formatISTDisplayDate(entryIst)})
-            </span>
-          )}
           {canEditLimited && (
             <button
               type="button"
@@ -758,76 +754,19 @@ export const StaffSimpleScreen = () => {
   const [autoMatchedNotice, setAutoMatchedNotice] = useState(null);
   const [matchingSuggestions, setMatchingSuggestions] = useState([]);
   const [partialSuggestions, setPartialSuggestions] = useState([]);
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => new Set());
 
-  // Comprehensive vehicle registry & movement history for smart lookup (uses precomputed compact_plate & _istDate)
+  // Comprehensive vehicle history for smart lookup (>= 2 distinct IN visits required, counting live + archived history)
   const knownVehicles = useMemo(() => {
-    const map = new Map();
-
-    // 1. Vehicles from registry
+    let regList = [];
     try {
-      const regList = getRegisteredVehicles();
-      (regList || []).forEach(v => {
-        const plate = v.plate_number;
-        if (!plate) return;
-        const compact = plate.toUpperCase().replace(/\s+/g, '');
-        const digits = extractTrailingDigits(plate);
-        if (compact && digits) {
-          const state = extractStateFromPlate(plate, 'TN');
-          map.set(compact, {
-            plate,
-            compact,
-            digits,
-            state,
-            isToday: false,
-            totalTripsToday: 0,
-            lastSeen: v.registered_at || null,
-            transporter: v.transporter || ''
-          });
-        }
-      });
+      regList = getRegisteredVehicles();
     } catch (_) {}
-
-    // 2. Vehicles from movements (active or historical)
-    for (let i = 0; i < (movements || []).length; i++) {
-      const m = movements[i];
-      const plate = m.plate_number || m.vehicle_number;
-      if (!plate) continue;
-      const compact = m.compact_plate || plate.toUpperCase().replace(/\s+/g, '');
-      const digits = compact.length >= 4 ? compact.slice(-4) : null;
-      if (!compact || !digits || !/^\d{4}$/.test(digits)) continue;
-
-      const entryTime = m.entry_time || m.in_time || m.created_at;
-      const entryDate = m._istDate || getISTDateString(entryTime);
-      const isTodayMov = entryDate === todayIST;
-
-      let existing = map.get(compact);
-      if (!existing) {
-        const prefix = compact.slice(0, 2);
-        const state = /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN';
-        existing = {
-          plate,
-          compact,
-          digits,
-          state,
-          isToday: false,
-          totalTripsToday: 0,
-          lastSeen: entryTime,
-          transporter: m.transporter || ''
-        };
-        map.set(compact, existing);
-      } else if (entryTime && (!existing.lastSeen || entryTime > existing.lastSeen)) {
-        existing.lastSeen = entryTime;
-        existing.plate = plate;
-      }
-
-      if (isTodayMov) {
-        existing.isToday = true;
-        existing.totalTripsToday += 1;
-      }
-    }
-
-    return Array.from(map.values());
-  }, [movements, todayIST]);
+    const sourceMovements = Array.isArray(historicalMovements) && historicalMovements.length > 0
+      ? historicalMovements
+      : (movements || []);
+    return buildKnownVehiclesList(sourceMovements, todayIST, regList);
+  }, [historicalMovements, movements, todayIST]);
 
   const handleSelectSuggestedVehicle = (match) => {
     if (!match) return;
@@ -844,10 +783,30 @@ export const StaffSimpleScreen = () => {
     setPartialSuggestions([]);
   };
 
+  const handleDismissSuggestion = (match) => {
+    if (!match) return;
+    const compactKey = (match.compact || match.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!compactKey) return;
+    setDismissedSuggestions(prev => {
+      const next = new Set(prev);
+      next.add(compactKey);
+      return next;
+    });
+    setMatchingSuggestions(prev => prev.filter(item => {
+      const k = (item.compact || item.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      return k !== compactKey;
+    }));
+    setPartialSuggestions(prev => prev.filter(item => {
+      const k = (item.compact || item.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      return k !== compactKey;
+    }));
+  };
+
   const handleClearAutoMatch = () => {
     setAutoMatchedNotice(null);
     setMatchingSuggestions([]);
     setPartialSuggestions([]);
+    setDismissedSuggestions(new Set());
     setLorryNumber(`${selectedState} `);
   };
 
@@ -857,46 +816,35 @@ export const StaffSimpleScreen = () => {
       setAutoMatchedNotice(null);
       setMatchingSuggestions([]);
       setPartialSuggestions([]);
+      setDismissedSuggestions(new Set());
       return;
     }
 
-    // Check if user is typing last 4 digits for a returning lorry
-    const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState);
+    // Check if user is typing last 4 digits (or 3 partial digits) for a returning lorry (>= 2 IN visits)
+    const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState, {
+      minVisits: 2,
+      dismissedPlates: dismissedSuggestions
+    });
 
     if (matchResult.is4DigitQuery) {
-      if (matchResult.bestMatch) {
-        const best = matchResult.bestMatch;
-        setLorryNumber(best.plate);
-        if (best.state && activeStates.some(s => s.code === best.state)) {
-          setSelectedState(best.state);
-        }
-        setAutoMatchedNotice({
-          plate: best.plate,
-          digits: matchResult.digits,
-          bestMatch: best,
-          allMatches: matchResult.allMatches
-        });
-        setMatchingSuggestions(matchResult.allMatches || []);
-        setPartialSuggestions([]);
-        return;
-      } else {
-        setAutoMatchedNotice(null);
-        setMatchingSuggestions([]);
-        setPartialSuggestions([]);
-        setLorryNumber(`${selectedState} ${matchResult.digits}`);
-        return;
-      }
+      setAutoMatchedNotice(null);
+      setMatchingSuggestions(matchResult.allMatches || []);
+      setPartialSuggestions([]);
+      setLorryNumber(`${selectedState} ${matchResult.digits}`);
+      return;
     }
 
     if (matchResult.isPartialQuery) {
       setPartialSuggestions(matchResult.matches || []);
       setAutoMatchedNotice(null);
       setMatchingSuggestions([]);
-    } else {
-      setPartialSuggestions([]);
-      setAutoMatchedNotice(null);
-      setMatchingSuggestions([]);
+      setLorryNumber(`${selectedState} ${matchResult.digits}`);
+      return;
     }
+
+    setPartialSuggestions([]);
+    setAutoMatchedNotice(null);
+    setMatchingSuggestions([]);
 
     // Normal full plate entry for 1st trip or manual editing
     const formatted = formatStrictLorryNumber(val, selectedState);
@@ -1138,7 +1086,7 @@ export const StaffSimpleScreen = () => {
   }, [selectedRecordsDate, todayIST, effectiveLocationFilter, fetchActiveInsideByDate]);
 
   const dateScopedActiveLorries = useMemo(() => {
-    if (selectedRecordsDate === todayIST) {
+    if (selectedRecordsDate === todayIST || selectedRecordsDate === 'ALL') {
       return siteActiveLorries;
     }
     return staffDayMovements.filter(isMovementPendingOut);
@@ -1447,6 +1395,7 @@ export const StaffSimpleScreen = () => {
         setAutoMatchedNotice(null);
         setMatchingSuggestions([]);
         setPartialSuggestions([]);
+        setDismissedSuggestions(new Set());
       }
     } finally {
       submittingInRef.current = false;
@@ -1879,6 +1828,7 @@ export const StaffSimpleScreen = () => {
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {autoMatchedNotice.bestMatch?.totalVisits ? `${autoMatchedNotice.bestMatch.totalVisits} total visits · ` : ''}
                           {tripInfo.isReturning ? `Ready to record ${getTripLabel(tripInfo.nextTripNumber)}` : 'Recognized from vehicle records'}
                         </p>
                       </div>
@@ -1895,8 +1845,8 @@ export const StaffSimpleScreen = () => {
                   </div>
                 )}
 
-                {/* MULTIPLE MATCHING VEHICLES CHIPS */}
-                {matchingSuggestions.length > 1 && (
+                {/* MATCHING RETURNING VEHICLES (>= 2 IN VISITS) WITH VISIT COUNT & DISMISS */}
+                {matchingSuggestions.length > 0 && (!autoMatchedNotice || matchingSuggestions.length > 1) && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
                       <Truck className="w-3 h-3 text-slate-400" />
@@ -1904,26 +1854,63 @@ export const StaffSimpleScreen = () => {
                     </span>
                     {matchingSuggestions.map(m => {
                       const isSelected = lorryNumber === m.plate;
+                      const visitsCount = Number(m.totalVisits || 0);
                       return (
-                        <button
-                          key={m.plate}
-                          type="button"
-                          onClick={() => handleSelectSuggestedVehicle(m)}
-                          className={`px-2 py-0.5 rounded-lg font-mono text-xs font-bold transition flex items-center space-x-1.5 border ${
+                        <div
+                          key={m.compact || m.plate}
+                          className={`inline-flex items-center rounded-lg border text-xs transition ${
                             isSelected
                               ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500'
                           }`}
                         >
-                          <span>{m.plate}</span>
-                          {m.isToday && (
-                            <span className={`text-[9px] px-1 py-0.2 rounded font-sans font-semibold ${
-                              isSelected ? 'bg-emerald-700 text-emerald-100' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            }`}>
-                              Today ({m.totalTripsToday} {m.totalTripsToday === 1 ? 'trip' : 'trips'})
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSuggestedVehicle(m)}
+                            className={`px-2 py-1 font-mono text-xs font-bold flex items-center space-x-1.5 cursor-pointer ${
+                              isSelected ? 'text-white' : 'hover:text-emerald-600 dark:hover:text-emerald-400'
+                            }`}
+                            title={`Select ${m.plate} (${visitsCount} ${visitsCount === 1 ? 'visit' : 'visits'})`}
+                          >
+                            <span>{m.plate}</span>
+                            <span
+                              className={`text-[10px] px-1.5 py-0.2 rounded font-sans font-bold ${
+                                isSelected
+                                  ? 'bg-emerald-700 text-emerald-100'
+                                  : 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                              }`}
+                            >
+                              {visitsCount} {visitsCount === 1 ? 'visit' : 'visits'}
                             </span>
-                          )}
-                        </button>
+                            {m.isToday && (
+                              <span
+                                className={`text-[9px] px-1 py-0.2 rounded font-sans font-semibold ${
+                                  isSelected
+                                    ? 'bg-emerald-800/80 text-emerald-100'
+                                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                }`}
+                              >
+                                Today ({m.totalTripsToday})
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDismissSuggestion(m);
+                            }}
+                            className={`pr-1.5 pl-1 py-1 rounded-r-lg transition cursor-pointer ${
+                              isSelected
+                                ? 'text-emerald-100 hover:text-white hover:bg-emerald-700/80'
+                                : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                            }`}
+                            title={`Remove ${m.plate} from suggestions`}
+                            aria-label={`Remove ${m.plate} suggestion`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -1935,16 +1922,38 @@ export const StaffSimpleScreen = () => {
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       Quick Pick:
                     </span>
-                    {partialSuggestions.map(m => (
-                      <button
-                        key={m.plate}
-                        type="button"
-                        onClick={() => handleSelectSuggestedVehicle(m)}
-                        className="px-2 py-0.5 rounded-lg font-mono text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition"
-                      >
-                        {m.plate}
-                      </button>
-                    ))}
+                    {partialSuggestions.map(m => {
+                      const visitsCount = Number(m.totalVisits || 0);
+                      return (
+                        <div
+                          key={m.compact || m.plate}
+                          className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleSelectSuggestedVehicle(m)}
+                            className="px-2 py-0.5 font-mono text-xs font-bold flex items-center space-x-1.5 cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400"
+                          >
+                            <span>{m.plate}</span>
+                            <span className="text-[10px] px-1.5 py-0.2 rounded font-sans font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+                              {visitsCount} {visitsCount === 1 ? 'visit' : 'visits'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDismissSuggestion(m);
+                            }}
+                            className="pr-1.5 pl-1 py-0.5 rounded-r-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            title={`Remove ${m.plate} from suggestions`}
+                            aria-label={`Remove ${m.plate} suggestion`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 

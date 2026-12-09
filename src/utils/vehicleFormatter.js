@@ -391,47 +391,156 @@ export function extractTrailingDigits(plate) {
   return m ? m[1] : null;
 }
 
+function getISTDateStringFast(dateInput) {
+  if (!dateInput) return '';
+  const ms = typeof dateInput === 'number' ? dateInput : Date.parse(dateInput);
+  if (isNaN(ms)) return '';
+  const ist = new Date(ms + 19800000);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Builds deduplicated known vehicles with exact distinct IN/entry visit counts.
+ * An IN and its corresponding OUT on the same movement count as 1 visit (never 2).
+ */
+export function buildKnownVehiclesList(movementRecords = [], todayIST = '', registeredVehicles = []) {
+  const map = new Map();
+
+  for (let i = 0; i < (movementRecords || []).length; i++) {
+    const m = movementRecords[i];
+    if (!m) continue;
+
+    // Require IN/entry timestamp; ignore standalone OUT-only rows lacking entry timestamps
+    const entryTime = m.entry_time || m.in_time || (!m.exit_time && !m.out_time ? m.created_at : null);
+    if (!entryTime) continue;
+
+    const plate = (m.plate_number || m.vehicle_number || '').trim();
+    if (!plate) continue;
+    const compact = (m.compact_plate || plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const digits = extractTrailingDigits(compact);
+    if (!compact || !digits) continue;
+
+    const entryMs = typeof entryTime === 'number' ? entryTime : Date.parse(entryTime);
+    const visitKey = m.id
+      ? `id:${m.id}`
+      : (m.client_op_id
+          ? `op:${m.client_op_id}`
+          : (!isNaN(entryMs) ? `ts:${compact}:${entryMs}` : `idx:${i}`));
+
+    const entryDate = m._istDate || getISTDateStringFast(entryTime);
+    const isTodayMov = Boolean(todayIST && entryDate === todayIST);
+    const prefix = compact.slice(0, 2);
+    const state = /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN';
+
+    let existing = map.get(compact);
+    if (!existing) {
+      existing = {
+        plate,
+        compact,
+        digits,
+        state,
+        isToday: false,
+        totalTripsToday: 0,
+        totalVisits: 0,
+        lastSeen: entryTime,
+        _lastSeenMs: isNaN(entryMs) ? 0 : entryMs,
+        _visitKeys: new Set(),
+        _todayVisitKeys: new Set(),
+        transporter: m.transporter || m.transporter_name || ''
+      };
+      map.set(compact, existing);
+    } else if (!isNaN(entryMs) && entryMs > existing._lastSeenMs) {
+      existing._lastSeenMs = entryMs;
+      existing.lastSeen = entryTime;
+      existing.plate = plate;
+    }
+
+    if (!existing._visitKeys.has(visitKey)) {
+      existing._visitKeys.add(visitKey);
+      existing.totalVisits = existing._visitKeys.size;
+      if (isTodayMov && !existing._todayVisitKeys.has(visitKey)) {
+        existing._todayVisitKeys.add(visitKey);
+        existing.isToday = true;
+        existing.totalTripsToday = existing._todayVisitKeys.size;
+      }
+    }
+  }
+
+  // Enrich metadata for known historical vehicles without counting 0-visit registry items as visits
+  for (let i = 0; i < (registeredVehicles || []).length; i++) {
+    const v = registeredVehicles[i];
+    const plate = (v?.plate_number || '').trim();
+    if (!plate) continue;
+    const compact = plate.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const existing = map.get(compact);
+    if (existing && !existing.transporter && v.transporter) {
+      existing.transporter = v.transporter;
+    }
+  }
+
+  return Array.from(map.values()).map(({ _visitKeys, _todayVisitKeys, _lastSeenMs, ...rest }) => rest);
+}
+
 /**
  * Checks if the user is typing the trailing 4 digits of a vehicle number
  * (e.g. typing "4231" or "TN 4231" without series letters).
- * If a matching known vehicle is found, returns the match details.
+ * Filters to vehicles with >= minVisits distinct IN records (default 2) and excludes dismissedPlates.
  */
-export function findMatchingVehicleByLastDigits(input, knownVehicles = [], preferredState = 'TN') {
+export function findMatchingVehicleByLastDigits(input, knownVehicles = [], preferredState = 'TN', options = {}) {
   if (!input) return { is4DigitQuery: false, matches: [] };
-  
+
+  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 2;
+  const dismissedSet = options?.dismissedPlates instanceof Set
+    ? options.dismissedPlates
+    : (Array.isArray(options?.dismissedPlates) ? new Set(options.dismissedPlates) : null);
+
   // Strip optional 2-letter state prefix and whitespace
   const withoutState = input.toUpperCase().replace(/^[A-Z]{2}\s*/, '').trim();
-  
+
   // If the user has typed letters after the state, they are typing a full plate manually
   if (/[A-Z]/.test(withoutState)) {
     return { is4DigitQuery: false, matches: [] };
   }
-  
+
   // Extract strictly the digits entered
   const digits = withoutState.replace(/[^0-9]/g, '');
-  
-  // If exactly 4 digits entered without letters, this is a 4-digit vehicle lookup!
+
+  const isEligibleVehicle = (v) => {
+    if (!v) return false;
+    const visits = typeof v.totalVisits === 'number' ? v.totalVisits : 0;
+    if (visits < minVisits) return false;
+    if (dismissedSet) {
+      const compactKey = (v.compact || v.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (dismissedSet.has(compactKey)) return false;
+    }
+    return true;
+  };
+
+  const sortMatches = (list) => [...list].sort((a, b) => {
+    const aToday = a.isToday ? 1 : 0;
+    const bToday = b.isToday ? 1 : 0;
+    if (aToday !== bToday) return bToday - aToday;
+
+    const aPref = a.state === preferredState ? 1 : 0;
+    const bPref = b.state === preferredState ? 1 : 0;
+    if (aPref !== bPref) return bPref - aPref;
+
+    const vA = typeof a.totalVisits === 'number' ? a.totalVisits : 0;
+    const vB = typeof b.totalVisits === 'number' ? b.totalVisits : 0;
+    if (vA !== vB) return vB - vA;
+
+    const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
+    const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
+    return tB - tA;
+  });
+
+  // If exactly 4 digits entered without letters, return all matching eligible vehicles
   if (digits.length === 4) {
-    const matches = (knownVehicles || []).filter(v => v.digits === digits);
-    
-    // Sort matches:
-    // 1. Same preferredState + active today
-    // 2. Active today
-    // 3. Same preferredState
-    // 4. Most recently seen
-    const sorted = [...matches].sort((a, b) => {
-      const aToday = a.isToday ? 1 : 0;
-      const bToday = b.isToday ? 1 : 0;
-      if (aToday !== bToday) return bToday - aToday;
-
-      const aPref = a.state === preferredState ? 1 : 0;
-      const bPref = b.state === preferredState ? 1 : 0;
-      if (aPref !== bPref) return bPref - aPref;
-
-      const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
-      const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
-      return tB - tA;
-    });
+    const matches = (knownVehicles || []).filter(v => v.digits === digits && isEligibleVehicle(v));
+    const sorted = sortMatches(matches);
 
     return {
       is4DigitQuery: true,
@@ -440,17 +549,19 @@ export function findMatchingVehicleByLastDigits(input, knownVehicles = [], prefe
       allMatches: sorted
     };
   }
-  
-  // If 3 digits entered, provide partial suggestions
+
+  // If 3 digits entered, provide partial suggestions for eligible vehicles
   if (digits.length === 3) {
-    const partials = (knownVehicles || []).filter(v => 
-      v.digits && (v.digits.endsWith(digits) || v.digits.startsWith(digits))
+    const partials = sortMatches(
+      (knownVehicles || []).filter(v =>
+        isEligibleVehicle(v) && v.digits && (v.digits.endsWith(digits) || v.digits.startsWith(digits))
+      )
     );
     return {
       is4DigitQuery: false,
       isPartialQuery: true,
       digits,
-      matches: partials.slice(0, 4)
+      matches: partials.slice(0, 6)
     };
   }
 

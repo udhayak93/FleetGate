@@ -3,11 +3,11 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { VEHICLE_TYPES, MOVEMENT_PURPOSES, GATES } from '../../constants';
 import { X, ArrowDownRight, AlertTriangle, CheckCircle, User, FileText, Gauge, ChevronDown } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { formatLorryNumber, extractTrailingDigits, findMatchingVehicleByLastDigits } from '../../utils/vehicleFormatter';
+import { formatLorryNumber, buildKnownVehiclesList, findMatchingVehicleByLastDigits } from '../../utils/vehicleFormatter';
 import { CustomSelect } from '../common/CustomSelect';
 
 export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
-  const { lorries, checkLorryInsideStatus, recordEntry } = useLorryData();
+  const { lorries, movements, historicalMovements, todayIST, checkLorryInsideStatus, recordEntry } = useLorryData();
 
   const [plateNumber, setPlateNumber] = useState(prefilledPlate || 'TN ');
   const [transporterName, setTransporterName] = useState('');
@@ -45,15 +45,11 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
   }, [plateNumber, lorries]);
 
   const knownVehicles = React.useMemo(() => {
-    return (lorries || []).map(l => ({
-      plate: l.plate_number,
-      digits: extractTrailingDigits(l.plate_number),
-      state: 'TN',
-      isToday: false,
-      lastSeen: l.updated_at || null,
-      ...l
-    }));
-  }, [lorries]);
+    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0
+      ? historicalMovements
+      : (movements || []);
+    return buildKnownVehiclesList(src, todayIST);
+  }, [historicalMovements, movements, todayIST]);
 
   const handlePlateChange = (val) => {
     if (!val || val.trim() === '' || val.trim() === 'TN') {
