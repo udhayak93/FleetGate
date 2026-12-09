@@ -535,6 +535,8 @@ export const AdminMovements = ({
     if (preset === 'INSIDE') {
       setIsSelectAll(false);
       setSelectedStatuses(['INSIDE']);
+      setDateFilterMode('TODAY');
+      setCustomDate('');
     } else if (preset === 'COMPLETED') {
       setIsSelectAll(false);
       setSelectedStatuses(['COMPLETED']);

@@ -21,6 +21,7 @@ import {
   detectMovementUniqueIndexMode,
   executeCheckInside,
   executeGlobalVehicleIn,
+  executeGlobalVehicleOut,
   executeAdminMovementUpdate,
   executeStaffLimitedEdit
 } from '../lib/movementEntryGuard.js';
@@ -1194,55 +1195,19 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
-    // ── Vehicle OUT (single atomic roundtrip in happy path)
+    // ── Vehicle OUT (same-site authorization + single atomic roundtrip in happy path)
     if (path_ === '/api/movements/out' && method === 'POST') {
       const body = await readBody(req);
-      const movementId = body.movementId || body.movement_id || body.id;
-      if (!movementId) return json(res, 400, { success: false, error: 'movementId required' });
-
-      const clientOpId = typeof body.client_op_id === 'string' && body.client_op_id.trim()
-        ? body.client_op_id.trim()
-        : (typeof body.clientOperationId === 'string' && body.clientOperationId.trim() ? body.clientOperationId.trim() : null);
-
-      const rawExit = body.exitTime || body.exit_time || body.out_time;
-      const parsedExit = rawExit ? new Date(rawExit) : new Date();
-      const exitDate = isNaN(parsedExit.getTime()) ? new Date() : parsedExit;
-      const updateData = {
-        exit_time: exitDate,
-        out_time: exitDate,
-        exit_gate: body.exitGate || 'Main Gate',
-        out_staff_name: body.staff_name || body.staffName || body.created_by || 'Gate Staff',
-        status: 'exited',
-        is_active_inside: false,
-        updated_at: new Date(),
-      };
-      if (clientOpId) updateData.exit_op_id = clientOpId;
-      if (body.remarks) {
-        updateData.exit_remarks = body.remarks;
-      }
-
-      const existingBeforeOut = await movementsCol.findOne({ id: movementId }, { projection: { _id: 0, id: 1, location: 1 } });
-      if (existingBeforeOut && !isLocationAllowedForUser(authUser, existingBeforeOut.location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to check out vehicles at ${normalizeLocation(existingBeforeOut.location)}.` });
-      }
-
-      const updatedRes = await movementsCol.findOneAndUpdate(
-        { id: movementId, ...ACTIVE_INSIDE_DB_FILTER },
-        { $set: updateData },
-        { returnDocument: 'after' }
-      );
-      const updated = updatedRes?.value ?? updatedRes;
-
-      if (!updated) {
-        const existing = await movementsCol.findOne({ id: movementId });
-        if (!existing) return json(res, 404, { success: false, error: 'Movement not found' });
-        if (clientOpId && existing.exit_op_id === clientOpId) {
-          return json(res, 200, { success: true, movement: serializeDoc(existing), idempotent: true });
-        }
-        return json(res, 409, { success: false, error: 'Already exited' });
-      }
-
-      return json(res, 200, { success: true, movement: serializeDoc(updated) });
+      const result = await executeGlobalVehicleOut({
+        movementsCol,
+        authUser,
+        body,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        activeInsideFilter: ACTIVE_INSIDE_DB_FILTER,
+        serializeDoc
+      });
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Assign / Update Duty Team on Movement (Staff & Admin — single atomic roundtrip)
