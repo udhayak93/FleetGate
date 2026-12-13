@@ -62,23 +62,23 @@ export const StaffLoginView = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
+    <div className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
       
       {/* Ambient background glow */}
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-amber-500/10 via-emerald-500/10 to-blue-500/5 blur-3xl pointer-events-none rounded-full" />
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-[#6555D9]/15 via-[#3478E5]/10 to-[#12A89A]/10 blur-3xl pointer-events-none rounded-full" />
 
       {/* Top Navbar */}
       <div className="w-full max-w-5xl flex items-center justify-between pb-6 relative z-10">
         <div className="flex items-center space-x-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-lg shadow-amber-500/25 ring-2 ring-amber-500/20">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6555D9] to-[#3478E5] flex items-center justify-center text-white shadow-lg shadow-[#6555D9]/30 ring-2 ring-[#6555D9]/25">
             <TipperTruckIcon className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center space-x-2">
               <span className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                FLEET<span className="text-amber-500">GATE</span>
+                FLEET<span className="text-[#6555D9] dark:text-[#A599FF]">GATE</span>
               </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#12A89A]/12 text-[#0E8378] dark:text-[#4AE0D2] border border-[#12A89A]/25">
                 Secure
               </span>
             </div>
@@ -95,25 +95,26 @@ export const StaffLoginView = () => {
 
       {/* Main Login Card */}
       <div className="w-full max-w-md my-auto animate-fadeIn relative z-10">
-        <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-slate-950/80 space-y-6">
+        <div className="relative overflow-hidden bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-xl border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6555D9] via-[#3478E5] to-[#12A89A]" />
           
           {/* Card Header */}
           <div className="text-center space-y-1.5">
-            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 mb-2">
+            <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30 mb-2">
               <Lock className="w-6 h-6" />
             </div>
             <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              Staff & Gate Sign In
+              FleetGate Sign In
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              Secure staff access for live vehicle entry, exit & trip tracking.
+              Role-based access for Read-Only Users, Gate Staff & Administrators.
             </p>
           </div>
 
           {/* Error Message Banner */}
           {errorMessage && (
-            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-start space-x-2 animate-shake">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+            <div className="p-3 rounded-2xl bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border border-[#E34B3F]/40 text-[#C93B30] dark:text-[#FF857D] text-xs font-semibold flex items-start space-x-2 animate-shake">
+              <AlertCircle className="w-4 h-4 text-[#E34B3F] shrink-0 mt-0.5" />
               <span>{errorMessage}</span>
             </div>
           )}
@@ -121,13 +122,13 @@ export const StaffLoginView = () => {
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4 text-xs">
             
-            {/* Field 1: Staff ID / Email */}
+            {/* Field 1: User / Staff ID / Email */}
             <div>
               <label className="block font-bold text-slate-700 dark:text-slate-300 mb-1.5 uppercase text-[11px] tracking-wider">
-                Staff ID / Registered Email
+                Account ID / Registered Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Mail className="w-4 h-4 text-[#6555D9]/70 dark:text-[#A599FF] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   required
@@ -135,7 +136,7 @@ export const StaffLoginView = () => {
                   placeholder="e.g. staff@gmail.com"
                   value={emailOrId}
                   onChange={(e) => setEmailOrId(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9] transition"
                 />
               </div>
             </div>
@@ -149,13 +150,13 @@ export const StaffLoginView = () => {
                 <button
                   type="button"
                   onClick={() => setIsForgotModalOpen(true)}
-                  className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                  className="text-[11px] font-bold text-[#6555D9] dark:text-[#A599FF] hover:underline cursor-pointer"
                 >
                   Forgot password?
                 </button>
               </div>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Lock className="w-4 h-4 text-[#3478E5]/70 dark:text-[#7AB0FF] absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
@@ -164,7 +165,7 @@ export const StaffLoginView = () => {
                   placeholder="••••••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-amber-500 transition"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9] transition"
                 />
                 <button
                   type="button"
@@ -184,13 +185,13 @@ export const StaffLoginView = () => {
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 border-slate-300 dark:border-slate-700 cursor-pointer"
+                  className="w-4 h-4 rounded text-[#6555D9] focus:ring-[#6555D9] border-slate-300 dark:border-[#24324D] cursor-pointer accent-[#6555D9]"
                 />
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
                   Remember this device
                 </span>
               </label>
-              <span className="text-[11px] font-semibold text-slate-400">
+              <span className="text-[11px] font-semibold text-[#12A89A]">
                 Encrypted Session
               </span>
             </div>
@@ -199,7 +200,7 @@ export const StaffLoginView = () => {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-[0.99] text-slate-950 font-black text-xs uppercase tracking-wider shadow-md shadow-amber-500/20 transition cursor-pointer flex items-center justify-center space-x-2 disabled:opacity-50"
+              className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#6555D9] to-[#3478E5] hover:opacity-95 active:scale-[0.99] text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-[#6555D9]/25 transition cursor-pointer flex items-center justify-center space-x-2 disabled:opacity-50"
             >
               <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Gate System'}</span>
               <ArrowRight className="w-4 h-4 stroke-[3]" />

@@ -172,12 +172,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
   const displayDateB = formatISTDisplayDate(dateB);
 
   return (
-    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
+    <div className={`bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
       {/* Header & Date Pickers */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
           <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-            <BarChart3 className="w-4 h-4 text-emerald-500" />
+            <BarChart3 className="w-4 h-4 text-[#F07835]" />
             <span>Hourly Lorry Count Comparison</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -192,12 +192,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPicker(dateARef); }}
-            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/70 hover:border-emerald-500 transition cursor-pointer"
+            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-[#F07835]/10 dark:bg-[#F07835]/15 border border-[#F07835]/30 dark:border-[#F07835]/40 hover:border-[#F07835] transition cursor-pointer"
             title="Select Primary Date (Date A)"
           >
-            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 shrink-0" />
-            <span className="text-[10px] font-black uppercase text-emerald-700 dark:text-emerald-300">Date A:</span>
-            <Calendar className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#F07835] shrink-0" />
+            <span className="text-[10px] font-black uppercase text-[#C95516] dark:text-[#FF9B62]">Date A:</span>
+            <Calendar className="w-3.5 h-3.5 text-[#D15B1B] dark:text-[#FF9B62] shrink-0" />
             <input
               ref={dateARef}
               type="date"
@@ -217,7 +217,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
           <button
             type="button"
             onClick={handleSwapDates}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-slate-800 dark:hover:text-white hover:border-slate-400 transition cursor-pointer"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-[#6555D9] transition cursor-pointer"
             title="Swap Comparison Dates"
             aria-label="Swap Comparison Dates"
           >
@@ -230,12 +230,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPicker(dateBRef); }}
-            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-300 dark:border-blue-700/70 hover:border-blue-500 transition cursor-pointer"
+            className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-[#3478E5]/10 dark:bg-[#3478E5]/15 border border-[#3478E5]/30 dark:border-[#3478E5]/40 hover:border-[#3478E5] transition cursor-pointer"
             title="Select Comparison Date (Date B)"
           >
-            <span className="w-2.5 h-2.5 rounded-xs bg-blue-500 shrink-0" />
-            <span className="text-[10px] font-black uppercase text-blue-700 dark:text-blue-300">Date B:</span>
-            <Calendar className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#3478E5] shrink-0" />
+            <span className="text-[10px] font-black uppercase text-[#235FC2] dark:text-[#7AB0FF]">Date B:</span>
+            <Calendar className="w-3.5 h-3.5 text-[#235FC2] dark:text-[#7AB0FF] shrink-0" />
             <input
               ref={dateBRef}
               type="date"
@@ -257,9 +257,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
       {/* Legend & Summary KPI Strip */}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
-            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
-            <span className="font-bold text-emerald-700 dark:text-emerald-300">{displayDateA}:</span>
+          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#F07835]/10 border border-[#F07835]/25">
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#F07835]" />
+            <span className="font-bold text-[#C95516] dark:text-[#FF9B62]">{displayDateA}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalA} IN</span>
             {data.allDayTotalA > data.totalA && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -273,9 +273,9 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
             )}
           </div>
 
-          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/25">
-            <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
-            <span className="font-bold text-blue-700 dark:text-blue-300">{displayDateB}:</span>
+          <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#3478E5]/10 border border-[#3478E5]/25">
+            <span className="w-2.5 h-2.5 rounded-xs bg-[#3478E5]" />
+            <span className="font-bold text-[#235FC2] dark:text-[#7AB0FF]">{displayDateB}:</span>
             <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalB} IN</span>
             {data.allDayTotalB > data.totalB && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
@@ -360,20 +360,20 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                       onMouseLeave={() => setHoveredHour(null)}
                       onClick={() => setHoveredHour(isHovered ? null : slot.hour)}
                       className={`relative z-10 flex-1 h-full flex items-end justify-center gap-[3px] px-0.5 rounded-t-md transition-colors cursor-pointer ${
-                        isHovered ? 'bg-slate-100/80 dark:bg-slate-800/60' : ''
+                        isHovered ? 'bg-slate-100/80 dark:bg-[#1B2640]/80' : ''
                       }`}
                       title={`${slot.fullRange}\n${displayDateA}: ${slot.countA} IN\n${displayDateB}: ${slot.countB} IN`}
                     >
                       {/* Bar A */}
                       <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
                         {slot.countA > 0 && (
-                          <span className="text-[9px] font-mono font-black text-emerald-600 dark:text-emerald-400 leading-none mb-0.5">
+                          <span className="text-[9px] font-mono font-black text-[#D15B1B] dark:text-[#FF9B62] leading-none mb-0.5">
                             {slot.countA}
                           </span>
                         )}
                         <div
                           className={`w-full rounded-t-sm transition-all duration-300 ${
-                            slot.countA > 0 ? 'bg-emerald-500 dark:bg-emerald-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
+                            slot.countA > 0 ? 'bg-[#F07835]' : 'bg-slate-200/70 dark:bg-[#24324D]/70'
                           }`}
                           style={{ height: slot.countA > 0 ? `${Math.max(pctA, 1.5)}%` : '2px' }}
                         />
@@ -382,13 +382,13 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                       {/* Bar B */}
                       <div className="flex-1 h-full flex flex-col justify-end items-center min-w-[6px] max-w-[14px]">
                         {slot.countB > 0 && (
-                          <span className="text-[9px] font-mono font-black text-blue-600 dark:text-blue-400 leading-none mb-0.5">
+                          <span className="text-[9px] font-mono font-black text-[#235FC2] dark:text-[#7AB0FF] leading-none mb-0.5">
                             {slot.countB}
                           </span>
                         )}
                         <div
                           className={`w-full rounded-t-sm transition-all duration-300 ${
-                            slot.countB > 0 ? 'bg-blue-500 dark:bg-blue-500' : 'bg-slate-200/70 dark:bg-slate-800/80'
+                            slot.countB > 0 ? 'bg-[#3478E5]' : 'bg-slate-200/70 dark:bg-[#24324D]/70'
                           }`}
                           style={{ height: slot.countB > 0 ? `${Math.max(pctB, 1.5)}%` : '2px' }}
                         />

@@ -3,7 +3,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { VEHICLE_TYPES, MOVEMENT_PURPOSES, GATES } from '../../constants';
 import { X, ArrowDownRight, AlertTriangle, CheckCircle, User, FileText, Gauge, ChevronDown } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { formatLorryNumber, buildKnownVehiclesList, findMatchingVehicleByLastDigits } from '../../utils/vehicleFormatter';
+import { formatLorryNumber, buildKnownVehiclesList, findMatchingVehicleByLastDigits, getLast4VehicleSuggestions } from '../../utils/vehicleFormatter';
 import { CustomSelect } from '../common/CustomSelect';
 
 export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
@@ -24,6 +24,15 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
   const submittingRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState(null);
   const [successToast, setSuccessToast] = useState(null);
+  const [removedSuggestions, setRemovedSuggestions] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fleetgate_removed_vehicle_suggestions_v1');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? new Set(parsed) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
 
   useEffect(() => {
     if (prefilledPlate) {
@@ -51,12 +60,38 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
     return buildKnownVehiclesList(src, todayIST);
   }, [historicalMovements, movements, todayIST]);
 
+  const last4SuggestionState = React.useMemo(
+    () =>
+      getLast4VehicleSuggestions(plateNumber, knownVehicles, 'TN', {
+        minVisits: 2,
+        dismissedPlates: removedSuggestions,
+        limit: 12
+      }),
+    [plateNumber, knownVehicles, removedSuggestions]
+  );
+
+  const handleRemoveSuggestionGroup = (group) => {
+    const targets = Array.isArray(group?.allMatches) && group.allMatches.length > 0 ? group.allMatches : [group];
+    const next = new Set(removedSuggestions);
+    for (const item of targets) {
+      const compactKey = (item?.compact || item?.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compactKey) next.add(compactKey);
+    }
+    setRemovedSuggestions(next);
+    try {
+      localStorage.setItem('fleetgate_removed_vehicle_suggestions_v1', JSON.stringify(Array.from(next)));
+    } catch (_) {}
+  };
+
   const handlePlateChange = (val) => {
     if (!val || val.trim() === '' || val.trim() === 'TN') {
       setPlateNumber('TN ');
       return;
     }
-    const match = findMatchingVehicleByLastDigits(val, knownVehicles, 'TN');
+    const match = findMatchingVehicleByLastDigits(val, knownVehicles, 'TN', {
+      minVisits: 2,
+      dismissedPlates: removedSuggestions
+    });
     if (match.is4DigitQuery && match.bestMatch) {
       setPlateNumber(match.bestMatch.plate);
       return;
@@ -206,6 +241,34 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm font-mono font-bold uppercase tracking-wider text-emerald-300 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                 />
               </div>
+              {last4SuggestionState.isDigitContext && last4SuggestionState.groups.length > 0 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-slate-400">Suggestions (Last 4):</span>
+                  {last4SuggestionState.groups.map(group => (
+                    <div
+                      key={group.digits}
+                      className="inline-flex items-center rounded-md border border-slate-700 bg-slate-800 text-slate-100 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPlateNumber(group.bestMatch.plate)}
+                        className="px-2 py-0.5 font-mono font-bold hover:text-emerald-400 cursor-pointer"
+                        title={`Select ${group.bestMatch.plate}`}
+                      >
+                        {group.digits}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSuggestionGroup(group)}
+                        className="pr-1.5 pl-0.5 py-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                        title={`Remove suggestion ${group.digits} (keeps database records)`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>

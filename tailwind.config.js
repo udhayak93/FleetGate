@@ -8,6 +8,25 @@ export default {
   theme: {
     extend: {
       colors: {
+        prism: {
+          violet: '#6555D9',
+          blue: '#3478E5',
+          teal: '#12A89A',
+          emerald: '#35A66F',
+          amber: '#D7A52E',
+          orange: '#F07835',
+          pink: '#E65372',
+          purple: '#B44BC2',
+          red: '#E34B3F',
+          cyan: '#28A6C5',
+          slate: '#344054',
+          bgLight: '#F5F6FA',
+          bgDark: '#0B1120',
+          chromeDark: '#0F172A',
+          cardDark: '#131C31',
+          surfaceDark: '#1B2640',
+          borderDark: '#24324D',
+        },
         brand: {
           50: '#f0fdf4',
           100: '#dcfce7',

@@ -38,6 +38,13 @@ let weeklySummariesCol = null;
 let teamsCol = null;
 let lastMaintenanceTime = null;
 
+function normalizeUserRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  if (r === 'admin') return 'admin';
+  if (r === 'user' || r === 'viewer' || r === 'readonly' || r === 'read-only') return 'user';
+  return 'staff';
+}
+
 function serializeTeamDoc(doc) {
   if (!doc) return null;
   const { _id, ...rest } = doc;
@@ -106,6 +113,9 @@ function getAuthUser(req, url) {
   if (token.startsWith('fg_staff_') || token.startsWith('fg_tok_')) {
     return { id: 'usr_staff_gate', email: 'staff@gmail.com', role: 'staff', name: 'Gate Security Staff' };
   }
+  if (token.startsWith('fg_user_')) {
+    return { id: 'usr_viewer_readonly', email: 'user@gmail.com', role: 'user', name: 'Read-Only User' };
+  }
 
   return null;
 }
@@ -129,6 +139,8 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       mCol.createIndex({ exit_op_id: 1 }, { sparse: true }).catch(() => {}),
       mCol.createIndex({ entry_time: -1 }).catch(() => {}),
       mCol.createIndex({ updated_at: -1 }).catch(() => {}),
+      mCol.createIndex({ updated_at: -1, entry_time: -1 }).catch(() => {}),
+      mCol.createIndex({ entry_ist_date: 1, location: 1 }).catch(() => {}),
       sCol.createIndex({ email: 1 }, { unique: true }).catch(() => {}),
       wCol.createIndex({ week_id: 1 }, { unique: true }).catch(() => {}),
       tCol.createIndex({ id: 1 }, { unique: true }).catch(() => {}),
@@ -145,9 +157,9 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       ensureSecurityOpsIndexes(db),
     ])
       .then((results) => {
-        const legacyDoc = results[13];
-        const dailyIdxState = results[14] || {};
-        const opUniqOk = results[15];
+        const legacyDoc = results[15];
+        const dailyIdxState = results[16] || {};
+        const opUniqOk = results[17];
         activeUniqueIndexMode = dailyIdxState.mode || 'none';
         movementIndexesSummary = Array.isArray(dailyIdxState.indexesSummary) ? dailyIdxState.indexesSummary : [];
         hasLegacyMissingCompactPlate = Boolean(legacyDoc);
@@ -165,11 +177,12 @@ async function ensureDefaultsSeeded(sCol, tCol) {
   if (defaultsSeeded) return;
   defaultsSeeded = true;
   try {
-    const [teamsCount, adminExists, staffGmailExists, staffExists] = await Promise.all([
+    const [teamsCount, adminExists, staffGmailExists, staffExists, viewerExists] = await Promise.all([
       tCol.estimatedDocumentCount(),
       sCol.findOne({ email: ADMIN_EMAIL }),
       sCol.findOne({ email: 'staff@gmail.com' }),
-      sCol.findOne({ email: 'staff@fleetgate.com' })
+      sCol.findOne({ email: 'staff@fleetgate.com' }),
+      sCol.findOne({ email: 'user@gmail.com' })
     ]);
 
     const ops = [];
@@ -208,14 +221,14 @@ async function ensureDefaultsSeeded(sCol, tCol) {
           name: 'Gate Security Staff',
           full_name: 'Gate Security Staff',
           email: 'staff@gmail.com',
-          password: 'Staff@123',
+          password: 'Staff@12',
           role: 'staff',
           is_active: true,
           created_at: new Date(),
         })
       );
-    } else if (staffGmailExists.password !== 'Staff@123') {
-      ops.push(sCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff' } }));
+    } else if (staffGmailExists.password !== 'Staff@12') {
+      ops.push(sCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff' } }));
     }
 
     if (!staffExists) {
@@ -225,8 +238,25 @@ async function ensureDefaultsSeeded(sCol, tCol) {
           name: 'Gate Security Staff',
           full_name: 'Gate Security Staff',
           email: 'staff@fleetgate.com',
-          password: 'Staff@123',
+          password: 'Staff@12',
           role: 'staff',
+          is_active: true,
+          created_at: new Date(),
+        })
+      );
+    } else if (staffExists.password !== 'Staff@12') {
+      ops.push(sCol.updateOne({ email: 'staff@fleetgate.com' }, { $set: { password: 'Staff@12', role: 'staff' } }));
+    }
+
+    if (!viewerExists) {
+      ops.push(
+        sCol.insertOne({
+          id: randomUUID(),
+          name: 'Read-Only User',
+          full_name: 'Read-Only User',
+          email: 'user@gmail.com',
+          password: 'User@12',
+          role: 'user',
           is_active: true,
           created_at: new Date(),
         })
@@ -520,20 +550,28 @@ function formatISTDisplay(dateInput) {
   }).format(d);
 }
 
+function toIsoFast(val) {
+  if (!val) return null;
+  if (val instanceof Date) return isNaN(val.getTime()) ? null : val.toISOString();
+  if (typeof val === 'string' && val.endsWith('Z') && val.length >= 20 && val.length <= 27) return val;
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 function serializeDoc(doc) {
   if (!doc) return null;
   const { _id, ...rest } = doc;
-  const entryTime = rest.entry_time || rest.in_time;
-  const exitTime = rest.exit_time || rest.out_time;
+  const entryIso = toIsoFast(rest.entry_time || rest.in_time);
+  const exitIso = toIsoFast(rest.exit_time || rest.out_time);
   const isInside = isMovementActiveInside(rest);
   const rawPlate = rest.plate_number || rest.vehicle_number || '';
   return {
     ...rest,
     _id: _id?.toString(),
-    entry_time: entryTime ? new Date(entryTime).toISOString() : null,
-    in_time: entryTime ? new Date(entryTime).toISOString() : null,
-    exit_time: exitTime ? new Date(exitTime).toISOString() : null,
-    out_time: exitTime ? new Date(exitTime).toISOString() : null,
+    entry_time: entryIso,
+    in_time: entryIso,
+    exit_time: exitIso,
+    out_time: exitIso,
     plate_number: rawPlate,
     vehicle_number: rawPlate,
     location: normalizeLocation(rest.location),
@@ -891,9 +929,9 @@ export default async function handler(req, res) {
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
-      // Strict enforcement for Staff (staff@gmail.com must use Staff@123)
+      // Strict enforcement for Staff (staff@gmail.com must use Staff@12)
       if (cleanEmail === 'staff@gmail.com') {
-        if (cleanPass !== 'Staff@123') {
+        if (cleanPass !== 'Staff@12') {
           return json(res, 401, { success: false, error: 'Invalid email or password' });
         }
         let user = await staffCol.findOne({ email: cleanEmail });
@@ -903,8 +941,8 @@ export default async function handler(req, res) {
           user.role = 'staff';
           user.is_active = true;
         }
-        user.password = 'Staff@123';
-        await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff', is_active: true } }).catch(() => {});
+        user.password = 'Staff@12';
+        await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff', is_active: true } }).catch(() => {});
         const { password: _, ...safeUser } = user;
         const token = signAuthToken(safeUser);
         return json(res, 200, { success: true, user: safeUser, token });
@@ -912,13 +950,13 @@ export default async function handler(req, res) {
 
       let user = await staffCol.findOne({ email: cleanEmail });
       if (!user) {
-        if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+        if (cleanEmail === 'staff@fleetgate.com' && cleanPass === 'Staff@12') {
           user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
         } else {
           return json(res, 401, { success: false, error: 'Invalid email or password' });
         }
       } else if (user.password !== cleanPass) {
-        if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+        if (cleanEmail === 'staff@fleetgate.com' && cleanPass === 'Staff@12') {
           user.role = 'staff';
         } else {
           return json(res, 401, { success: false, error: 'Invalid email or password' });
@@ -928,10 +966,13 @@ export default async function handler(req, res) {
       if (!user) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
+      if (user.is_active === false) {
+        return json(res, 403, { success: false, error: 'Account is suspended. Please contact your Administrator.' });
+      }
 
       const { password: _, ...safeUser } = user;
       safeUser.is_active = user.is_active !== false;
-      safeUser.role = user.role || 'staff';
+      safeUser.role = normalizeUserRole(user.role);
       const token = signAuthToken(safeUser);
       return json(res, 200, { success: true, user: safeUser, token });
     }
@@ -959,6 +1000,14 @@ export default async function handler(req, res) {
       return true;
     };
 
+    if (authUser.role === 'user' && method !== 'GET') {
+      return json(res, 403, {
+        success: false,
+        code: 'READ_ONLY_USER',
+        error: 'Forbidden: Read-only User accounts cannot create, modify, or delete records.'
+      });
+    }
+
     const { db, movementsCol, staffCol, weeklySummariesCol } = await getDB();
 
     // ── Staff List
@@ -976,8 +1025,8 @@ export default async function handler(req, res) {
       const body = await readBody(req);
       const name = (body.fullName || body.full_name || body.name || '').trim();
       const email = (body.email || '').toLowerCase().trim();
-      const password = (body.password || 'StaffPass@123').trim();
-      const role = body.role === 'admin' ? 'admin' : 'staff';
+      const password = (body.password || 'Staff@12').trim();
+      const role = normalizeUserRole(body.role);
       const is_active = body.isActive !== undefined ? Boolean(body.isActive) : (body.is_active !== undefined ? Boolean(body.is_active) : true);
 
       if (!name || !email) {
@@ -1030,7 +1079,7 @@ export default async function handler(req, res) {
         updateData.password = body.password.trim();
       }
       if (body.role) {
-        updateData.role = body.role === 'admin' ? 'admin' : 'staff';
+        updateData.role = normalizeUserRole(body.role);
       }
       if (body.isActive !== undefined || body.is_active !== undefined) {
         updateData.is_active = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
@@ -1302,10 +1351,9 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
-    // ── Admin Revoke OUT / Undo Accidental OUT (Admin only, atomic + audit preserved)
+    // ── Revoke OUT / Undo Accidental OUT (Site-authorized Staff & Admin, atomic + audit preserved)
     const revertOutMatch = path_.match(/^\/api\/movements\/([^/]+)\/revert-out$/);
     if (revertOutMatch && (method === 'POST' || method === 'PUT')) {
-      if (!requireAdmin()) return;
       const id = decodeURIComponent(revertOutMatch[1]);
       const body = await readBody(req);
       const result = await executeRevertMovementOut({
@@ -1316,6 +1364,7 @@ export default async function handler(req, res) {
         body,
         normalizeVehicle,
         normalizeLocation,
+        isLocationAllowedForUser,
         isMovementActiveInside,
         findActiveInsideMovement,
         serializeDoc

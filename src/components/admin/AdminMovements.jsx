@@ -162,13 +162,13 @@ const MovementTableRow = React.memo(({
   const hasTeamInList = teams.some(t => t.name === canonicalTeam);
 
   return (
-    <tr className={`transition ${isRowSelected ? 'bg-amber-500/10 dark:bg-amber-500/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}>
+    <tr className={`transition ${isRowSelected ? 'bg-[#6555D9]/10 dark:bg-[#6555D9]/15' : 'hover:bg-slate-50 dark:hover:bg-[#1B2640]/80'}`}>
       <td className="py-3.5 px-3 text-center whitespace-nowrap">
         <input
           type="checkbox"
           checked={isRowSelected}
           onChange={() => onToggleRow(mov.id)}
-          className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+          className="w-4 h-4 rounded text-[#6555D9] border-slate-300 dark:border-[#24324D] focus:ring-[#6555D9] cursor-pointer accent-[#6555D9]"
         />
       </td>
 
@@ -180,17 +180,17 @@ const MovementTableRow = React.memo(({
         <button
           type="button"
           onClick={() => onSelectVehicleHistory(mov.plate_number)}
-          className="hover:text-amber-500 hover:underline flex items-center space-x-1.5 cursor-pointer text-left"
+          className="hover:text-[#6555D9] dark:hover:text-[#A599FF] hover:underline flex items-center space-x-1.5 cursor-pointer text-left"
           title="Click to view full visit history"
         >
-          <TipperTruckIcon className="w-4 h-4 text-slate-400" />
+          <TipperTruckIcon className="w-4 h-4 text-[#6555D9]/70 dark:text-[#A599FF]/80" />
           <span>{mov.plate_number}</span>
         </button>
         <div className="mt-0.5 pl-5.5">
-          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded ${
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
             (mov.location || 'Site A') === 'Site B'
-              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
+              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
           }`}>
             {mov.location || 'Site A'}
           </span>
@@ -265,19 +265,19 @@ const MovementTableRow = React.memo(({
         )}
       </td>
 
-      <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+      <td className="py-3.5 px-4 font-mono font-bold text-[#6555D9] dark:text-[#A599FF] whitespace-nowrap">
         #{tripNum}
       </td>
 
-      <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+      <td className="py-3.5 px-4 text-xs font-mono font-semibold text-[#D15B1B] dark:text-[#FF9B62] whitespace-nowrap">
         {inTimeFormatted}
       </td>
 
       <td className="py-3.5 px-4 text-xs whitespace-nowrap">
         {mov.exit_time ? (
-          <span className="text-slate-600 dark:text-slate-400">{outTimeFormatted}</span>
+          <span className="font-mono text-[#235FC2] dark:text-[#7AB0FF]">{outTimeFormatted}</span>
         ) : (
-          <span className="text-amber-600 dark:text-amber-400 font-bold flex items-center space-x-1">
+          <span className="text-[#A87D16] dark:text-[#F4CB62] font-bold flex items-center space-x-1">
             <Clock className="w-3 h-3 animate-spin" />
             <span>Pending OUT</span>
           </span>
@@ -285,7 +285,7 @@ const MovementTableRow = React.memo(({
       </td>
 
       <td className="py-3.5 px-4 text-xs font-mono font-semibold whitespace-nowrap">
-        <span className={isLongStay ? 'text-rose-600 font-bold' : 'text-slate-700 dark:text-slate-300'}>
+        <span className={isLongStay ? 'text-[#E34B3F] dark:text-[#FF786E] font-black' : 'text-slate-700 dark:text-slate-300'}>
           {dwell}
         </span>
       </td>
@@ -293,25 +293,25 @@ const MovementTableRow = React.memo(({
       <td className="py-3.5 px-4 whitespace-nowrap">
         <div className="flex items-center space-x-1.5">
           {isInside ? (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2] border border-[#12A89A]/35 animate-pulse">
               ● Inside Yard
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/30">
               ✓ Cleared OUT
             </span>
           )}
           <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
             (mov.location || 'Site A') === 'Site B'
-              ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-800'
-              : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
+              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
           }`}>
             {mov.location || 'Site A'}
           </span>
         </div>
       </td>
 
-      <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
+      <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-slate-400 max-w-xs truncate">
         {mov.remarks || mov.entry_notes || '-'}
       </td>
 
@@ -322,7 +322,7 @@ const MovementTableRow = React.memo(({
               type="button"
               onClick={() => onQuickCheckout(mov)}
               disabled={isCheckingOut}
-              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-400 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
+              className="px-2.5 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
               title="Force OUT (Clock out now)"
             >
               {isCheckingOut ? (
@@ -338,7 +338,7 @@ const MovementTableRow = React.memo(({
             <button
               type="button"
               onClick={() => onRequestRevertOut?.(mov)}
-              className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
+              className="px-2 py-1 rounded-lg bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/35 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
               title="Revoke accidental OUT and return vehicle to Inside Yard"
             >
               <RotateCcw className="w-3 h-3" />
@@ -349,7 +349,7 @@ const MovementTableRow = React.memo(({
           <button
             type="button"
             onClick={() => onOpenGatePass(mov)}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition cursor-pointer"
             title="Generate Gate Pass Slip"
           >
             <FileText className="w-3.5 h-3.5" />
@@ -358,7 +358,7 @@ const MovementTableRow = React.memo(({
           <button
             type="button"
             onClick={() => onStartEditMovement(mov)}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+            className="p-1.5 rounded-lg border border-[#6555D9]/30 dark:border-[#6555D9]/40 text-[#6555D9] dark:text-[#A599FF] hover:bg-[#6555D9]/10 transition cursor-pointer"
             title="Edit Record"
           >
             <Edit3 className="w-3.5 h-3.5" />
@@ -367,7 +367,7 @@ const MovementTableRow = React.memo(({
           <button
             type="button"
             onClick={() => onRequestDelete(mov.id)}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+            className="p-1.5 rounded-lg border border-[#E34B3F]/30 dark:border-[#E34B3F]/40 text-[#E34B3F] dark:text-[#FF786E] hover:bg-[#E34B3F]/10 transition cursor-pointer"
             title="Delete Record"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -1224,11 +1224,11 @@ export const AdminMovements = ({
     <div className="space-y-5 animate-fadeIn">
       
       {/* ── TOP ACTION BAR ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
             <span>Gate Movements & Live Operations</span>
-            <span className="text-xs font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">
+            <span className="text-xs font-mono font-bold bg-[#6555D9]/12 text-[#6555D9] dark:text-[#A599FF] px-2.5 py-0.5 rounded-full border border-[#6555D9]/25">
               {filteredMovements.length} Records
             </span>
           </h2>
@@ -1248,7 +1248,7 @@ export const AdminMovements = ({
               setManualInForm({ plateNumber: '', team: siteDefTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
               setIsManualInModalOpen(true);
             }}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl font-bold text-xs shadow-sm shadow-[#F07835]/20 transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Manual IN</span>
@@ -1259,7 +1259,7 @@ export const AdminMovements = ({
             <button
               type="button"
               onClick={() => setIsDeleteSelectedModalOpen(true)}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer animate-in fade-in"
+              className="flex items-center space-x-1.5 px-3 py-2 bg-[#E34B3F] hover:bg-[#C93B30] text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer animate-in fade-in"
               title={`Permanently delete all ${selectedRowIds.size} selected movements`}
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -1271,7 +1271,7 @@ export const AdminMovements = ({
           <button
             type="button"
             onClick={() => exportMovementsToCSV(selectedRowIds.size > 0 ? selectedMovements : filteredMovements)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[#3478E5]/10 hover:bg-[#3478E5]/20 text-[#235FC2] dark:text-[#7AB0FF] rounded-xl font-bold text-xs border border-[#3478E5]/30 transition cursor-pointer"
             title={selectedRowIds.size > 0 ? `Export ${selectedRowIds.size} selected records` : 'Export all filtered movements'}
           >
             <Download className="w-3.5 h-3.5" />
@@ -1284,8 +1284,8 @@ export const AdminMovements = ({
             onClick={() => setIsRecentlyDeletedOpen(prev => !prev)}
             className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl font-bold text-xs border transition cursor-pointer ${
               isRecentlyDeletedOpen
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                ? 'bg-[#6555D9] text-white border-[#6555D9] shadow-sm'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D]'
             }`}
             title="View & restore last 10 deleted movement records"
           >
@@ -1293,7 +1293,7 @@ export const AdminMovements = ({
             <span>Recently Deleted</span>
             {deletedMovements.length > 0 && (
               <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-                isRecentlyDeletedOpen ? 'bg-black/20 text-white' : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                isRecentlyDeletedOpen ? 'bg-black/20 text-white' : 'bg-[#E34B3F]/15 text-[#E34B3F] dark:text-[#FF786E]'
               }`}>
                 {deletedMovements.length}
               </span>
@@ -1304,10 +1304,10 @@ export const AdminMovements = ({
           <button
             type="button"
             onClick={() => setIsClearDailyModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-700 dark:text-amber-300 rounded-xl font-bold text-xs border border-amber-300 dark:border-amber-700 transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] rounded-xl font-bold text-xs border border-[#D7A52E]/35 transition cursor-pointer"
             title="Clear only records created today after 12:00 AM IST"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
+            <RotateCcw className="w-3.5 h-3.5 text-[#D7A52E]" />
             <span>Clear Today's Data</span>
           </button>
 
@@ -1315,10 +1315,10 @@ export const AdminMovements = ({
           <button
             type="button"
             onClick={() => setIsResetAllModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 rounded-xl font-bold text-xs border border-rose-300 dark:border-rose-800 transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-2 bg-[#E34B3F]/12 hover:bg-[#E34B3F]/22 text-[#C93B30] dark:text-[#FF786E] rounded-xl font-bold text-xs border border-[#E34B3F]/35 transition cursor-pointer"
             title="Permanently delete all records in the database"
           >
-            <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+            <Trash2 className="w-3.5 h-3.5 text-[#E34B3F]" />
             <span>Reset All</span>
           </button>
 
@@ -1424,12 +1424,12 @@ export const AdminMovements = ({
       )}
 
       {/* ── ADVANCED SEARCH & MULTI-FILTER TOOLBAR ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 shadow-xs space-y-3">
         
         {/* Row 1: Search & Date Presets */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6555D9]/70 dark:text-[#A599FF]" />
             <input
               type="text"
               placeholder="Search by vehicle plate number, remarks, or load..."
@@ -1438,7 +1438,7 @@ export const AdminMovements = ({
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9]"
             />
           </div>
 
@@ -1448,8 +1448,8 @@ export const AdminMovements = ({
               onClick={() => { setDateFilterMode('ALL'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 dateFilterMode === 'ALL'
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#6555D9] text-white shadow-sm shadow-[#6555D9]/25'
+                  : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#24324D]'
               }`}
             >
               All Dates
@@ -1459,14 +1459,14 @@ export const AdminMovements = ({
               onClick={() => { setDateFilterMode('TODAY'); setCurrentPage(1); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 dateFilterMode === 'TODAY'
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#6555D9] text-white shadow-sm shadow-[#6555D9]/25'
+                  : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#24324D]'
               }`}
             >
               Today
             </button>
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 mr-1" />
+            <div className="flex items-center bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] rounded-xl px-2 py-1">
+              <Calendar className="w-3.5 h-3.5 text-[#3478E5] mr-1" />
               <input
                 type="date"
                 value={customDate}
@@ -1482,25 +1482,25 @@ export const AdminMovements = ({
         </div>
 
         {/* Row 2: Status Checkboxes with "Select All" & Team Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-[#24324D] text-xs">
           {/* Status Checkbox Filter Group with "Select All" */}
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="text-[10px] uppercase font-bold text-slate-400 mr-0.5 flex items-center space-x-1">
-              <Filter className="w-3 h-3 text-slate-400" />
+              <Filter className="w-3 h-3 text-[#6555D9]" />
               <span>Status Filter:</span>
             </span>
 
             {/* Select All Checkbox in Movement Filter Option */}
             <label className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
               isSelectAll
-                ? 'bg-amber-500 text-slate-950 border-amber-500 font-black shadow-xs ring-2 ring-amber-500/20'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
+                ? 'bg-[#6555D9] text-white border-[#6555D9] font-black shadow-xs ring-2 ring-[#6555D9]/25'
+                : 'bg-slate-100 dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D] hover:border-[#6555D9]'
             }`}>
               <input
                 type="checkbox"
                 checked={isSelectAll}
                 onChange={handleToggleSelectAll}
-                className="w-3.5 h-3.5 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                className="w-3.5 h-3.5 rounded text-[#6555D9] border-slate-300 dark:border-[#24324D] focus:ring-[#6555D9] cursor-pointer accent-[#6555D9]"
               />
               <span>Select All</span>
             </label>
@@ -1511,25 +1511,30 @@ export const AdminMovements = ({
               const isChecked = isRecentPill
                 ? isRecentOutActive
                 : !isRecentOutActive && (isSelectAll || selectedStatuses.includes(s.id));
+              const prismStatusStyles = {
+                INSIDE: 'bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2] border-[#12A89A]/40 accent-[#12A89A]',
+                COMPLETED: 'bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border-[#35A66F]/40 accent-[#35A66F]',
+                RECENT_OUT: 'bg-[#3478E5] text-white border-[#3478E5] ring-2 ring-[#3478E5]/25 accent-[#3478E5]',
+                MULTI: 'bg-[#E65372]/15 text-[#C23654] dark:text-[#FF85A0] border-[#E65372]/40 accent-[#E65372]',
+                LONG_STAY: 'bg-[#E34B3F]/15 text-[#C93B30] dark:text-[#FF786E] border-[#E34B3F]/40 accent-[#E34B3F]'
+              };
               return (
                 <label
                   key={s.id}
                   className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
-                    isRecentPill && isChecked
-                      ? 'bg-sky-600 text-white border-sky-600 shadow-xs ring-2 ring-sky-500/20'
-                      : isChecked && !isSelectAll
-                      ? 'bg-amber-500/15 dark:bg-amber-500/20 text-amber-900 dark:text-amber-300 border-amber-400/50 dark:border-amber-500/40 shadow-xs'
+                    isChecked && (!isSelectAll || isRecentPill)
+                      ? prismStatusStyles[s.id] || 'bg-[#6555D9]/15 text-[#6555D9] border-[#6555D9]/40'
                       : isChecked && isSelectAll
-                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-amber-400'
-                      : 'bg-white dark:bg-slate-900 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800 hover:border-slate-300 opacity-75'
+                      ? 'bg-slate-100 dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D] hover:border-[#6555D9]'
+                      : 'bg-white dark:bg-[#0F172A] text-slate-400 dark:text-slate-500 border-slate-200 dark:border-[#24324D] hover:border-slate-300 opacity-75'
                   }`}
                 >
                   <input
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => handleToggleStatus(s.id)}
-                    className={`w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 cursor-pointer ${
-                      isRecentPill ? 'text-sky-600 focus:ring-sky-500 accent-sky-600' : 'text-amber-500 focus:ring-amber-500 accent-amber-500'
+                    className={`w-3.5 h-3.5 rounded border-slate-300 dark:border-[#24324D] cursor-pointer ${
+                      isRecentPill ? 'text-[#3478E5] focus:ring-[#3478E5] accent-[#3478E5]' : 'text-[#6555D9] focus:ring-[#6555D9] accent-[#6555D9]'
                     }`}
                   />
                   <span>{s.label}</span>
@@ -1544,8 +1549,8 @@ export const AdminMovements = ({
             <CustomSelect
               value={teamFilter}
               onChange={(e) => { setTeamFilter(e.target.value); setCurrentPage(1); }}
-              className="pl-2.5 pr-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
-              iconClassName="w-3.5 h-3.5 text-slate-400 dark:text-slate-500"
+              className="pl-2.5 pr-2 py-1 rounded-lg border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-xs font-bold text-slate-700 dark:text-slate-200"
+              iconClassName="w-3.5 h-3.5 text-slate-400 dark:text-slate-400"
             >
               <option value="ALL">All Teams</option>
               {orderedTeams.map(t => (
@@ -1559,17 +1564,17 @@ export const AdminMovements = ({
 
       {/* Selected Rows Bulk Action Banner with Delete All Option */}
       {selectedRowIds.size > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-150 shadow-xs">
+        <div className="bg-[#6555D9]/10 dark:bg-[#6555D9]/18 border border-[#6555D9]/35 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-150 shadow-xs">
           <div className="flex items-center space-x-2 flex-wrap">
-            <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="font-bold text-amber-900 dark:text-amber-200">
+            <CheckCircle2 className="w-4 h-4 text-[#6555D9] dark:text-[#A599FF] shrink-0" />
+            <span className="font-bold text-slate-900 dark:text-white">
               {selectedRowIds.size} of {filteredMovements.length} movements selected
             </span>
             {selectedRowIds.size < filteredMovements.length && (
               <button
                 type="button"
                 onClick={handleSelectAllAcrossPages}
-                className="ml-1 text-blue-600 dark:text-blue-400 hover:underline font-bold text-xs cursor-pointer"
+                className="ml-1 text-[#3478E5] dark:text-[#7AB0FF] hover:underline font-bold text-xs cursor-pointer"
               >
                 (Select all {filteredMovements.length} across all pages)
               </button>
@@ -1580,7 +1585,7 @@ export const AdminMovements = ({
             <button
               type="button"
               onClick={() => setIsDeleteSelectedModalOpen(true)}
-              className="flex items-center space-x-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#E34B3F] hover:bg-[#C93B30] text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
               title={`Delete all ${selectedRowIds.size} selected movements`}
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -1591,7 +1596,7 @@ export const AdminMovements = ({
             <button
               type="button"
               onClick={() => exportMovementsToCSV(selectedMovements, `FleetGate_Selected_Movements_${selectedRowIds.size}`)}
-              className="flex items-center space-x-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
+              className="flex items-center space-x-1.5 px-3 py-1.5 bg-[#3478E5] hover:bg-[#2968CC] text-white rounded-lg font-bold text-xs shadow-xs transition cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export Selected ({selectedRowIds.size}) CSV</span>
@@ -1601,7 +1606,7 @@ export const AdminMovements = ({
             <button
               type="button"
               onClick={() => setSelectedRowIds(new Set())}
-              className="text-amber-700 dark:text-amber-300 hover:underline font-bold text-xs px-1 cursor-pointer"
+              className="text-[#6555D9] dark:text-[#A599FF] hover:underline font-bold text-xs px-1 cursor-pointer"
             >
               Deselect All
             </button>
@@ -1610,10 +1615,10 @@ export const AdminMovements = ({
       )}
 
       {/* ── MOVEMENTS TABLE ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm border-collapse">
-            <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
+            <thead className="bg-gradient-to-r from-[#6555D9] to-[#3478E5] text-white font-bold uppercase text-[11px] tracking-wider">
               <tr>
                 <th className="py-3 px-3 w-10 text-center">
                   <input
@@ -1622,7 +1627,7 @@ export const AdminMovements = ({
                     title="Select All visible rows"
                     checked={isAllRowsSelected}
                     onChange={handleToggleSelectAllRows}
-                    className="w-4 h-4 rounded text-amber-500 border-slate-300 dark:border-slate-600 focus:ring-amber-500 cursor-pointer accent-amber-500"
+                    className="w-4 h-4 rounded text-[#6555D9] border-white/40 focus:ring-white cursor-pointer accent-white"
                   />
                 </th>
                 <th className="py-3 px-2 w-12 text-center">S.No</th>
@@ -1637,7 +1642,7 @@ export const AdminMovements = ({
                 <th className="py-3 px-4 text-right">Admin Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+            <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="py-12 text-center text-slate-400 text-xs">
@@ -1676,7 +1681,7 @@ export const AdminMovements = ({
         </div>
 
         {/* Pagination Toolbar */}
-        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="p-3.5 bg-slate-50 dark:bg-[#0F172A] border-t border-slate-200 dark:border-[#24324D] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div>
             Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredMovements.length)} of {filteredMovements.length} records
           </div>
@@ -1687,8 +1692,8 @@ export const AdminMovements = ({
               <CustomSelect
                 value={pageSize}
                 onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}
-                className="pl-2.5 pr-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold text-xs"
-                iconClassName="w-3.5 h-3.5 text-slate-400 dark:text-slate-500"
+                className="pl-2.5 pr-2 py-1 rounded-lg border border-slate-200 dark:border-[#24324D] bg-white dark:bg-[#1B2640] text-slate-800 dark:text-slate-200 font-bold text-xs"
+                iconClassName="w-3.5 h-3.5 text-slate-400 dark:text-slate-400"
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
@@ -1701,17 +1706,17 @@ export const AdminMovements = ({
               <button
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#1B2640] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="font-mono font-bold px-2 text-slate-800 dark:text-slate-200">
+              <span className="font-mono font-bold px-2.5 py-1 rounded-lg bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF]">
                 {currentPage} / {totalPages}
               </span>
               <button
                 onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#1B2640] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1774,7 +1779,7 @@ export const AdminMovements = ({
                   <th className="py-3 px-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+              <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
                 {isLoadingDeleted && deletedMovements.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="py-8 text-center text-slate-400 text-xs">

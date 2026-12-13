@@ -14,6 +14,7 @@ import {
   Users, 
   ShieldAlert,
   ChevronRight,
+  MapPin,
   Filter
 } from 'lucide-react';
 import { formatISTDisplayDate, getISTDateString, normalizeSiteName, reconstructArchivedMovements } from '../../utils/reportCalculator';
@@ -219,6 +220,7 @@ export const AdminOverview = memo(({
   const activeStatsKey = activeStatsDate ? `${activeStatsDate}:${locationFilter || 'ALL'}` : null;
   const [serverInsideStat, setServerInsideStat] = useState(null);
 
+  const movementsTriggerCount = movements.length;
   useEffect(() => {
     if (!activeStatsDate || typeof fetchDateInsideStats !== 'function') {
       setServerInsideStat(null);
@@ -226,18 +228,21 @@ export const AdminOverview = memo(({
     }
     let cancelled = false;
     const targetKey = `${activeStatsDate}:${locationFilter || 'ALL'}`;
-    fetchDateInsideStats(activeStatsDate, locationFilter || 'ALL').then((resStats) => {
-      if (cancelled) return;
-      if (resStats && typeof resStats.inside === 'number') {
-        setServerInsideStat({ key: targetKey, count: resStats.inside });
-      } else {
-        setServerInsideStat(prev => (prev?.key === targetKey ? null : prev));
-      }
-    });
+    const timer = setTimeout(() => {
+      fetchDateInsideStats(activeStatsDate, locationFilter || 'ALL').then((resStats) => {
+        if (cancelled) return;
+        if (resStats && typeof resStats.inside === 'number') {
+          setServerInsideStat({ key: targetKey, count: resStats.inside });
+        } else {
+          setServerInsideStat(prev => (prev?.key === targetKey ? null : prev));
+        }
+      });
+    }, 150);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [activeStatsDate, locationFilter, movements, fetchDateInsideStats]);
+  }, [activeStatsDate, locationFilter, movementsTriggerCount, fetchDateInsideStats]);
 
   // Single-pass computation for KPI stats, trip distribution, and team performance
   const { stats, tripDistribution, teamPerformance, overstayVehicles } = useMemo(() => {
@@ -274,12 +279,25 @@ export const AdminOverview = memo(({
     }
 
     // Date-filtered metrics
+    let siteACount = 0;
+    let siteBCount = 0;
+    let reconciledCompleted = 0;
+    let reconciledPending = 0;
     for (let i = 0; i < filteredMovements.length; i++) {
       const m = filteredMovements[i];
       if (m.entry_time) inEntries++;
       if (m.exit_time || m.status === 'OUT') outEntries++;
       if (m.entry_time && (m.exit_time || m.status === 'OUT')) completedVisits++;
-      if (isMovementPendingOut(m)) filteredPendingOut++;
+      if (isMovementPendingOut(m)) {
+        filteredPendingOut++;
+        reconciledPending++;
+      } else {
+        reconciledCompleted++;
+      }
+
+      const locNorm = normalizeSiteName(m.location);
+      if (locNorm === 'Site B') siteBCount++;
+      else siteACount++;
 
       const plate = getFastCompactPlate(m);
       if (plate) {
@@ -321,6 +339,8 @@ export const AdminOverview = memo(({
     });
 
     const dailyVehiclesCount = vehicleTripsMap.size;
+    const totalFiltered = filteredMovements.length;
+    const completionPct = totalFiltered > 0 ? Number(((reconciledCompleted / totalFiltered) * 100).toFixed(1)) : 0;
 
     return {
       stats: {
@@ -330,9 +350,14 @@ export const AdminOverview = memo(({
         outEntries,
         insideNow,
         pendingOut,
-        todayTrips: filteredMovements.length,
+        todayTrips: totalFiltered,
         multiTripVehiclesCount,
-        completedVisits
+        completedVisits,
+        reconciledCompleted,
+        reconciledPending,
+        completionPct,
+        siteACount,
+        siteBCount
       },
       tripDistribution: dist,
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
@@ -348,19 +373,19 @@ export const AdminOverview = memo(({
     <div className="space-y-6 animate-fadeIn">
       
       {/* ── TOP CONTROLS & FILTER BAR ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2 flex-wrap gap-y-1">
+          <h2 className="text-lg font-black text-[#344054] dark:text-slate-100 flex items-center space-x-2 flex-wrap gap-y-1">
             <span>Executive Operations Dashboard</span>
-            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
+            <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
               isInitialSyncPending
-                ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-800'
-                : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                ? 'bg-[#28A6C5]/15 text-[#1B849E] dark:text-[#5ED3F0] border-[#28A6C5]/35'
+                : 'bg-[#35A66F]/15 text-[#227D52] dark:text-[#5CE09E] border-[#35A66F]/35'
             }`}>
               {isInitialSyncPending ? 'Cached · Verifying Cloud...' : 'Live IST Sync'}
             </span>
             {showHistorySyncBadge && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 whitespace-nowrap shrink-0">
+              <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#D7A52E]/15 text-[#9E720E] dark:text-[#F4CE6A] border border-[#D7A52E]/35 whitespace-nowrap shrink-0">
                 Loading history{historyProgress?.total ? ` (${historyProgress.loaded}/${historyProgress.total})` : '...'}
               </span>
             )}
@@ -373,12 +398,12 @@ export const AdminOverview = memo(({
         {/* Date Range Presets Toolbar */}
         <div className="flex flex-wrap items-center gap-1.5 self-start lg:self-auto">
           {[
-            { id: 'TODAY', label: 'Today' },
-            { id: 'YESTERDAY', label: 'Yesterday' },
-            { id: '7_DAYS', label: 'Last 7 Days' },
-            { id: '30_DAYS', label: 'Last 30 Days' },
-            { id: 'THIS_MONTH', label: 'This Month' },
-            { id: 'ALL', label: 'All Dates' }
+            { id: 'TODAY', label: 'Today', color: '#6555D9' },
+            { id: 'YESTERDAY', label: 'Yesterday', color: '#3478E5' },
+            { id: '7_DAYS', label: 'Last 7 Days', color: '#12A89A' },
+            { id: '30_DAYS', label: 'Last 30 Days', color: '#35A66F' },
+            { id: 'THIS_MONTH', label: 'This Month', color: '#B44BC2' },
+            { id: 'ALL', label: 'All Dates', color: '#344054' }
           ].map(preset => (
             <button
               key={preset.id}
@@ -387,10 +412,11 @@ export const AdminOverview = memo(({
                 setDateRangePreset(preset.id);
                 onDateRangeChange?.(preset.id);
               }}
+              style={dateRangePreset === preset.id ? { backgroundColor: preset.color, color: '#FFFFFF' } : undefined}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                 dateRangePreset === preset.id
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  ? 'shadow-sm'
+                  : 'bg-[#F5F6FA] dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-[#24324D] hover:bg-slate-200/70 dark:hover:bg-[#24324D]'
               }`}
             >
               {preset.label}
@@ -402,15 +428,15 @@ export const AdminOverview = memo(({
             onClick={handleOpenCalendarPicker}
             className={`flex items-center rounded-xl px-2.5 py-1 transition border cursor-pointer select-none ${
               dateRangePreset === 'PARTICULAR_DATE'
-                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-sm ring-2 ring-emerald-500/20'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+                ? 'bg-[#6555D9] text-white border-[#6555D9] shadow-sm ring-2 ring-[#6555D9]/25'
+                : 'bg-[#F5F6FA] dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-[#24324D] hover:bg-slate-200/70 dark:hover:bg-[#24324D]'
             }`}
             title="Select date via calendar for Executive Operations Dashboard"
           >
             <Calendar className={`w-3.5 h-3.5 mr-1.5 shrink-0 ${
               dateRangePreset === 'PARTICULAR_DATE'
-                ? 'text-emerald-400 dark:text-emerald-600'
-                : 'text-slate-500 dark:text-slate-400'
+                ? 'text-white'
+                : 'text-[#28A6C5]'
             }`} />
             <span className="text-[11px] font-bold mr-1.5 whitespace-nowrap">
               Calendar:
@@ -429,7 +455,7 @@ export const AdminOverview = memo(({
               }}
               className={`bg-transparent text-xs font-bold outline-none cursor-pointer ${
                 dateRangePreset === 'PARTICULAR_DATE'
-                  ? 'text-white dark:text-slate-900 font-black'
+                  ? 'text-white font-black'
                   : 'text-slate-700 dark:text-slate-200'
               }`}
               title="Select date via calendar for Executive Operations Dashboard"
@@ -440,53 +466,56 @@ export const AdminOverview = memo(({
 
       {/* ── OPERATIONAL ALERT NOTICE IF LONG-STAY DETECTED ── */}
       {overstayVehicles.length > 0 && (
-        <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/60 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-pulse">
+        <div className="bg-[#E34B3F]/10 border border-[#E34B3F]/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#E34B3F] text-white flex items-center justify-center shrink-0 shadow-xs">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-black uppercase tracking-wider text-rose-800 dark:text-rose-300">
+              <h4 className="text-xs font-black uppercase tracking-wider text-[#C83428] dark:text-[#FF7B70]">
                 Yard Alert: {overstayVehicles.length} Vehicle(s) Inside for Over 4 Hours
               </h4>
-              <p className="text-[11px] text-rose-700/80 dark:text-rose-400 mt-0.5">
-                Plates: {overstayVehicles.map(m => m.plate_number).join(', ')} require checkout or inspection.
+              <p className="text-[11px] text-slate-700 dark:text-slate-300 mt-0.5">
+                Plates: <span className="font-mono font-bold">{overstayVehicles.map(m => m.plate_number).join(', ')}</span> require checkout or inspection.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onNavigateToMovements}
-            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
+            className="px-3.5 py-2 bg-[#E34B3F] hover:opacity-90 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer shadow-xs"
           >
             Manage in Movements
           </button>
         </div>
       )}
 
-      {/* ── 5 EXECUTIVE DASHBOARD KPI SUMMARY CARDS (Minimalistic & Non-Redundant) ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        
-        {/* KPI 1: TOTAL VEHICLES (Daily Unique Count for the selected date/period) */}
-        <div 
+      {/* ── 6 PRISM SPECTRUM EXECUTIVE KPI CARDS ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+
+        {/* KPI 1: TOTAL VEHICLES — Royal Violet (#6555D9) */}
+        <div
           onClick={() => {
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-700 transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          style={{ borderTop: '3px solid #6555D9' }}
+          className={`bg-gradient-to-b from-[#6555D9]/10 to-white dark:from-[#6555D9]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#5142C4] dark:text-[#A599FF]">
               Total Vehicles
             </span>
-            <TipperTruckIcon className="w-4 h-4 text-emerald-500" />
+            <span className="w-7 h-7 rounded-lg bg-[#6555D9] text-white flex items-center justify-center shadow-xs">
+              <TipperTruckIcon className="w-4 h-4" />
+            </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
             {stats.dailyVehiclesCount}
           </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
-            <span>Daily unique count</span>
-            <span className="text-emerald-600 font-bold">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+            <span>Unique count</span>
+            <span className="font-bold text-[#6555D9] dark:text-[#A599FF]">
               {dateRangePreset === 'TODAY'
                 ? 'Today'
                 : dateRangePreset === 'YESTERDAY'
@@ -501,118 +530,209 @@ export const AdminOverview = memo(({
                 ? 'This Month'
                 : dateRangePreset === 'ALL'
                 ? 'All Dates'
-                : 'Selected Date'}
+                : 'Selected'}
             </span>
           </div>
         </div>
 
-        {/* KPI 2: TOTAL TRIPS (All Gate Inward Movements Recorded) */}
-        <div 
-          onClick={() => {
-            onSelectFilter?.('ALL');
-            onNavigateToMovements?.();
-          }}
-          className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs hover:border-blue-300 dark:hover:border-blue-700 transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Total Trips
-            </span>
-            <Clock className="w-4 h-4 text-blue-500" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-blue-600 dark:text-blue-400">
-            {stats.todayTrips}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Total gate arrivals (IN)
-          </div>
-        </div>
-
-        {/* KPI 3: MULTIPLE-TRIP VEHICLES (2+ TRIPS) */}
-        <div 
-          onClick={() => {
-            onSelectFilter?.('MULTI_TRIP');
-            onNavigateToMovements?.();
-          }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
-            activeFilter === 'MULTI_TRIP' 
-              ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-50/20 dark:bg-purple-950/20' 
-              : 'border-slate-200 dark:border-slate-800 hover:border-purple-300 dark:hover:border-purple-700'
-          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              2+ Trips Vehicles
-            </span>
-            <RotateCcw className="w-4 h-4 text-purple-500" />
-          </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-purple-600 dark:text-purple-400">
-            {stats.multiTripVehiclesCount}
-          </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-            Vehicles on 2nd or more trip
-          </div>
-        </div>
-
-        {/* KPI 4: VEHICLES CURRENTLY INSIDE (AWAITING EXIT / PENDING OUT) */}
-        <div 
+        {/* KPI 2: INSIDE NOW — Teal (#12A89A) */}
+        <div
           onClick={() => {
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
-            activeFilter === 'INSIDE' 
-              ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20' 
-              : 'border-slate-200 dark:border-slate-800 hover:border-emerald-400 dark:hover:border-emerald-600'
+          style={{ borderTop: '3px solid #12A89A' }}
+          className={`bg-gradient-to-b from-[#12A89A]/10 to-white dark:from-[#12A89A]/15 dark:to-[#131C31] border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
+            activeFilter === 'INSIDE'
+              ? 'border-[#12A89A] ring-2 ring-[#12A89A]/40'
+              : 'border-slate-200 dark:border-[#24324D]'
           } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#0C857A] dark:text-[#4AD8CA]">
               Inside Now
             </span>
-            <span className="flex items-center space-x-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="w-7 h-7 rounded-lg bg-[#12A89A] text-white flex items-center justify-center shadow-xs">
+              <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400">
+          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
             {stats.insideNow}
           </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Awaiting exit</span>
             {stats.insideNow > 0 && (
-              <span className="text-amber-500 font-bold font-mono">Pending OUT</span>
+              <span className="text-[#D7A52E] dark:text-[#F4CE6A] font-bold font-mono">Active IN</span>
             )}
           </div>
         </div>
 
-        {/* KPI 5: COMPLETED VISITS (GATE DEPARTURES CLEARED / OUT) */}
-        <div 
+        {/* KPI 3: COMPLETED TRIPS — Emerald (#35A66F) */}
+        <div
           onClick={() => {
             onSelectFilter?.('COMPLETED');
             onNavigateToMovements?.();
           }}
-          className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
+          style={{ borderTop: '3px solid #35A66F' }}
+          className={`bg-gradient-to-b from-[#35A66F]/10 to-white dark:from-[#35A66F]/15 dark:to-[#131C31] border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
             activeFilter === 'COMPLETED'
-              ? 'border-teal-500 ring-2 ring-teal-500/40 bg-teal-50/20 dark:bg-teal-950/20'
-              : 'border-slate-200 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-700'
+              ? 'border-[#35A66F] ring-2 ring-[#35A66F]/40'
+              : 'border-slate-200 dark:border-[#24324D]'
           } ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
         >
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Completed Visits
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#227D52] dark:text-[#5CE09E]">
+              Completed Trips
             </span>
-            <CheckCircle2 className="w-4 h-4 text-teal-500" />
+            <span className="w-7 h-7 rounded-lg bg-[#35A66F] text-white flex items-center justify-center shadow-xs">
+              <CheckCircle2 className="w-4 h-4" />
+            </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-teal-600 dark:text-teal-400">
+          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
             {stats.completedVisits}
           </div>
-          <div className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 flex items-center justify-between">
-            <span>Gate departures cleared</span>
-            <span className="text-teal-600 font-bold font-mono">OUT</span>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+            <span>Cleared OUT</span>
+            <span className="text-[#35A66F] dark:text-[#5CE09E] font-bold font-mono">{stats.completionPct}%</span>
           </div>
         </div>
 
+        {/* KPI 4: PENDING OUT — Golden Yellow (#D7A52E) */}
+        <div
+          onClick={() => {
+            onSelectFilter?.('INSIDE');
+            onNavigateToMovements?.();
+          }}
+          style={{ borderTop: '3px solid #D7A52E' }}
+          className={`bg-gradient-to-b from-[#D7A52E]/12 to-white dark:from-[#D7A52E]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#9E720E] dark:text-[#F4CE6A]">
+              Pending OUT
+            </span>
+            <span className="w-7 h-7 rounded-lg bg-[#D7A52E] text-white flex items-center justify-center shadow-xs">
+              <Clock className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
+            {stats.pendingOut}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+            <span>Open movements</span>
+            <span className="text-[#9E720E] dark:text-[#F4CE6A] font-bold font-mono">Queue</span>
+          </div>
+        </div>
+
+        {/* KPI 5: TOTAL TRIPS — Royal Blue (#3478E5) */}
+        <div
+          onClick={() => {
+            onSelectFilter?.('ALL');
+            onNavigateToMovements?.();
+          }}
+          style={{ borderTop: '3px solid #3478E5' }}
+          className={`bg-gradient-to-b from-[#3478E5]/10 to-white dark:from-[#3478E5]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onNavigateToMovements ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#235FC2] dark:text-[#7AB0FF]">
+              Total Trips
+            </span>
+            <span className="w-7 h-7 rounded-lg bg-[#3478E5] text-white flex items-center justify-center shadow-xs">
+              <TrendingUp className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
+            {stats.todayTrips}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+            <span>Gate arrivals (IN)</span>
+            <span className="text-[#3478E5] dark:text-[#7AB0FF] font-bold font-mono">{stats.multiTripVehiclesCount} 2+</span>
+          </div>
+        </div>
+
+        {/* KPI 6: SITE-WISE ACTIVITY — Rose Pink (#E65372) */}
+        <div
+          onClick={() => {
+            onSelectFilter?.('MULTI_TRIP');
+            onNavigateToMovements?.();
+          }}
+          style={{ borderTop: '3px solid #E65372' }}
+          className={`bg-gradient-to-b from-[#E65372]/10 to-white dark:from-[#E65372]/15 dark:to-[#131C31] border rounded-2xl p-4 shadow-xs transition kpi-card-hover ${
+            activeFilter === 'MULTI_TRIP'
+              ? 'border-[#E65372] ring-2 ring-[#E65372]/40'
+              : 'border-slate-200 dark:border-[#24324D]'
+          } ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+        >
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[11px] font-black uppercase tracking-wider text-[#C83656] dark:text-[#FF859E]">
+              Site Activity
+            </span>
+            <span className="w-7 h-7 rounded-lg bg-[#E65372] text-white flex items-center justify-center shadow-xs">
+              <MapPin className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="text-xl sm:text-2xl font-black font-mono text-[#344054] dark:text-slate-100">
+            {stats.siteACount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteBCount}
+          </div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+            <span>Site A · Site B</span>
+            <span className="text-[#E65372] dark:text-[#FF859E] font-bold font-mono">{stats.multiTripVehiclesCount} Multi</span>
+          </div>
+        </div>
+
+      </div>
+
+      {/* ── RECONCILED TOTAL TRIP PROGRESS BAR (Completed + Pending = Total) ── */}
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100">
+              Total Trip Progress
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Completed + Pending reconciles strictly with Total Trips ({stats.reconciledCompleted} + {stats.reconciledPending} = {stats.todayTrips})
+            </p>
+          </div>
+          <span className="px-3 py-1 rounded-full text-xs font-mono font-black bg-[#35A66F] text-white shadow-xs">
+            {stats.completionPct}% Completed
+          </span>
+        </div>
+
+        <div className="w-full h-4 rounded-full overflow-hidden flex p-0.5 bg-slate-200/80 dark:bg-[#24324D]">
+          {stats.todayTrips > 0 ? (
+            <>
+              {stats.reconciledCompleted > 0 && (
+                <div
+                  className="h-full prism-progress-completed transition-all duration-500 rounded-l-full"
+                  style={{ width: `${(stats.reconciledCompleted / stats.todayTrips) * 100}%` }}
+                  title={`Completed Trips: ${stats.reconciledCompleted}`}
+                />
+              )}
+              {stats.reconciledPending > 0 && (
+                <div
+                  className={`h-full bg-[#D7A52E] transition-all duration-500 ${stats.reconciledCompleted === 0 ? 'rounded-l-full' : ''} rounded-r-full`}
+                  style={{ width: `${(stats.reconciledPending / stats.todayTrips) * 100}%` }}
+                  title={`Pending OUT: ${stats.reconciledPending}`}
+                />
+              )}
+            </>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center space-x-1.5 font-bold text-[#227D52] dark:text-[#5CE09E]">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#35A66F]" />
+              <span>Completed: {stats.reconciledCompleted}</span>
+            </span>
+            <span className="inline-flex items-center space-x-1.5 font-bold text-[#9E720E] dark:text-[#F4CE6A]">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#D7A52E]" />
+              <span>Pending: {stats.reconciledPending}</span>
+            </span>
+          </div>
+          <span className="font-bold text-[#235FC2] dark:text-[#7AB0FF]">
+            Total Trips: {stats.todayTrips}
+          </span>
+        </div>
       </div>
 
       {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
@@ -650,14 +770,14 @@ export const AdminOverview = memo(({
 
           {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
           {(!hideTripFrequency || !hideShiftDuty) && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
+            <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs flex flex-col justify-between">
               <div>
                 {!hideTripFrequency && (
                   <div className="pb-4">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#24324D]">
                       <div>
-                        <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-                          <BarChart3 className="w-4 h-4 text-purple-500" />
+                        <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
+                          <BarChart3 className="w-4 h-4 text-[#B44BC2]" />
                           <span>Trip Frequency Breakdown</span>
                         </h3>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -667,111 +787,88 @@ export const AdminOverview = memo(({
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-                      <div 
-                        onClick={() => {
-                          onSelectTripBucket?.(1);
-                          onNavigateToMovements?.();
-                        }}
-                        className={`p-3 rounded-xl border text-center transition ${
-                          selectedTripFilter === 1
-                            ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-100 dark:bg-blue-900/40'
-                            : 'border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/40 hover:border-blue-400'
-                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                      >
-                        <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
-                        <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
-                        <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
-                      </div>
-
-                      <div 
-                        onClick={() => {
-                          onSelectTripBucket?.(2);
-                          onNavigateToMovements?.();
-                        }}
-                        className={`p-3 rounded-xl border text-center transition ${
-                          selectedTripFilter === 2
-                            ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-100 dark:bg-purple-900/40'
-                            : 'border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/40 hover:border-purple-400'
-                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                      >
-                        <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
-                        <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
-                        <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
-                      </div>
-
-                      <div 
-                        onClick={() => {
-                          onSelectTripBucket?.(3);
-                          onNavigateToMovements?.();
-                        }}
-                        className={`p-3 rounded-xl border text-center transition ${
-                          selectedTripFilter === 3
-                            ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-100 dark:bg-emerald-900/40'
-                            : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-400'
-                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                      >
-                        <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
-                        <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
-                        <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
-                      </div>
-
-                      <div 
-                        onClick={() => {
-                          onSelectTripBucket?.('4_PLUS');
-                          onNavigateToMovements?.();
-                        }}
-                        className={`p-3 rounded-xl border text-center transition ${
-                          selectedTripFilter === '4_PLUS'
-                            ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-900/40'
-                            : 'border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 hover:border-amber-400'
-                        } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                      >
-                        <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
-                        <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
-                        <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
-                      </div>
+                      {[
+                        { bucket: 1, label: '1st Trip', count: tripDistribution[1], color: '#F07835' },
+                        { bucket: 2, label: '2nd Trip', count: tripDistribution[2], color: '#3478E5' },
+                        { bucket: 3, label: '3rd Trip', count: tripDistribution[3], color: '#B44BC2' },
+                        { bucket: '4_PLUS', label: '4+ Trips', count: tripDistribution['4+'], color: '#E65372' }
+                      ].map(t => {
+                        const isSelected = selectedTripFilter === t.bucket;
+                        const pct = stats.dailyVehiclesCount > 0 ? Math.round((t.count / stats.dailyVehiclesCount) * 100) : 0;
+                        return (
+                          <div
+                            key={String(t.bucket)}
+                            onClick={() => {
+                              onSelectTripBucket?.(t.bucket);
+                              onNavigateToMovements?.();
+                            }}
+                            style={{
+                              backgroundColor: `${t.color}14`,
+                              borderColor: isSelected ? t.color : `${t.color}44`
+                            }}
+                            className={`p-3 rounded-xl border text-center transition ${
+                              isSelected ? 'ring-2 shadow-sm' : ''
+                            } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                          >
+                            <div className="text-[10px] font-black uppercase" style={{ color: t.color }}>{t.label}</div>
+                            <div className="text-2xl font-black font-mono text-[#344054] dark:text-slate-100 mt-1">{t.count}</div>
+                            <div className="w-full h-1.5 rounded-full bg-white/70 dark:bg-[#24324D] mt-2 overflow-hidden">
+                              <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: t.color }} />
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-mono">{pct}% share</div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
                 {/* Shift Duty Team Breakdown */}
                 {!hideShiftDuty && (
-                  <div className={!hideTripFrequency ? "pt-4 border-t border-slate-100 dark:border-slate-800" : ""}>
+                  <div className={!hideTripFrequency ? "pt-4 border-t border-slate-100 dark:border-[#24324D]" : ""}>
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center space-x-1.5">
-                      <Users className="w-3.5 h-3.5 text-amber-500" />
+                      <Users className="w-3.5 h-3.5 text-[#6555D9]" />
                       <span>Shift Duty Performance ({filteredMovements.length} trips)</span>
                     </h4>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {teamPerformance.map(t => (
-                        <div 
-                          key={t.name}
-                          onClick={() => {
-                            onSelectTeam?.(t.name);
-                            onNavigateToMovements?.();
-                          }}
-                          className={`p-2.5 rounded-xl border transition ${
-                            teamFilter === t.name 
-                              ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-50/20 dark:bg-amber-950/20' 
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
-                          } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                        >
-                          <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
-                          <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">{t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span></div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
-                        </div>
-                      ))}
+                      {teamPerformance.map((t, idx) => {
+                        const teamColors = ['#6555D9', '#3478E5', '#12A89A', '#F07835'];
+                        const tCol = teamColors[idx % teamColors.length];
+                        const isSel = teamFilter === t.name;
+                        return (
+                          <div
+                            key={t.name}
+                            onClick={() => {
+                              onSelectTeam?.(t.name);
+                              onNavigateToMovements?.();
+                            }}
+                            style={isSel ? { borderColor: tCol, backgroundColor: `${tCol}18` } : undefined}
+                            className={`p-2.5 rounded-xl border transition ${
+                              isSel
+                                ? 'ring-2 shadow-xs'
+                                : 'border-slate-200 dark:border-[#24324D] bg-[#F5F6FA] dark:bg-[#1B2640] hover:border-slate-300 dark:hover:border-slate-600'
+                            } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
+                          >
+                            <div className="text-[11px] font-bold text-[#344054] dark:text-slate-100 truncate">{t.name}</div>
+                            <div className="text-base font-black font-mono mt-0.5" style={{ color: tCol }}>
+                              {t.trips} <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">trips</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                <span className="text-slate-500">Ready to inspect or export all movement rows?</span>
+              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#24324D] flex items-center justify-between text-xs">
+                <span className="text-slate-500 dark:text-slate-400">Ready to inspect or export all movement rows?</span>
                 <button
                   type="button"
                   onClick={onNavigateToMovements}
-                  className="font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center space-x-1 cursor-pointer"
+                  className="font-bold text-[#6555D9] dark:text-[#A599FF] hover:underline flex items-center space-x-1 cursor-pointer"
                 >
                   <span>Go to Gate Movements</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -795,13 +892,13 @@ export const AdminOverview = memo(({
 });
 
 const THROUGHPUT_BAR_COLORS = [
-  'bg-blue-500',    // Day 1 (Blue)
-  'bg-violet-500',  // Day 2 (Violet)
-  'bg-amber-500',   // Day 3 (Amber)
-  'bg-emerald-500', // Day 4 (Emerald)
-  'bg-cyan-500',    // Day 5 (Cyan)
-  'bg-rose-500',    // Day 6 (Rose)
-  'bg-indigo-500'   // Day 7 (Indigo)
+  '#6555D9', // Monday — Royal Violet
+  '#3478E5', // Tuesday — Royal Blue
+  '#12A89A', // Wednesday — Teal
+  '#35A66F', // Thursday — Emerald
+  '#D7A52E', // Friday — Golden Yellow
+  '#E65372', // Saturday — Rose Pink
+  '#A0A6B0'  // Sunday — Grey (excluded)
 ];
 
 const IST_WEEKDAY_FMT = new Intl.DateTimeFormat('en-US', {
@@ -973,11 +1070,11 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
   }, [trend7Days]);
 
   return (
-    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
-      <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+    <div className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
+      <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-[#24324D]">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-            <TrendingUp className="w-4 h-4 text-amber-500" />
+          <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
+            <TrendingUp className="w-4 h-4 text-[#6555D9]" />
             <span>7-Day Throughput Trend</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -985,87 +1082,73 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
           </p>
         </div>
         <div className="text-right shrink-0">
-          <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200 block">
+          <span className="text-xs font-mono font-bold text-[#6555D9] dark:text-[#A599FF] block">
             Total: {weeklyTotals.trips} trips
           </span>
           <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{weeklyTotals.completed}</span> done ·{' '}
-            <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{weeklyTotals.pending}</span> pending
+            <span className="text-[#35A66F] dark:text-[#5CE09E] font-semibold">{weeklyTotals.completed}</span> done ·{' '}
+            <span className="text-[#D7A52E] dark:text-[#F4CE6A] font-semibold">{weeklyTotals.pending}</span> pending
           </span>
         </div>
       </div>
 
       {/* Compact Color Legend */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
-        <span className="inline-flex items-center space-x-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0" />
-          <span className="font-medium">Completed Trips</span>
-        </span>
-        <span className="inline-flex items-center space-x-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-gradient-to-r from-blue-500 to-purple-500 inline-block shrink-0" />
-          <span className="font-medium">Pending Trips</span>
-        </span>
-        <span className="inline-flex items-center space-x-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 inline-block shrink-0" />
-          <span className="font-medium">Unused Capacity</span>
-        </span>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#35A66F] inline-block shrink-0" />
+            <span className="font-medium">Completed</span>
+          </span>
+          <span className="inline-flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#D7A52E] inline-block shrink-0" />
+            <span className="font-medium">Pending OUT</span>
+          </span>
+          <span className="inline-flex items-center space-x-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#A0A6B0] inline-block shrink-0" />
+            <span className="font-medium">Sun Excluded</span>
+          </span>
+        </div>
       </div>
 
-      <div className="mt-3.5 space-y-3">
+      <div className="mt-3.5 space-y-2.5">
         {trend7Days.map((d) => {
           const isSelected = selectedDate === d.dateStr;
+          const dayColor = d.barColorClass;
           return (
             <button
               key={d.dateStr}
               type="button"
               onClick={() => onSelectDate?.(d.dateStr)}
-              className={`w-full text-left space-y-1.5 rounded-xl px-2.5 py-1.5 -mx-2.5 transition group ${
-                onSelectDate ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.99]' : ''
-              } ${
-                isSelected ? 'bg-amber-50/70 dark:bg-amber-950/20 ring-1 ring-amber-400/50' : ''
-              }`}
+              style={isSelected ? { backgroundColor: `${dayColor}16`, borderColor: `${dayColor}66` } : undefined}
+              className={`w-full text-left space-y-1.5 rounded-xl px-3 py-2 border border-transparent transition group ${
+                onSelectDate ? 'cursor-pointer hover:bg-[#F5F6FA] dark:hover:bg-[#1B2640] active:scale-[0.99]' : ''
+              } ${isSelected ? 'shadow-xs' : ''}`}
               title={`${d.label}: ${d.trips} Total Trips (${d.completed} Completed | ${d.pending} Pending) · ${d.uniqueLorries} Unique Lorries`}
             >
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs font-medium">
-                <span className={`font-semibold transition-colors ${
-                  isSelected
-                    ? 'text-amber-700 dark:text-amber-300 font-bold'
-                    : 'text-slate-700 dark:text-slate-300 group-hover:text-amber-600 dark:group-hover:text-amber-400'
-                }`}>
-                  {d.label}
+                <span className="inline-flex items-center space-x-2 font-bold text-[#344054] dark:text-slate-100">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: dayColor }} />
+                  <span>{d.label}</span>
                 </span>
-                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                <span className="font-mono font-bold text-[#344054] dark:text-slate-100" style={{ color: d.trips > 0 ? dayColor : undefined }}>
                   {d.trips} Total Trips
                 </span>
               </div>
 
-              <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden flex">
+              <div className="w-full bg-slate-200/70 dark:bg-[#24324D] h-2.5 rounded-full overflow-hidden flex">
                 {d.totalBarPct > 0 && (
                   <div
                     className="h-full rounded-full overflow-hidden flex transition-all duration-500 ease-out"
-                    style={{ width: `${d.totalBarPct}%` }}
-                  >
-                    {d.completedPctOfFilled > 0 && (
-                      <div
-                        className="bg-emerald-500 h-full transition-all duration-500 ease-out"
-                        style={{ width: `${d.completedPctOfFilled}%` }}
-                      />
-                    )}
-                    {d.pendingPctOfFilled > 0 && (
-                      <div
-                        className="bg-gradient-to-r from-blue-500 to-purple-500 h-full transition-all duration-500 ease-out"
-                        style={{ width: `${d.pendingPctOfFilled}%` }}
-                      />
-                    )}
-                  </div>
+                    style={{ width: `${d.totalBarPct}%`, backgroundColor: dayColor }}
+                  />
                 )}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
                 <span className="font-mono">
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{d.completed} Completed</span>
+                  <span className="text-[#227D52] dark:text-[#5CE09E] font-semibold">{d.completed} Completed</span>
                   <span className="text-slate-300 dark:text-slate-600 mx-1.5">|</span>
-                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">{d.pending} Pending</span>
+                  <span className="text-[#9E720E] dark:text-[#F4CE6A] font-semibold">{d.pending} Pending</span>
                 </span>
                 <span className="text-slate-500 dark:text-slate-400 font-mono">
                   {d.uniqueLorries} {d.uniqueLorries === 1 ? 'Unique Lorry' : 'Unique Lorries'}
@@ -1103,12 +1186,14 @@ export const TripFrequencyBreakdown = memo(({
     return counts;
   }, [movements]);
 
+  const totalVehiclesDist = tripDistribution[1] + tripDistribution[2] + tripDistribution[3] + tripDistribution['4+'];
+
   return (
-    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+    <div className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
+      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#24324D]">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-            <BarChart3 className="w-4 h-4 text-purple-500" />
+          <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
+            <BarChart3 className="w-4 h-4 text-[#B44BC2]" />
             <span>Trip Frequency Breakdown</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1117,58 +1202,43 @@ export const TripFrequencyBreakdown = memo(({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-4">
-        <div 
-          onClick={() => onSelectTripBucket?.(selectedTripFilter === 1 ? 'ALL' : 1)}
-          className={`p-3 rounded-xl border text-center transition ${
-            selectedTripFilter === 1
-              ? 'border-blue-500 ring-2 ring-blue-500/40 bg-blue-100 dark:bg-blue-900/40'
-              : 'border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/40 hover:border-blue-400'
-          } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-        >
-          <div className="text-[10px] font-bold uppercase text-blue-600 dark:text-blue-400">1st Trip Only</div>
-          <div className="text-2xl font-black font-mono text-blue-700 dark:text-blue-300 mt-1">{tripDistribution[1]}</div>
-          <div className="text-[10px] text-blue-500 mt-0.5">Vehicles</div>
-        </div>
-
-        <div 
-          onClick={() => onSelectTripBucket?.(selectedTripFilter === 2 ? 'ALL' : 2)}
-          className={`p-3 rounded-xl border text-center transition ${
-            selectedTripFilter === 2
-              ? 'border-purple-500 ring-2 ring-purple-500/40 bg-purple-100 dark:bg-purple-900/40'
-              : 'border-purple-200 dark:border-purple-900/50 bg-purple-50 dark:bg-purple-950/40 hover:border-purple-400'
-          } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-        >
-          <div className="text-[10px] font-bold uppercase text-purple-600 dark:text-purple-400">2nd Trip</div>
-          <div className="text-2xl font-black font-mono text-purple-700 dark:text-purple-300 mt-1">{tripDistribution[2]}</div>
-          <div className="text-[10px] text-purple-500 mt-0.5">Vehicles</div>
-        </div>
-
-        <div 
-          onClick={() => onSelectTripBucket?.(selectedTripFilter === 3 ? 'ALL' : 3)}
-          className={`p-3 rounded-xl border text-center transition ${
-            selectedTripFilter === 3
-              ? 'border-emerald-500 ring-2 ring-emerald-500/40 bg-emerald-100 dark:bg-emerald-900/40'
-              : 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-400'
-          } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-        >
-          <div className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">3rd Trip</div>
-          <div className="text-2xl font-black font-mono text-emerald-700 dark:text-emerald-300 mt-1">{tripDistribution[3]}</div>
-          <div className="text-[10px] text-emerald-500 mt-0.5">Vehicles</div>
-        </div>
-
-        <div 
-          onClick={() => onSelectTripBucket?.(selectedTripFilter === '4_PLUS' ? 'ALL' : '4_PLUS')}
-          className={`p-3 rounded-xl border text-center transition ${
-            selectedTripFilter === '4_PLUS'
-              ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-900/40'
-              : 'border-amber-200 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/40 hover:border-amber-400'
-          } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-        >
-          <div className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">4+ Trips</div>
-          <div className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1">{tripDistribution['4+']}</div>
-          <div className="text-[10px] text-amber-500 mt-0.5">Vehicles</div>
-        </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
+        {[
+          { bucket: 1, label: '1st Trip', count: tripDistribution[1], color: '#F07835', grad: 'linear-gradient(135deg, rgba(240,120,53,0.22) 0%, rgba(240,120,53,0.06) 100%)' },
+          { bucket: 2, label: '2nd Trip', count: tripDistribution[2], color: '#3478E5', grad: 'linear-gradient(135deg, rgba(52,120,229,0.22) 0%, rgba(52,120,229,0.06) 100%)' },
+          { bucket: 3, label: '3rd Trip', count: tripDistribution[3], color: '#B44BC2', grad: 'linear-gradient(135deg, rgba(180,75,194,0.22) 0%, rgba(180,75,194,0.06) 100%)' },
+          { bucket: '4_PLUS', label: '4+ Trips', count: tripDistribution['4+'], color: '#E65372', grad: 'linear-gradient(135deg, rgba(230,83,114,0.22) 0%, rgba(230,83,114,0.06) 100%)' }
+        ].map(t => {
+          const isSelected = selectedTripFilter === t.bucket;
+          const pct = totalVehiclesDist > 0 ? Math.round((t.count / totalVehiclesDist) * 100) : 0;
+          return (
+            <div
+              key={String(t.bucket)}
+              onClick={() => onSelectTripBucket?.(isSelected ? 'ALL' : t.bucket)}
+              style={{
+                background: t.grad,
+                borderColor: isSelected ? t.color : `${t.color}66`,
+                boxShadow: isSelected ? `0 8px 20px -6px ${t.color}55` : undefined
+              }}
+              className={`relative overflow-hidden p-3.5 rounded-2xl border text-center transition-all ${
+                isSelected ? 'ring-2 scale-[1.02]' : ''
+              } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.03] hover:shadow-md' : ''}`}
+            >
+              <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: t.color }} />
+              <div
+                className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-2xs"
+                style={{ backgroundColor: t.color }}
+              >
+                {t.label}
+              </div>
+              <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1.5">{t.count}</div>
+              <div className="w-full h-2 rounded-full bg-slate-200/80 dark:bg-[#0B1120]/70 mt-2 overflow-hidden">
+                <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(pct, t.count > 0 ? 6 : 0)}%`, backgroundColor: t.color }} />
+              </div>
+              <div className="text-[10px] font-bold font-mono mt-1" style={{ color: t.color }}>{pct}% share</div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -1205,11 +1275,11 @@ export const ShiftDutyPerformance = memo(({
   }, [movements, teams]);
 
   return (
-    <div className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs ${className}`}>
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+    <div className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
+      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#24324D]">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-2">
-            <Users className="w-4 h-4 text-amber-500" />
+          <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
+            <Users className="w-4 h-4 text-[#6555D9]" />
             <span>Shift Duty Performance</span>
           </h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
@@ -1220,7 +1290,7 @@ export const ShiftDutyPerformance = memo(({
           <button
             type="button"
             onClick={() => onSelectTeam?.('ALL')}
-            className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 hover:bg-amber-200 transition cursor-pointer"
+            className="text-[10px] font-bold px-2.5 py-1 rounded-lg bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] hover:opacity-80 transition cursor-pointer"
           >
             Reset
           </button>
@@ -1228,7 +1298,9 @@ export const ShiftDutyPerformance = memo(({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 mt-4">
-        {teamPerformance.map(t => {
+        {teamPerformance.map((t, idx) => {
+          const teamColors = ['#6555D9', '#3478E5', '#12A89A', '#F07835'];
+          const tCol = teamColors[idx % teamColors.length];
           const isSelected = teamFilter === t.name;
           return (
             <div 
@@ -1236,17 +1308,18 @@ export const ShiftDutyPerformance = memo(({
               onClick={() => {
                 onSelectTeam?.(isSelected ? 'ALL' : t.name);
               }}
+              style={isSelected ? { borderColor: tCol, backgroundColor: `${tCol}18` } : undefined}
               className={`p-2.5 rounded-xl border transition ${
                 isSelected 
-                  ? 'border-amber-500 ring-2 ring-amber-500/40 bg-amber-100 dark:bg-amber-950/40' 
-                  : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                  ? 'ring-2 shadow-xs' 
+                  : 'border-slate-200 dark:border-[#24324D] bg-[#F5F6FA] dark:bg-[#1B2640] hover:border-slate-300 dark:hover:border-slate-600'
               } ${onSelectTeam ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
             >
-              <div className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{t.name}</div>
-              <div className="text-base font-black font-mono text-amber-600 dark:text-amber-400 mt-0.5">
-                {t.trips} <span className="text-[10px] font-normal text-slate-500">trips</span>
+              <div className="text-[11px] font-bold text-[#344054] dark:text-slate-100 truncate">{t.name}</div>
+              <div className="text-base font-black font-mono mt-0.5" style={{ color: tCol }}>
+                {t.trips} <span className="text-[10px] font-normal text-slate-500 dark:text-slate-400">trips</span>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
+              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{t.plates.size} unique vehicles</div>
             </div>
           );
         })}

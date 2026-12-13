@@ -14,12 +14,13 @@ import {
   getTripOrdinal,
   extractTrailingDigits,
   buildKnownVehiclesList,
-  findMatchingVehicleByLastDigits
+  findMatchingVehicleByLastDigits,
+  getLast4VehicleSuggestions
 } from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
-  Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2
+  Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2, RotateCcw
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
@@ -44,17 +45,29 @@ const getCanonicalTeamName = (mov) => {
   return t || 'Team 1';
 };
 
+const IST_TIME_ONLY_FORMATTER = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: true
+});
+
+const IST_DATETIME_LOCAL_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false
+});
+
 const formatISTTimeOnly = (isoString) => {
   if (!isoString) return '';
   try {
     const dt = new Date(isoString);
     if (isNaN(dt.getTime())) return '';
-    return new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    }).format(dt).toUpperCase();
+    return IST_TIME_ONLY_FORMATTER.format(dt).toUpperCase();
   } catch {
     return '';
   }
@@ -71,6 +84,28 @@ const formatStaffTime = (isoString, todayIST = '', istDate = '', includeDate = f
   } catch {
     return '';
   }
+};
+
+const toISTDateTimeLocal = (isoString) => {
+  if (!isoString) return '';
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return '';
+    const parts = IST_DATETIME_LOCAL_FORMATTER.formatToParts(d);
+    const get = (type) => parts.find(p => p.type === type)?.value || '';
+    let hh = get('hour');
+    if (hh === '24') hh = '00';
+    return `${get('year')}-${get('month')}-${get('day')}T${hh}:${get('minute')}`;
+  } catch {
+    return '';
+  }
+};
+
+const istDateTimeLocalToIso = (localStr) => {
+  if (!localStr || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(localStr)) return null;
+  const normalized = localStr.length === 16 ? `${localStr}:00` : localStr.slice(0, 19);
+  const d = new Date(`${normalized}+05:30`);
+  return isNaN(d.getTime()) ? null : d.toISOString();
 };
 
 const getMovementMsFast = (m, isExit = false) => {
@@ -109,7 +144,9 @@ const StaffRecordRow = React.memo(({
   onCustomTeamInputChange,
   onDirectRecordOut,
   canEditLimited = false,
-  onStartStaffEdit
+  onStartStaffEdit,
+  canRevokeOut = false,
+  onRequestRevertOut
 }) => {
   const isPending = mov.status === 'IN' && mov.is_active_inside;
   const entryIst = mov._istDate || (mov.entry_time ? getISTDateString(mov.entry_time) : '');
@@ -124,8 +161,8 @@ const StaffRecordRow = React.memo(({
 
   return (
     <tr
-      className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition ${
-        isPending ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+      className={`hover:bg-slate-50/90 dark:hover:bg-[#1B2640]/80 transition ${
+        isPending ? 'bg-[#12A89A]/6 dark:bg-[#12A89A]/10' : ''
       }`}
     >
       {/* 1. S.No */}
@@ -140,10 +177,10 @@ const StaffRecordRow = React.memo(({
           <span className={getTripBadgeStyle(tripNumber)}>{tripLabel}</span>
         </div>
         <div className="mt-0.5 flex items-center gap-1.5">
-          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded ${
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
             siteName === 'Site B'
-              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
+              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
           }`}>
             {siteName}
           </span>
@@ -151,7 +188,7 @@ const StaffRecordRow = React.memo(({
             <button
               type="button"
               onClick={() => onStartStaffEdit(mov)}
-              className="inline-flex items-center gap-1 text-[10px] font-sans font-bold px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 transition cursor-pointer"
+              className="inline-flex items-center gap-1 text-[10px] font-sans font-bold px-1.5 py-0.5 rounded bg-[#6555D9]/10 hover:bg-[#6555D9]/20 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/25 transition cursor-pointer"
               title={`Edit Site or Vehicle Number for ${mov.plate_number}`}
               aria-label={`Edit Site or Vehicle Number for ${mov.plate_number}`}
             >
@@ -169,7 +206,7 @@ const StaffRecordRow = React.memo(({
             type="button"
             onClick={() => onDirectRecordOut(mov)}
             disabled={isSubmitting}
-            className="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
+            className="px-3 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
             title={`Record Quick OUT for ${mov.plate_number} (${siteName})`}
           >
             {isExiting ? (
@@ -182,25 +219,40 @@ const StaffRecordRow = React.memo(({
             )}
           </button>
         ) : (
-          <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-            OUT Done
-          </span>
+          <div className="inline-flex items-center justify-center gap-1.5">
+            <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#35A66F]/12 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/25">
+              OUT Done
+            </span>
+            {canRevokeOut && (
+              <button
+                type="button"
+                onClick={() => onRequestRevertOut?.(mov)}
+                disabled={isSubmitting}
+                className="px-2 py-0.5 rounded-md bg-[#D7A52E]/12 hover:bg-[#D7A52E]/25 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/40 text-[10px] font-black transition cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                title={`Revoke accidental OUT for ${mov.plate_number} (${siteName})`}
+                aria-label={`Revoke OUT for ${mov.plate_number}`}
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+                <span>Revoke</span>
+              </button>
+            )}
+          </div>
         )}
       </td>
 
       {/* 4. IN Time */}
-      <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+      <td className="py-3.5 px-3 sm:px-4 font-mono font-bold text-[#D15B1B] dark:text-[#FF9B62] whitespace-nowrap">
         {inTimeStr}
       </td>
 
       {/* 5. OUT Time */}
       <td className="py-3.5 px-3 sm:px-4 whitespace-nowrap">
         {isPending ? (
-          <span className="text-amber-600 dark:text-amber-400 font-mono font-bold text-xs">
+          <span className="text-[#A87D16] dark:text-[#F4CB62] font-mono font-bold text-xs">
             Pending
           </span>
         ) : (
-          <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+          <span className="font-mono font-semibold text-[#235FC2] dark:text-[#7AB0FF]">
             {outTimeStr || 'Pending'}
           </span>
         )}
@@ -362,6 +414,7 @@ export const StaffSimpleScreen = () => {
     fetchActiveInsideByDate,
     assignMovementTeam,
     staffEditMovement,
+    revertMovementOut,
     addTeam,
     todayIST,
     yesterdayIST,
@@ -383,6 +436,8 @@ export const StaffSimpleScreen = () => {
 
   const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
   const effectiveLocationFilter = locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation);
+  const isSiteBView = effectiveLocationFilter === 'Site B';
+  const isSiteBEntry = activeLocation === 'Site B';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
@@ -562,11 +617,13 @@ export const StaffSimpleScreen = () => {
     }
   }, [draftTeamValue, isCustomTeamMode, customTeamInput, teams, assignMovementTeam, handleCancelTeamEdit]);
 
-  // Staff Limited Edit Modal State (Site & Vehicle Number only — Admin-only fields never exposed)
+  // Staff Edit Modal State (Site, Vehicle Number & IN/OUT Time)
   const [editingStaffMov, setEditingStaffMov] = useState(null);
   const [staffEditSite, setStaffEditSite] = useState('Site A');
   const [staffEditState, setStaffEditState] = useState(() => defaultStateCode);
   const [staffEditPlate, setStaffEditPlate] = useState('');
+  const [staffEditEntryTime, setStaffEditEntryTime] = useState('');
+  const [staffEditExitTime, setStaffEditExitTime] = useState('');
   const [staffEditError, setStaffEditError] = useState(null);
   const [staffEditSuccessNotice, setStaffEditSuccessNotice] = useState(null);
   const [isSavingStaffEdit, setIsSavingStaffEdit] = useState(false);
@@ -588,10 +645,14 @@ export const StaffSimpleScreen = () => {
     const detected = extractStateFromPlate(mov.plate_number || '', defaultStateCode);
     const resolvedState = activeStates.some(s => s.code === detected) ? detected : defaultStateCode;
     const formatted = formatStrictLorryNumber(mov.plate_number || '', resolvedState);
+    const origEntryRaw = mov.entry_time || mov.in_time || mov.created_at;
+    const origExitRaw = mov.exit_time || mov.out_time || '';
     setEditingStaffMov(mov);
     setStaffEditSite(nextSite);
     setStaffEditState(resolvedState);
     setStaffEditPlate(formatted || `${resolvedState} `);
+    setStaffEditEntryTime(toISTDateTimeLocal(origEntryRaw));
+    setStaffEditExitTime(origExitRaw && !(mov.status === 'IN' && mov.is_active_inside) ? toISTDateTimeLocal(origExitRaw) : '');
     setStaffEditError(null);
     setStaffEditDbCheck({ checking: false, conflict: null });
   }, [canStaffEditMovement, allowedSitesSet, allowedSites, defaultStateCode, activeStates]);
@@ -599,6 +660,8 @@ export const StaffSimpleScreen = () => {
   const handleCancelStaffEdit = useCallback(() => {
     if (isSavingStaffEdit) return;
     setEditingStaffMov(null);
+    setStaffEditEntryTime('');
+    setStaffEditExitTime('');
     setStaffEditError(null);
     setStaffEditDbCheck({ checking: false, conflict: null });
   }, [isSavingStaffEdit]);
@@ -685,6 +748,22 @@ export const StaffSimpleScreen = () => {
     };
   }, [editingStaffMov, staffEditPlateChanged, isStaffEditPlateValid, staffEditFormattedPlate, staffEditSite, verifyLorryInsideStatusInDB]);
 
+  const staffEditHasExit = Boolean(
+    editingStaffMov &&
+    !(editingStaffMov.status === 'IN' && editingStaffMov.is_active_inside) &&
+    (editingStaffMov.exit_time || editingStaffMov.out_time)
+  );
+  const origEditEntryLocal = useMemo(
+    () => (editingStaffMov ? toISTDateTimeLocal(editingStaffMov.entry_time || editingStaffMov.in_time || editingStaffMov.created_at) : ''),
+    [editingStaffMov]
+  );
+  const origEditExitLocal = useMemo(
+    () => (staffEditHasExit ? toISTDateTimeLocal(editingStaffMov.exit_time || editingStaffMov.out_time) : ''),
+    [editingStaffMov, staffEditHasExit]
+  );
+  const staffEditEntryChanged = Boolean(editingStaffMov && staffEditEntryTime && staffEditEntryTime !== origEditEntryLocal);
+  const staffEditExitChanged = Boolean(staffEditHasExit && staffEditExitTime && staffEditExitTime !== origEditExitLocal);
+
   const handleSaveStaffEdit = useCallback(async (e) => {
     e?.preventDefault();
     if (!editingStaffMov || isSavingStaffEdit) return;
@@ -698,9 +777,27 @@ export const StaffSimpleScreen = () => {
       return;
     }
 
+    const nextEntryIso = staffEditEntryChanged ? istDateTimeLocalToIso(staffEditEntryTime) : null;
+    if (staffEditEntryChanged && !nextEntryIso) {
+      setStaffEditError('Please enter a valid IN Time.');
+      return;
+    }
+    const nextExitIso = staffEditExitChanged ? istDateTimeLocalToIso(staffEditExitTime) : null;
+    if (staffEditExitChanged && !nextExitIso) {
+      setStaffEditError('Please enter a valid OUT Time.');
+      return;
+    }
+
+    const effectiveEntryIso = nextEntryIso || editingStaffMov.entry_time || editingStaffMov.in_time || editingStaffMov.created_at;
+    const effectiveExitIso = staffEditHasExit ? (nextExitIso || editingStaffMov.exit_time || editingStaffMov.out_time) : null;
+    if (effectiveEntryIso && effectiveExitIso && new Date(effectiveExitIso).getTime() < new Date(effectiveEntryIso).getTime()) {
+      setStaffEditError('OUT Time cannot be earlier than IN Time.');
+      return;
+    }
+
     const originalSite = editingStaffMov.location || 'Site A';
-    if (!staffEditPlateChanged && staffEditSite === originalSite) {
-      setStaffEditError('No changes made to Site or Vehicle Number.');
+    if (!staffEditPlateChanged && staffEditSite === originalSite && !staffEditEntryChanged && !staffEditExitChanged) {
+      setStaffEditError('No changes made to Site, Vehicle Number, or Time.');
       return;
     }
 
@@ -710,11 +807,15 @@ export const StaffSimpleScreen = () => {
       const res = await staffEditMovement(editingStaffMov.id, {
         location: staffEditSite,
         plate_number: staffEditFormattedPlate,
+        ...(nextEntryIso ? { entry_time: nextEntryIso } : {}),
+        ...(nextExitIso ? { exit_time: nextExitIso } : {}),
         expected_updated_at: editingStaffMov.updated_at || null
       });
       if (res?.success) {
         const updated = res.movement || {};
         setEditingStaffMov(null);
+        setStaffEditEntryTime('');
+        setStaffEditExitTime('');
         setStaffEditDbCheck({ checking: false, conflict: null });
         setStaffEditSuccessNotice(
           `Updated ${updated.plate_number || staffEditFormattedPlate} (${updated.location || staffEditSite})`
@@ -738,9 +839,73 @@ export const StaffSimpleScreen = () => {
     isStaffEditPlateValid,
     staffEditState,
     staffEditPlateChanged,
+    staffEditEntryChanged,
+    staffEditExitChanged,
+    staffEditEntryTime,
+    staffEditExitTime,
+    staffEditHasExit,
     staffEditMovement,
     staffEditFormattedPlate
   ]);
+
+  // Staff Revoke OUT State & Handlers (site-authorized reversal back to Inside Yard)
+  const [revertingStaffMov, setRevertingStaffMov] = useState(null);
+  const [staffRevertReason, setStaffRevertReason] = useState('');
+  const [isRevertingStaffOut, setIsRevertingStaffOut] = useState(false);
+  const [staffRevertError, setStaffRevertError] = useState(null);
+  const [lastRevertedOut, setLastRevertedOut] = useState(null);
+  const staffRevertLockRef = useRef(false);
+
+  const canStaffRevokeOut = useCallback((mov) => {
+    if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
+    if (mov.status === 'IN' && mov.is_active_inside) return false;
+    if (!mov.exit_time && !mov.out_time) return false;
+    const movSite = mov.location || 'Site A';
+    return allowedSitesSet.has(movSite);
+  }, [allowedSitesSet]);
+
+  const handleStartStaffRevertOut = useCallback((mov) => {
+    if (!canStaffRevokeOut(mov)) return;
+    setRevertingStaffMov(mov);
+    setStaffRevertReason('');
+    setStaffRevertError(null);
+  }, [canStaffRevokeOut]);
+
+  const handleCancelStaffRevertOut = useCallback(() => {
+    if (isRevertingStaffOut) return;
+    setRevertingStaffMov(null);
+    setStaffRevertReason('');
+    setStaffRevertError(null);
+  }, [isRevertingStaffOut]);
+
+  const handleConfirmStaffRevertOut = useCallback(async () => {
+    if (!revertingStaffMov || staffRevertLockRef.current || !revertMovementOut) return;
+    staffRevertLockRef.current = true;
+    setIsRevertingStaffOut(true);
+    setStaffRevertError(null);
+    try {
+      const res = await revertMovementOut(revertingStaffMov.id, staffRevertReason.trim());
+      if (res?.success) {
+        setLastRevertedOut({
+          plate: revertingStaffMov.plate_number,
+          site: revertingStaffMov.location || 'Site A',
+          reason: staffRevertReason.trim()
+        });
+        setRevertingStaffMov(null);
+        setStaffRevertReason('');
+        setTimeout(() => {
+          setLastRevertedOut(null);
+        }, 5000);
+      } else {
+        setStaffRevertError(res?.error || 'Failed to revoke completed OUT record.');
+      }
+    } catch (err) {
+      setStaffRevertError(err?.message || 'Failed to revoke completed OUT record.');
+    } finally {
+      setIsRevertingStaffOut(false);
+      staffRevertLockRef.current = false;
+    }
+  }, [revertingStaffMov, staffRevertReason, revertMovementOut]);
 
   // Admin Login Modal State (Staff requires NO login, only Admin needs login)
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
@@ -750,11 +915,25 @@ export const StaffSimpleScreen = () => {
   const [adminLoginError, setAdminLoginError] = useState(null);
   const [isAdminLoggingIn, setIsAdminLoggingIn] = useState(false);
 
-  // 4-Digit Smart Return Matcher state (Enter last 4 digits on Trip 2 onwards)
+  // 4-Digit Vehicle Number Suggestion State (UI-only removal persisted in localStorage; never deletes DB records)
+  const REMOVED_SUGGESTIONS_STORAGE_KEY = 'fleetgate_removed_vehicle_suggestions_v1';
   const [autoMatchedNotice, setAutoMatchedNotice] = useState(null);
-  const [matchingSuggestions, setMatchingSuggestions] = useState([]);
-  const [partialSuggestions, setPartialSuggestions] = useState([]);
-  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => new Set());
+  const [removedSuggestions, setRemovedSuggestions] = useState(() => {
+    try {
+      const saved = localStorage.getItem('fleetgate_removed_vehicle_suggestions_v1');
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? new Set(parsed) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  const persistRemovedSuggestions = useCallback((nextSet) => {
+    setRemovedSuggestions(nextSet);
+    try {
+      localStorage.setItem(REMOVED_SUGGESTIONS_STORAGE_KEY, JSON.stringify(Array.from(nextSet)));
+    } catch (_) {}
+  }, []);
 
   // Comprehensive vehicle history for smart lookup (>= 2 distinct IN visits required, counting live + archived history)
   const knownVehicles = useMemo(() => {
@@ -768,45 +947,81 @@ export const StaffSimpleScreen = () => {
     return buildKnownVehiclesList(sourceMovements, todayIST, regList);
   }, [historicalMovements, movements, todayIST]);
 
-  const handleSelectSuggestedVehicle = (match) => {
+  const last4SuggestionState = useMemo(
+    () =>
+      getLast4VehicleSuggestions(lorryNumber, knownVehicles, selectedState, {
+        minVisits: 2,
+        dismissedPlates: removedSuggestions,
+        limit: 16
+      }),
+    [lorryNumber, knownVehicles, selectedState, removedSuggestions]
+  );
+
+  const handleSelectSuggestedVehicle = (match, groupMatches = null) => {
     if (!match) return;
     setLorryNumber(match.plate);
     if (match.state && activeStates.some(s => s.code === match.state)) {
       setSelectedState(match.state);
     }
+    const allMatches = Array.isArray(groupMatches) && groupMatches.length > 0
+      ? groupMatches
+      : (last4SuggestionState.flatMatches.filter(v => v.digits === (match.digits || extractTrailingDigits(match.plate))) || [match]);
     setAutoMatchedNotice({
       plate: match.plate,
       digits: match.digits || extractTrailingDigits(match.plate),
       bestMatch: match,
-      allMatches: matchingSuggestions.length > 0 ? matchingSuggestions : [match]
+      allMatches: allMatches.length > 0 ? allMatches : [match]
     });
-    setPartialSuggestions([]);
   };
 
-  const handleDismissSuggestion = (match) => {
-    if (!match) return;
-    const compactKey = (match.compact || match.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!compactKey) return;
-    setDismissedSuggestions(prev => {
-      const next = new Set(prev);
-      next.add(compactKey);
-      return next;
-    });
-    setMatchingSuggestions(prev => prev.filter(item => {
-      const k = (item.compact || item.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      return k !== compactKey;
-    }));
-    setPartialSuggestions(prev => prev.filter(item => {
-      const k = (item.compact || item.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      return k !== compactKey;
-    }));
+  // UI-only removal of incorrect/unwanted vehicle suggestion (never touches MongoDB/Supabase movement records)
+  const handleRemoveSuggestionGroup = (groupOrMatch) => {
+    if (!groupOrMatch) return;
+    const targets = Array.isArray(groupOrMatch.allMatches) && groupOrMatch.allMatches.length > 0
+      ? groupOrMatch.allMatches
+      : [groupOrMatch];
+    const next = new Set(removedSuggestions);
+    let added = false;
+    for (const item of targets) {
+      const compactKey = (item?.compact || item?.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compactKey) {
+        next.add(compactKey);
+        added = true;
+      }
+    }
+    if (!added) return;
+    persistRemovedSuggestions(next);
+
+    if (autoMatchedNotice) {
+      const remaining = (autoMatchedNotice.allMatches || []).filter(m => {
+        const k = (m.compact || m.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        return !next.has(k);
+      });
+      const currentKey = (autoMatchedNotice.bestMatch?.compact || autoMatchedNotice.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (remaining.length === 0) {
+        setAutoMatchedNotice(null);
+        setLorryNumber(`${selectedState} `);
+      } else if (next.has(currentKey)) {
+        const fallback = remaining[0];
+        setLorryNumber(fallback.plate);
+        setAutoMatchedNotice({
+          plate: fallback.plate,
+          digits: fallback.digits || extractTrailingDigits(fallback.plate),
+          bestMatch: fallback,
+          allMatches: remaining
+        });
+      } else {
+        setAutoMatchedNotice({ ...autoMatchedNotice, allMatches: remaining });
+      }
+    }
+  };
+
+  const handleRestoreRemovedSuggestions = () => {
+    persistRemovedSuggestions(new Set());
   };
 
   const handleClearAutoMatch = () => {
     setAutoMatchedNotice(null);
-    setMatchingSuggestions([]);
-    setPartialSuggestions([]);
-    setDismissedSuggestions(new Set());
     setLorryNumber(`${selectedState} `);
   };
 
@@ -814,37 +1029,22 @@ export const StaffSimpleScreen = () => {
     if (!val || val.trim() === '' || val.trim() === selectedState) {
       setLorryNumber(`${selectedState} `);
       setAutoMatchedNotice(null);
-      setMatchingSuggestions([]);
-      setPartialSuggestions([]);
-      setDismissedSuggestions(new Set());
       return;
     }
 
-    // Check if user is typing last 4 digits (or 3 partial digits) for a returning lorry (>= 2 IN visits)
+    // Check if user is typing trailing digits (1..4) without series letters for a returning lorry (>= 2 IN visits)
     const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState, {
       minVisits: 2,
-      dismissedPlates: dismissedSuggestions
+      dismissedPlates: removedSuggestions
     });
 
-    if (matchResult.is4DigitQuery) {
+    if (matchResult.is4DigitQuery || matchResult.isPartialQuery) {
       setAutoMatchedNotice(null);
-      setMatchingSuggestions(matchResult.allMatches || []);
-      setPartialSuggestions([]);
       setLorryNumber(`${selectedState} ${matchResult.digits}`);
       return;
     }
 
-    if (matchResult.isPartialQuery) {
-      setPartialSuggestions(matchResult.matches || []);
-      setAutoMatchedNotice(null);
-      setMatchingSuggestions([]);
-      setLorryNumber(`${selectedState} ${matchResult.digits}`);
-      return;
-    }
-
-    setPartialSuggestions([]);
     setAutoMatchedNotice(null);
-    setMatchingSuggestions([]);
 
     // Normal full plate entry for 1st trip or manual editing
     const formatted = formatStrictLorryNumber(val, selectedState);
@@ -965,7 +1165,8 @@ export const StaffSimpleScreen = () => {
   const [dbInsideState, setDbInsideState] = useState(null);
   const lastVerifiedRef = useRef({ key: '', ts: 0 });
   const globalActiveCount = activeLorries.length;
-  const globalMovementCount = (movements || []).length;
+  const globalMovementCount = movements.length;
+  const liveSnapshotKey = `${globalActiveCount}:${globalMovementCount}`;
   useEffect(() => {
     if (!isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
@@ -973,7 +1174,7 @@ export const StaffSimpleScreen = () => {
     }
     let cancelled = false;
     const checkedLocation = activeLocation;
-    const cacheKey = `${todayIST}:${checkedLocation}:${compactLorryNumber}:${globalActiveCount}:${globalMovementCount}`;
+    const cacheKey = `${todayIST}:${checkedLocation}:${compactLorryNumber}:${liveSnapshotKey}`;
     if (lastVerifiedRef.current.key === cacheKey && Date.now() - lastVerifiedRef.current.ts < 5000) {
       return;
     }
@@ -982,25 +1183,26 @@ export const StaffSimpleScreen = () => {
       if (!cancelled) {
         lastVerifiedRef.current = { key: cacheKey, ts: Date.now() };
         const activeMov = res?.activeMovement || null;
-        const entryRaw = activeMov?.entry_time || activeMov?.in_time || activeMov?.created_at;
+        const recentMov = res?.recentMovement || null;
+        const sourceMov = activeMov || recentMov;
+        const entryRaw = sourceMov?.entry_time || sourceMov?.in_time || sourceMov?.created_at;
         setDbInsideState({
           compact: compactLorryNumber,
           todayIST,
           checkedLocation,
           isInside: Boolean(res?.isInside),
-          isCooldownBlocked: false,
-          remainingMinutes: 0,
-          nextAllowedTime: null,
-          existingSite: res?.existingSite || activeMov?.location || null,
+          isCooldownBlocked: Boolean(!res?.isInside && res?.isCooldownBlocked),
+          remainingMinutes: Number(res?.remainingMinutes || 0),
+          nextAllowedTime: res?.nextAllowedTime || null,
+          existingSite: res?.existingSite || sourceMov?.location || null,
           entryDate: res?.entryDate || (entryRaw ? getISTDateString(entryRaw) : null),
           entryDateDisplay: res?.entryDateDisplay || (entryRaw ? formatISTDisplayDate(entryRaw) : ''),
           entryTime: res?.entryTime || (entryRaw ? formatISTTimeOnly(entryRaw) : ''),
           activeMovement: activeMov,
-          recentMovement: null,
+          recentMovement: recentMov,
           movement: activeMov,
           verifiedFromDB: Boolean(res?.verifiedFromDB),
-          activeSnapshotCount: globalActiveCount,
-          movementSnapshotCount: globalMovementCount
+          activeSnapshotCount: liveSnapshotKey
         });
       }
     }, 150);
@@ -1009,7 +1211,7 @@ export const StaffSimpleScreen = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, todayIST, globalActiveCount, globalMovementCount, verifyLorryInsideStatusInDB]);
+  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, todayIST, liveSnapshotKey, verifyLorryInsideStatusInDB]);
 
   const duplicateCheck = useMemo(() => {
     if (!isValidPlate || !compactLorryNumber) {
@@ -1020,8 +1222,7 @@ export const StaffSimpleScreen = () => {
       dbInsideState.compact === compactLorryNumber &&
       dbInsideState.todayIST === todayIST &&
       dbInsideState.checkedLocation === activeLocation &&
-      dbInsideState.activeSnapshotCount === globalActiveCount &&
-      dbInsideState.movementSnapshotCount === globalMovementCount
+      dbInsideState.activeSnapshotCount === liveSnapshotKey
     ) {
       const existingSite = dbInsideState.existingSite || dbInsideState.activeMovement?.location || activeLocation;
       const isDifferentSite = Boolean(dbInsideState.isInside && existingSite && existingSite !== activeLocation);
@@ -1030,7 +1231,7 @@ export const StaffSimpleScreen = () => {
         dbInsideState.activeMovement &&
         (locationScope === 'ALL' ? allowedSitesSet.has(existingSite) : !isDifferentSite)
       );
-      const isBlocked = Boolean(dbInsideState.isInside);
+      const isBlocked = Boolean(dbInsideState.isInside || dbInsideState.isCooldownBlocked);
       return {
         ...dbInsideState,
         existingSite,
@@ -1355,6 +1556,15 @@ export const StaffSimpleScreen = () => {
       return;
     }
 
+    if (duplicateCheck.isCooldownBlocked) {
+      const conflictSite = duplicateCheck.existingSite || activeLocation;
+      const waitDetail = duplicateCheck.nextAllowedTime
+        ? ` Retry in ${duplicateCheck.remainingMinutes} min after ${duplicateCheck.nextAllowedTime} IST.`
+        : '';
+      setErrorMsg(`Vehicle ${normPlate} was already entered at ${conflictSite}${duplicateCheck.entryTime ? ` at ${duplicateCheck.entryTime} IST` : ''}. Same vehicle cannot repeat at any site for 1 hour.${waitDetail}`);
+      return;
+    }
+
     // Capture exact mobile device timestamp at the moment IN is clicked
     const mobileNow = new Date();
     const exactMobileIso = mobileNow.toISOString();
@@ -1393,9 +1603,6 @@ export const StaffSimpleScreen = () => {
         setLorryNumber(`${selectedState} `);
         setRemarks('');
         setAutoMatchedNotice(null);
-        setMatchingSuggestions([]);
-        setPartialSuggestions([]);
-        setDismissedSuggestions(new Set());
       }
     } finally {
       submittingInRef.current = false;
@@ -1465,22 +1672,36 @@ export const StaffSimpleScreen = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans select-none pb-12 transition-colors duration-200">
+    <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${
+      isSiteBView ? 'bg-[#FDF4FF] dark:bg-[#190B24]' : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
+    }`}>
       
       {/* Top Header */}
-      <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 safe-top shadow-xs transition-colors">
+      <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${
+        isSiteBView
+          ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
+          : 'bg-white/95 dark:bg-[#0F172A]/95 border-b border-slate-200/90 dark:border-[#24324D]'
+      }`}>
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-emerald-800 border border-emerald-500/40 flex items-center justify-center text-white shadow-md shadow-emerald-950/20">
-              <TipperTruckIcon className="w-5 h-5 text-emerald-300" />
+            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
+              isSiteBView
+                ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
+                : 'from-[#6555D9] to-[#3478E5] border-[#6555D9]/40 shadow-[#6555D9]/25'
+            }`}>
+              <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
-                  <span className="text-slate-900 dark:text-white">FLEET</span><span className="text-emerald-500">GATE</span>
+                  <span className="text-slate-900 dark:text-white">FLEET</span><span className={isSiteBView ? 'text-[#B44BC2] dark:text-[#DC84E8]' : 'text-[#6555D9] dark:text-[#A599FF]'}>GATE</span>
                 </h1>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                  Gate Security
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                  isSiteBView
+                    ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
+                    : 'bg-[#6555D9]/12 text-[#6555D9] dark:text-[#A599FF] border-[#6555D9]/25'
+                }`}>
+                  {isSiteBView ? 'Site B · Gate Security' : 'Gate Security'}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -1495,7 +1716,7 @@ export const StaffSimpleScreen = () => {
             <div
               role="group"
               aria-label="Select Gate Location"
-              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
             >
               {canAccessAllSites && (
                 <button
@@ -1508,7 +1729,7 @@ export const StaffSimpleScreen = () => {
                   }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === 'ALL'
-                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      ? 'bg-[#6555D9] text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -1532,7 +1753,9 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                       isSelected
-                        ? 'bg-emerald-600 text-white shadow-2xs'
+                        ? loc === 'Site B'
+                          ? 'bg-[#B44BC2] text-white shadow-xs'
+                          : 'bg-[#6555D9] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
@@ -1547,12 +1770,12 @@ export const StaffSimpleScreen = () => {
 
             {isAdmin ? (
               <div className="flex items-center space-x-2">
-                <span className="text-xs text-amber-600 dark:text-amber-400 font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+                <span className="text-xs text-[#A87D16] dark:text-[#F4CB62] font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-[#D7A52E]/12 border border-[#D7A52E]/30">
                   Administrator
                 </span>
                 <button
                   onClick={logout}
-                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition shadow-xs flex items-center cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-[#E34B3F]/10 hover:text-[#E34B3F] hover:border-[#E34B3F]/30 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-[#24324D] transition shadow-xs flex items-center cursor-pointer"
                   title="Sign Out"
                 >
                   Logout
@@ -1560,12 +1783,12 @@ export const StaffSimpleScreen = () => {
               </div>
             ) : (
               <div className="flex items-center space-x-2">
-                <span className="text-xs text-blue-600 dark:text-blue-400 font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60">
+                <span className="text-xs text-[#235FC2] dark:text-[#7AB0FF] font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-[#3478E5]/12 border border-[#3478E5]/25">
                   {profile?.full_name || 'Gate Staff'}
                 </span>
                 <button
                   onClick={logout}
-                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition shadow-xs flex items-center cursor-pointer"
+                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-[#E34B3F]/10 hover:text-[#E34B3F] hover:border-[#E34B3F]/30 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-[#24324D] transition shadow-xs flex items-center cursor-pointer"
                   title="Sign Out to Login Page"
                 >
                   Logout
@@ -1580,22 +1803,22 @@ export const StaffSimpleScreen = () => {
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
 
         {/* Real-Time Shared Cloud Sync Status Bar */}
-        <div className="bg-white/90 dark:bg-slate-900/90 glass-surface border border-slate-200/80 dark:border-slate-800 rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
+        <div className="bg-white/95 dark:bg-[#131C31]/95 glass-surface border border-slate-200/80 dark:border-[#24324D] rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
           <div className="flex items-center space-x-2.5">
-            <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse ring-4 ring-emerald-500/20' : syncStatus === 'syncing' ? 'bg-amber-500 animate-spin' : 'bg-rose-500'}`} />
+            <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-[#35A66F] animate-pulse ring-4 ring-[#35A66F]/20' : syncStatus === 'syncing' ? 'bg-[#D7A52E] animate-spin' : 'bg-[#E34B3F]'}`} />
             <span className="font-semibold text-xs">
               {isInitialSyncPending ? (
-                <span className="text-sky-600 dark:text-sky-400 font-bold flex items-center">
+                <span className="text-[#28A6C5] font-bold flex items-center">
                   Cached Data Loaded <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Verifying live cloud records...)</span>
                 </span>
               ) : syncStatus === 'live' ? (
-                <span className="text-slate-800 dark:text-emerald-400 font-bold flex items-center">
+                <span className="text-slate-800 dark:text-[#5EE0A0] font-bold flex items-center">
                   Shared Cloud Database Active <span className="ml-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-normal hidden sm:inline">(Auto-syncs all gate security devices in real time)</span>
                 </span>
               ) : syncStatus === 'syncing' ? (
-                <span className="text-amber-600 dark:text-amber-400 font-semibold">Syncing with Cloud...</span>
+                <span className="text-[#D7A52E] font-semibold">Syncing with Cloud...</span>
               ) : (
-                <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                <span className="text-[#E34B3F] font-semibold">
                   Offline Cache{pendingSyncCount > 0 ? ` (${pendingSyncCount} pending sync)` : ''}
                 </span>
               )}
@@ -1606,10 +1829,10 @@ export const StaffSimpleScreen = () => {
             <button
               onClick={() => refreshData({ force: true, includeConfig: true })}
               disabled={isSyncing}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-slate-700 text-[11px] transition active:scale-95 shadow-xs cursor-pointer"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 font-bold border border-slate-200 dark:border-[#24324D] text-[11px] transition active:scale-95 shadow-xs cursor-pointer"
               title="Sync now across all phones"
             >
-              <RefreshCw className={`w-3 h-3 text-emerald-600 dark:text-emerald-400 ${isSyncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3 h-3 text-[#6555D9] dark:text-[#A599FF] ${isSyncing ? 'animate-spin' : ''}`} />
               <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
             </button>
           </div>
@@ -1660,6 +1883,27 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
+        {/* Success Notice: Revoked OUT restored back to Inside Yard */}
+        {lastRevertedOut && (
+          <div className="bg-[#D7A52E]/12 dark:bg-[#D7A52E]/18 border-2 border-[#D7A52E]/50 rounded-xl p-3 text-[#A87D16] dark:text-[#F4CB62] text-sm flex items-center justify-between shadow-xs">
+            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span className="font-bold text-slate-900 dark:text-white font-mono text-base">{lastRevertedOut.plate}</span>
+              <span className="text-xs sm:text-sm font-medium">
+                OUT revoked at <strong>{lastRevertedOut.site}</strong> — vehicle restored to <strong>Inside Now</strong> with original IN time preserved.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastRevertedOut(null)}
+              className="p-1 rounded-md hover:bg-[#D7A52E]/20 cursor-pointer"
+              aria-label="Dismiss revoke OUT notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Offline Sync Conflict Notice (if queued op conflicted on reconnect) */}
         {offlineSyncNotice && (
           <div className="bg-amber-50 dark:bg-amber-950/80 border border-amber-400 dark:border-amber-500/60 rounded-xl p-3 text-amber-900 dark:text-amber-200 text-xs sm:text-sm font-semibold shadow-xs flex items-center justify-between gap-2">
@@ -1677,7 +1921,7 @@ export const StaffSimpleScreen = () => {
 
         {/* Error Notice */}
         {errorMsg && (
-          <div className="bg-rose-50 dark:bg-rose-950/80 border-2 border-rose-400 dark:border-rose-500/60 rounded-xl p-3 text-rose-800 dark:text-rose-300 text-xs sm:text-sm font-semibold shadow-xs">
+          <div className="bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border-2 border-[#E34B3F]/50 rounded-xl p-3 text-[#C93B30] dark:text-[#FF857D] text-xs sm:text-sm font-semibold shadow-xs">
             {errorMsg}
           </div>
         )}
@@ -1686,36 +1930,45 @@ export const StaffSimpleScreen = () => {
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
           <a
             href="#lorry-entry-form"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
-            <Truck className="w-3.5 h-3.5 text-emerald-500" />
+            <Truck className="w-3.5 h-3.5 text-[#F07835]" />
             <span>Lorry Entry Form</span>
           </a>
           <a
             href="#staff-executive-dashboard"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#6555D9] dark:hover:text-[#A599FF] hover:border-[#6555D9]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
-            <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
+            <TrendingUp className="w-3.5 h-3.5 text-[#6555D9] dark:text-[#A599FF]" />
             <span>Operations Dashboard</span>
           </a>
           <a
             href="#lorry-records-section"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
-            <FileText className="w-3.5 h-3.5 text-blue-500" />
+            <FileText className="w-3.5 h-3.5 text-[#3478E5]" />
             <span>Lorry Records ({displayedMovements.length})</span>
           </a>
           <a
             href="#staff-daily-reports"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:text-purple-600 dark:hover:text-purple-400 hover:border-purple-300 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#12A89A] dark:hover:text-[#4AE0D2] hover:border-[#12A89A]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5 text-purple-500" />
+            <Download className="w-3.5 h-3.5 text-[#12A89A]" />
             <span>Daily Reports & PDF</span>
           </a>
         </div>
 
         {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
-        <div id="lorry-entry-form" className="bg-white/95 dark:bg-slate-900/95 glass-surface border border-slate-200/90 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm shadow-slate-200/50 dark:shadow-none transition-all">
+        <div id="lorry-entry-form" className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
+          isSiteBEntry
+            ? 'bg-[#FDF7FF]/95 dark:bg-[#1E0F2C] border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
+            : 'bg-white/95 dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D]'
+        }`}>
+          <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
+            isSiteBEntry
+              ? 'from-[#B44BC2] via-[#E11D48] to-[#F07835]'
+              : 'from-[#F07835] via-[#6555D9] to-[#3478E5]'
+          }`} />
           <form onSubmit={handleRecordIn} className="space-y-4">
             
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
@@ -1727,17 +1980,17 @@ export const StaffSimpleScreen = () => {
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
                       Lorry Number
                     </label>
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F07835]/12 text-[#C95516] dark:text-[#FF9B62] border border-[#F07835]/25">
                       ⚡ 2nd Trip+: Type last 4 digits
                     </span>
                   </div>
 
                   {/* Trip Indicator Badge beside the label */}
                   {lorryNumber.trim().length >= 4 && !duplicateCheck.isBlocked && (
-                    <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${
+                    <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
                       tripInfo.isReturning
-                        ? 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40'
-                        : 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950 dark:text-emerald-400 dark:border-emerald-800'
+                        ? 'bg-[#D7A52E]/15 text-[#A87D16] dark:text-[#F4CB62] border-[#D7A52E]/35'
+                        : 'bg-[#F07835]/12 text-[#C95516] dark:text-[#FF9B62] border-[#F07835]/30'
                     }`}>
                       {getTripLabel(tripInfo.nextTripNumber)}
                     </span>
@@ -1747,16 +2000,16 @@ export const StaffSimpleScreen = () => {
                 {/* Integrated Input Group with State Dropdown on the Left */}
                 <div className={`flex rounded-xl border-2 overflow-hidden shadow-xs transition-colors ${
                   isValidPlate
-                    ? 'border-emerald-500 dark:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/10'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-500/10'
+                    ? 'border-[#35A66F] focus-within:ring-4 focus-within:ring-[#35A66F]/15'
+                    : 'border-slate-200 dark:border-[#24324D] hover:border-slate-300 dark:hover:border-[#34466B] focus-within:border-[#F07835] focus-within:ring-4 focus-within:ring-[#F07835]/15'
                 }`}>
                   {/* State Dropdown Selector (Default TN, AP, etc.) */}
-                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 px-2.5 sm:px-3 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-slate-800 transition select-none">
-                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 hidden xl:inline">STATE</span>
-                    <span className="text-sm sm:text-base font-mono font-black text-blue-700 dark:text-blue-400">
+                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-[#1B2640] border-r border-slate-200 dark:border-[#24324D] px-2.5 sm:px-3 shrink-0 cursor-pointer hover:bg-slate-200/60 dark:hover:bg-[#24324D] transition select-none">
+                    <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 hidden xl:inline">STATE</span>
+                    <span className="text-sm sm:text-base font-mono font-black text-[#6555D9] dark:text-[#A599FF]">
                       {selectedState}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 pointer-events-none" />
+                    <ChevronDown className="w-4 h-4 text-[#6555D9] dark:text-[#A599FF] shrink-0 pointer-events-none" />
                     
                     <select
                       value={selectedState}
@@ -1765,7 +2018,7 @@ export const StaffSimpleScreen = () => {
                       title="Select Registration State (Default: TN)"
                     >
                       {activeStates.map(s => (
-                        <option key={s.code} value={s.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-sans font-medium">
+                        <option key={s.code} value={s.code} className="bg-white dark:bg-[#131C31] text-slate-900 dark:text-white font-sans font-medium">
                           {s.code} - {s.name}{s.is_default ? ' (Default)' : ''}
                         </option>
                       ))}
@@ -1785,7 +2038,7 @@ export const StaffSimpleScreen = () => {
                       }
                     }}
                     onChange={(e) => handleLorryNumberChange(e.target.value)}
-                    className="w-full min-w-0 bg-white dark:bg-slate-950 px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
+                    className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
                   />
                 </div>
 
@@ -1810,150 +2063,134 @@ export const StaffSimpleScreen = () => {
 
                 {/* 4-DIGIT SMART AUTO-FILLED RETURNING VEHICLE BANNER */}
                 {autoMatchedNotice && (
-                  <div className="mt-2.5 bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-teal-500/15 dark:from-emerald-950/80 dark:to-teal-950/60 border border-emerald-500/40 dark:border-emerald-500/50 rounded-xl px-3 py-2.5 flex items-center justify-between text-xs shadow-xs animate-in fade-in duration-150">
-                    <div className="flex items-center space-x-2.5 min-w-0">
-                      <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                        <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center space-x-1.5 flex-wrap">
-                          <span className="font-bold text-slate-900 dark:text-white">
-                            Auto-filled Returning Lorry:
-                          </span>
-                          <span className="font-mono font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded border border-emerald-400/40">
-                            {autoMatchedNotice.plate}
-                          </span>
-                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/80 px-1.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
-                            Matched by "{autoMatchedNotice.digits}"
-                          </span>
+                  <div className="mt-2.5 bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-teal-500/15 dark:from-emerald-950/80 dark:to-teal-950/60 border border-emerald-500/40 dark:border-emerald-500/50 rounded-xl px-3 py-2.5 space-y-2 text-xs shadow-xs animate-in fade-in duration-150">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2.5 min-w-0">
+                        <div className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Zap className="w-3.5 h-3.5 fill-emerald-500 text-emerald-500" />
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {autoMatchedNotice.bestMatch?.totalVisits ? `${autoMatchedNotice.bestMatch.totalVisits} total visits · ` : ''}
-                          {tripInfo.isReturning ? `Ready to record ${getTripLabel(tripInfo.nextTripNumber)}` : 'Recognized from vehicle records'}
-                        </p>
+                        <div className="min-w-0">
+                          <div className="flex items-center space-x-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900 dark:text-white">
+                              Selected Suggestion:
+                            </span>
+                            <span className="font-mono font-black text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded border border-emerald-400/40">
+                              {autoMatchedNotice.plate}
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/80 px-1.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
+                              Last 4: {autoMatchedNotice.digits}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {autoMatchedNotice.bestMatch?.totalVisits ? `${autoMatchedNotice.bestMatch.totalVisits} entries · ` : ''}
+                            {tripInfo.isReturning ? `Ready to record ${getTripLabel(tripInfo.nextTripNumber)}` : 'Auto-filled to avoid manual re-entry'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-1 shrink-0 ml-2">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSuggestionGroup(autoMatchedNotice.bestMatch)}
+                          className="text-rose-500 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition text-[11px] font-bold flex items-center space-x-1 cursor-pointer"
+                          title={`Delete ${autoMatchedNotice.plate} from suggestions (keeps database records)`}
+                          aria-label={`Remove suggestion ${autoMatchedNotice.plate}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Delete</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearAutoMatch}
+                          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition text-[11px] font-bold flex items-center space-x-1 cursor-pointer"
+                          title="Clear and enter another lorry"
+                        >
+                          <span>Clear</span>
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleClearAutoMatch}
-                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition text-[11px] font-bold flex items-center space-x-1 shrink-0 ml-2"
-                      title="Clear and enter another lorry"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Clear</span>
-                    </button>
-                  </div>
-                )}
 
-                {/* MATCHING RETURNING VEHICLES (>= 2 IN VISITS) WITH VISIT COUNT & DISMISS */}
-                {matchingSuggestions.length > 0 && (!autoMatchedNotice || matchingSuggestions.length > 1) && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
-                      <Truck className="w-3 h-3 text-slate-400" />
-                      <span>Matching Lorries:</span>
-                    </span>
-                    {matchingSuggestions.map(m => {
-                      const isSelected = lorryNumber === m.plate;
-                      const visitsCount = Number(m.totalVisits || 0);
-                      return (
-                        <div
-                          key={m.compact || m.plate}
-                          className={`inline-flex items-center rounded-lg border text-xs transition ${
-                            isSelected
-                              ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-emerald-500'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleSelectSuggestedVehicle(m)}
-                            className={`px-2 py-1 font-mono text-xs font-bold flex items-center space-x-1.5 cursor-pointer ${
-                              isSelected ? 'text-white' : 'hover:text-emerald-600 dark:hover:text-emerald-400'
-                            }`}
-                            title={`Select ${m.plate} (${visitsCount} ${visitsCount === 1 ? 'visit' : 'visits'})`}
-                          >
-                            <span>{m.plate}</span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded font-sans font-bold ${
-                                isSelected
-                                  ? 'bg-emerald-700 text-emerald-100'
-                                  : 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
-                              }`}
-                            >
-                              {visitsCount} {visitsCount === 1 ? 'visit' : 'visits'}
-                            </span>
-                            {m.isToday && (
-                              <span
-                                className={`text-[9px] px-1 py-0.2 rounded font-sans font-semibold ${
-                                  isSelected
-                                    ? 'bg-emerald-800/80 text-emerald-100'
-                                    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                    {Array.isArray(autoMatchedNotice.allMatches) && autoMatchedNotice.allMatches.length > 1 && (
+                      <div className="pt-1.5 border-t border-emerald-500/20 flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                          Other vehicles ending in {autoMatchedNotice.digits}:
+                        </span>
+                        {autoMatchedNotice.allMatches.map(alt => {
+                          const isCurrent = lorryNumber === alt.plate;
+                          return (
+                            <div key={alt.compact || alt.plate} className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSuggestedVehicle(alt, autoMatchedNotice.allMatches)}
+                                className={`px-2 py-0.5 font-mono text-[11px] font-bold cursor-pointer ${
+                                  isCurrent ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-700 dark:text-slate-300 hover:text-emerald-600'
                                 }`}
                               >
-                                Today ({m.totalTripsToday})
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDismissSuggestion(m);
-                            }}
-                            className={`pr-1.5 pl-1 py-1 rounded-r-lg transition cursor-pointer ${
-                              isSelected
-                                ? 'text-emerald-100 hover:text-white hover:bg-emerald-700/80'
-                                : 'text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                            }`}
-                            title={`Remove ${m.plate} from suggestions`}
-                            aria-label={`Remove ${m.plate} suggestion`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                                {alt.plate}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveSuggestionGroup(alt)}
+                                className="pr-1.5 pl-0.5 py-0.5 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                title={`Remove ${alt.plate} suggestion`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* 3-DIGIT PARTIAL QUICK PICK */}
-                {partialSuggestions.length > 0 && !autoMatchedNotice && (
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs animate-in fade-in duration-150">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      Quick Pick:
+                {/* AUTOMATIC LAST-4-DIGIT VEHICLE SUGGESTIONS (>= 2 IN ENTRIES, UI-ONLY DELETE) */}
+                {!autoMatchedNotice && !isValidPlate && last4SuggestionState.isDigitContext && (last4SuggestionState.groups.length > 0 || removedSuggestions.size > 0) && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
+                      <Truck className="w-3 h-3 text-emerald-500" />
+                      <span>Suggestions (Last 4 Digits):</span>
                     </span>
-                    {partialSuggestions.map(m => {
-                      const visitsCount = Number(m.totalVisits || 0);
+                    {last4SuggestionState.groups.map(group => {
+                      const primary = group.bestMatch;
                       return (
                         <div
-                          key={m.compact || m.plate}
-                          className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition"
+                          key={group.digits}
+                          className="inline-flex items-center rounded-lg border bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition shadow-2xs"
                         >
                           <button
                             type="button"
-                            onClick={() => handleSelectSuggestedVehicle(m)}
-                            className="px-2 py-0.5 font-mono text-xs font-bold flex items-center space-x-1.5 cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400"
+                            onClick={() => handleSelectSuggestedVehicle(primary, group.allMatches)}
+                            className="px-2.5 py-1 font-mono text-xs font-black tracking-wider cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400"
+                            title={`Select vehicle ending in ${group.digits} (${primary.plate})`}
+                            aria-label={`Select vehicle suggestion ${group.digits}`}
                           >
-                            <span>{m.plate}</span>
-                            <span className="text-[10px] px-1.5 py-0.2 rounded font-sans font-bold bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
-                              {visitsCount} {visitsCount === 1 ? 'visit' : 'visits'}
-                            </span>
+                            {group.digits}
                           </button>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDismissSuggestion(m);
+                              handleRemoveSuggestionGroup(group);
                             }}
-                            className="pr-1.5 pl-1 py-0.5 rounded-r-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                            title={`Remove ${m.plate} from suggestions`}
-                            aria-label={`Remove ${m.plate} suggestion`}
+                            className="pr-1.5 pl-1 py-1 rounded-r-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            title={`Remove suggestion ${group.digits} (keeps database records intact)`}
+                            aria-label={`Remove vehicle suggestion ${group.digits}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       );
                     })}
+                    {removedSuggestions.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRestoreRemovedSuggestions}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 underline ml-1 cursor-pointer"
+                        title="Restore removed vehicle suggestions in this browser"
+                      >
+                        Restore hidden ({removedSuggestions.size})
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1973,14 +2210,22 @@ export const StaffSimpleScreen = () => {
                   </div>
                 )}
 
-                {/* DUPLICATE ACTIVE IN NOTICE */}
+                {/* DUPLICATE ACTIVE IN OR 1-HOUR COOLDOWN NOTICE */}
                 {isValidPlate && duplicateCheck.isInside && (
-                  <div className="mt-2 bg-rose-50 dark:bg-rose-950/80 border border-rose-300 dark:border-rose-500/60 rounded-xl px-3 py-2 text-xs text-rose-800 dark:text-rose-300 font-medium">
+                  <div className="mt-2 bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border border-[#E34B3F]/45 rounded-xl px-3 py-2 text-xs text-[#C93B30] dark:text-[#FF857D] font-medium">
                     ⚠️ <strong>Vehicle {lorryNumber} is already INSIDE {duplicateCheck.existingSite} today.</strong>{' '}
                     (Entered on <strong>{duplicateCheck.entryDateDisplay}</strong> at <strong>{duplicateCheck.entryTime} IST</strong>.{' '}
                     {duplicateCheck.canDirectOutHere
                       ? <>Tap <strong>RECORD OUT</strong> on the right to complete visit.</>
                       : <>Please record OUT at <strong>{duplicateCheck.existingSite}</strong> before entering another site.</>})
+                  </div>
+                )}
+                {isValidPlate && !duplicateCheck.isInside && duplicateCheck.isCooldownBlocked && (
+                  <div className="mt-2 bg-[#D7A52E]/12 dark:bg-[#D7A52E]/18 border border-[#D7A52E]/45 rounded-xl px-3 py-2 text-xs text-[#A87D16] dark:text-[#F4CB62] font-medium">
+                    ⏱️ <strong>1-Hour Repeat Cooldown: {lorryNumber}</strong> already entered at{' '}
+                    <strong>{duplicateCheck.existingSite}</strong>
+                    {duplicateCheck.entryTime ? ` at ${duplicateCheck.entryTime} IST` : ''}. Same vehicle cannot repeat across any site for 1 hour
+                    {duplicateCheck.nextAllowedTime ? ` (retry in ${duplicateCheck.remainingMinutes} min after ${duplicateCheck.nextAllowedTime} IST).` : '.'}
                   </div>
                 )}
               </div>
@@ -1989,11 +2234,11 @@ export const StaffSimpleScreen = () => {
               <div className="md:col-span-4">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center space-x-1.5">
-                    <Users className="w-3.5 h-3.5 text-blue-500" />
+                    <Users className="w-3.5 h-3.5 text-[#3478E5]" />
                     <span>Duty Team</span>
                   </label>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center space-x-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  <span className="text-[11px] text-[#12A89A] dark:text-[#4AE0D2] font-bold flex items-center space-x-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#12A89A] animate-pulse"></span>
                     <span>Gate Shift</span>
                   </span>
                 </div>
@@ -2005,14 +2250,14 @@ export const StaffSimpleScreen = () => {
                     setSelectedTeamId(val);
                     try { localStorage.setItem(`fleetgate_site_team_v1_${activeLocation}`, val); } catch {}
                   }}
-                  className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl px-3.5 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-500/10 shadow-xs transition-colors"
+                  className="w-full bg-white dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] hover:border-slate-300 dark:hover:border-[#34466B] rounded-xl px-3.5 py-3 text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 focus-within:border-[#3478E5] focus-within:ring-4 focus-within:ring-[#3478E5]/15 shadow-xs transition-colors"
                 >
                   {orderedTeams.map(t => (
                     <option
                       key={t.id}
                       value={t.id}
                       disabled={!t.is_active}
-                      className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-slate-900 font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
+                      className={!t.is_active ? 'text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-[#0F172A] font-normal italic' : 'text-slate-900 dark:text-white font-semibold'}
                     >
                       {t.name} — {t.members} {!t.is_active ? '(Disabled)' : ''}
                     </option>
@@ -2025,8 +2270,8 @@ export const StaffSimpleScreen = () => {
                   </span>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                     activeTeam?.is_active 
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400' 
-                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                      ? 'bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0]' 
+                      : 'bg-slate-100 text-slate-500 dark:bg-[#1B2640] dark:text-slate-400'
                   }`}>
                     {activeTeam?.is_active ? 'Active' : 'Disabled'}
                   </span>
@@ -2046,7 +2291,7 @@ export const StaffSimpleScreen = () => {
                   placeholder="e.g. Driver Kumar / Sand load (Optional)"
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  className="w-full bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 rounded-xl px-3.5 py-3 text-sm sm:text-base font-medium text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-emerald-600 dark:focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 shadow-xs transition-colors"
+                  className="w-full bg-white dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] hover:border-slate-300 dark:hover:border-[#34466B] rounded-xl px-3.5 py-3 text-sm sm:text-base font-medium text-slate-900 dark:text-slate-200 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-[#6555D9] focus:ring-4 focus:ring-[#6555D9]/15 shadow-xs transition-colors"
                 />
                 <div className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
                   Driver or cargo notes
@@ -2055,7 +2300,7 @@ export const StaffSimpleScreen = () => {
 
             </div>
 
-            {/* ACTION SECTION: IN Action (Left) & OUT Section (Right) */}
+            {/* ACTION SECTION: IN Action (Left - Vibrant Orange) & OUT Section (Right - Royal Blue) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               {/* Left Button: RECORD IN */}
               <button
@@ -2063,10 +2308,10 @@ export const StaffSimpleScreen = () => {
                 disabled={isSubmitting || !isValidPlate || duplicateCheck.isBlocked}
                 className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 ${
                   !isValidPlate || duplicateCheck.isBlocked
-                    ? 'bg-slate-300 dark:bg-slate-800 text-slate-500 cursor-not-allowed shadow-none'
+                    ? 'bg-slate-200 dark:bg-[#1B2640] text-slate-400 dark:text-slate-500 border border-slate-300 dark:border-[#24324D] cursor-not-allowed shadow-none'
                     : tripInfo.isReturning
-                    ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/25 ring-2 ring-amber-400/50 cursor-pointer animate-pulse'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 cursor-pointer'
+                    ? 'bg-gradient-to-r from-[#D7A52E] to-[#F07835] hover:opacity-95 text-white shadow-[#F07835]/30 ring-2 ring-[#D7A52E]/50 cursor-pointer animate-pulse'
+                    : 'bg-gradient-to-r from-[#F07835] to-[#E65372] hover:opacity-95 text-white shadow-[#F07835]/30 cursor-pointer'
                 }`}
               >
                 <ArrowDownRight className="w-5 h-5 stroke-[2.5]" />
@@ -2078,6 +2323,8 @@ export const StaffSimpleScreen = () => {
                   </span>
                 ) : duplicateCheck.isInside ? (
                   <span>Vehicle Already Inside {duplicateCheck.existingSite}</span>
+                ) : duplicateCheck.isCooldownBlocked ? (
+                  <span>1h Cooldown Active • Entered {duplicateCheck.existingSite} ({duplicateCheck.remainingMinutes}m left)</span>
                 ) : tripInfo.isReturning ? (
                   <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)}){locationScope === 'ALL' ? ` • ${activeLocation}` : ''}</span>
                 ) : (
@@ -2099,8 +2346,8 @@ export const StaffSimpleScreen = () => {
                 disabled={isSubmitting}
                 className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-70 ${
                   duplicateCheck.isInside && duplicateCheck.canDirectOutHere
-                    ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/30 ring-2 ring-sky-400 animate-pulse'
-                    : 'bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 shadow-slate-900/30'
+                    ? 'bg-gradient-to-r from-[#3478E5] to-[#6555D9] hover:opacity-95 text-white shadow-[#3478E5]/30 ring-2 ring-[#3478E5]/50 animate-pulse'
+                    : 'bg-[#3478E5]/10 hover:bg-[#3478E5]/18 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-[#235FC2] dark:text-[#7AB0FF] border border-[#3478E5]/35 shadow-xs'
                 }`}
               >
                 {duplicateCheck.isInside && duplicateCheck.canDirectOutHere && exitingMovementId === (duplicateCheck.activeMovement?.id || duplicateCheck.movement?.id) ? (
@@ -2164,10 +2411,10 @@ export const StaffSimpleScreen = () => {
         <div id="lorry-records-section" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           
           {/* LEFT: Today's Lorry Records Table */}
-          <div className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors">
+          <div className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
-          <div className="p-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="p-4 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] space-y-3">
             
             {/* Row 1: Section Title, Active Filter Badge, and Date Controls */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2273,8 +2520,10 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                       activeFilter === 'ALL'
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 font-extrabold shadow-xs'
-                        : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        ? isSiteBView
+                          ? 'bg-[#B44BC2] text-white font-extrabold shadow-xs'
+                          : 'bg-[#6555D9] text-white font-extrabold shadow-xs'
+                        : 'bg-white dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#24324D]'
                     }`}
                   >
                     All Status
@@ -2287,13 +2536,13 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
                       activeFilter === 'INSIDE'
-                        ? 'bg-emerald-600 text-white font-extrabold shadow-xs ring-2 ring-emerald-500/25'
-                        : 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                        ? 'bg-[#12A89A] text-white font-extrabold shadow-xs ring-2 ring-[#12A89A]/30'
+                        : 'bg-white dark:bg-[#1B2640] text-[#0E8378] dark:text-[#4AE0D2] border border-[#12A89A]/30 hover:bg-[#12A89A]/10'
                     }`}
                   >
                     <span>Inside Now</span>
                     <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold ${
-                      activeFilter === 'INSIDE' ? 'bg-black/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                      activeFilter === 'INSIDE' ? 'bg-black/20 text-white' : 'bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2]'
                     }`}>
                       {dateScopedActiveLorries.length}
                     </span>
@@ -2306,8 +2555,8 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer flex items-center space-x-1.5 ${
                       activeFilter === 'RECENT_OUT'
-                        ? 'bg-sky-600 text-white font-extrabold shadow-xs ring-2 ring-sky-500/25'
-                        : 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 hover:bg-sky-50 dark:hover:bg-sky-950/40'
+                        ? 'bg-[#3478E5] text-white font-extrabold shadow-xs ring-2 ring-[#3478E5]/30'
+                        : 'bg-white dark:bg-[#1B2640] text-[#235FC2] dark:text-[#7AB0FF] border border-[#3478E5]/30 hover:bg-[#3478E5]/10'
                     }`}
                   >
                     <span>Recent OUT</span>
@@ -2424,13 +2673,118 @@ export const StaffSimpleScreen = () => {
             </div>
           </div>
 
+          {/* Mobile Stacked Record Cards (< sm) */}
           <div
             onScroll={handleRecordsTableScroll}
-            className="overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700"
+            className="sm:hidden divide-y divide-slate-100 dark:divide-[#24324D]/70 max-h-[500px] overflow-y-auto"
+          >
+            {displayedMovements.length === 0 ? (
+              <div className="py-10 px-4 text-center text-slate-400 dark:text-slate-500 text-xs">
+                {searchQuery && searchQuery.trim()
+                  ? `No lorry records found matching "${searchQuery.trim()}"`
+                  : 'No lorry records found for selected filter.'}
+              </div>
+            ) : (
+              visibleMovements.map((mov, idx) => {
+                const isPending = mov.status === 'IN' && mov.is_active_inside;
+                const entryIst = mov._istDate || (mov.entry_time ? getISTDateString(mov.entry_time) : '');
+                const exitIst = mov._exitIstDate || (mov.exit_time ? getISTDateString(mov.exit_time) : '');
+                const inTimeStr = formatStaffTime(mov.entry_time, todayIST, entryIst, activeFilter === 'RECENT_OUT');
+                const outTimeStr = mov.exit_time ? formatStaffTime(mov.exit_time, todayIST, exitIst, activeFilter === 'RECENT_OUT') : null;
+                const tripNumber = getMovementTripNumber(mov);
+                const siteName = mov.location || 'Site A';
+                const compactNum = getCompactTeamNumber(mov);
+                return (
+                  <div
+                    key={`mob-${mov.id}`}
+                    className={`p-3.5 space-y-2 ${isPending ? 'bg-[#12A89A]/6 dark:bg-[#12A89A]/10' : ''}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono text-slate-400">#{idx + 1}</span>
+                          <span className="font-mono font-black text-sm text-slate-900 dark:text-white">
+                            {mov.plate_number}
+                          </span>
+                          <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                          <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
+                            siteName === 'Site B'
+                              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
+                              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+                          }`}>
+                            {siteName}
+                          </span>
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3478E5]/12 text-[#235FC2] dark:text-[#7AB0FF]">
+                            Team {compactNum}
+                          </span>
+                          {canStaffEditMovement(mov) && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartStaffEdit(mov)}
+                              className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#6555D9]/12 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/25"
+                            >
+                              <Pencil className="w-2.5 h-2.5" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {isPending ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDirectRecordOut(mov)}
+                          disabled={isSubmitting}
+                          className="px-3 py-1.5 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] text-white font-black text-xs shadow-xs shrink-0"
+                        >
+                          {exitingMovementId === mov.id ? 'Saving...' : 'OUT'}
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/25">
+                            OUT Done
+                          </span>
+                          {canStaffRevokeOut(mov) && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartStaffRevertOut(mov)}
+                              disabled={isSubmitting}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#D7A52E]/15 hover:bg-[#D7A52E]/25 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/40 text-[10px] font-black transition cursor-pointer"
+                            >
+                              <RotateCcw className="w-2.5 h-2.5" />
+                              <span>Revoke</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-mono pt-1">
+                      <span className="text-[#D15B1B] dark:text-[#FF9B62] font-bold">IN: {inTimeStr}</span>
+                      <span className={isPending ? 'text-[#A87D16] dark:text-[#F4CB62] font-bold' : 'text-[#235FC2] dark:text-[#7AB0FF] font-semibold'}>
+                        OUT: {isPending ? 'Pending' : (outTimeStr || 'Pending')}
+                      </span>
+                    </div>
+                    {(mov.remarks || mov.entry_notes) && (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        Note: {mov.remarks || mov.entry_notes}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div
+            onScroll={handleRecordsTableScroll}
+            className="hidden sm:block overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-[#24324D]"
           >
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead className="sticky top-0 z-10 bg-slate-100/95 dark:bg-slate-950/95 backdrop-blur-xs shadow-xs">
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] sm:text-xs tracking-wider">
+              <thead className={`sticky top-0 z-10 bg-gradient-to-r shadow-xs ${
+                isSiteBView ? 'from-[#9636A3] to-[#C026D3]' : 'from-[#6555D9] to-[#3478E5]'
+              }`}>
+                <tr className="text-white font-bold uppercase text-[11px] sm:text-xs tracking-wider">
                   <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                   <th className="py-3 px-3 sm:px-4">Lorry Number</th>
                   <th className="py-3 px-2.5 sm:px-3 text-center">OUT</th>
@@ -2440,7 +2794,7 @@ export const StaffSimpleScreen = () => {
                   <th className="py-3 px-3 sm:px-4">Remarks</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+              <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
                 {displayedMovements.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm font-normal">
@@ -2521,6 +2875,8 @@ export const StaffSimpleScreen = () => {
                       onDirectRecordOut={handleDirectRecordOut}
                       canEditLimited={canStaffEditMovement(mov)}
                       onStartStaffEdit={handleStartStaffEdit}
+                      canRevokeOut={canStaffRevokeOut(mov)}
+                      onRequestRevertOut={handleStartStaffRevertOut}
                     />
                   ))
                 )}
@@ -2573,13 +2929,13 @@ export const StaffSimpleScreen = () => {
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
             ========================================================================= */}
-        <div id="staff-daily-reports" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
+        <div id="staff-daily-reports" className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
           
           {/* Section Header: Title, Date Selector, Prev/Next, and PDF Download Button */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#24324D]">
             <div>
               <div className="flex items-center space-x-2">
-                <span className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <span className="p-2 rounded-xl bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF]">
                   <FileText className="w-5 h-5" />
                 </span>
                 <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-wide">
@@ -2597,15 +2953,15 @@ export const StaffSimpleScreen = () => {
               <button
                 type="button"
                 onClick={handlePrevReportDay}
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                className="p-2 rounded-xl border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition"
                 title="Previous Day"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
               {/* Date Input */}
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 shadow-inner">
-                <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mr-2 shrink-0" />
+              <div className="flex items-center bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] rounded-xl px-3 py-1.5 shadow-inner">
+                <Calendar className="w-4 h-4 text-[#6555D9] dark:text-[#A599FF] mr-2 shrink-0" />
                 <input
                   type="date"
                   value={dailyReportDate === 'ALL' ? todayIST : dailyReportDate}
@@ -2623,7 +2979,7 @@ export const StaffSimpleScreen = () => {
                 type="button"
                 onClick={handleNextReportDay}
                 disabled={dailyReportDate >= todayIST}
-                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                className="p-2 rounded-xl border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Next Day"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -2634,7 +2990,7 @@ export const StaffSimpleScreen = () => {
                 type="button"
                 onClick={handleDownloadStaffDailyPDF}
                 disabled={isExportingDailyPDF}
-                className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all active:scale-95 disabled:opacity-50"
+                className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl text-xs font-black shadow-md shadow-[#F07835]/20 hover:shadow-lg transition-all active:scale-95 disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>{isExportingDailyPDF ? 'Generating...' : 'Download Daily Report (PDF)'}</span>
@@ -2656,8 +3012,8 @@ export const StaffSimpleScreen = () => {
                   }}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition shrink-0 cursor-pointer ${
                     dailyReportDate === dStr
-                      ? 'bg-emerald-600 text-white font-bold shadow-xs'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/80'
+                      ? 'bg-[#6555D9] text-white font-bold shadow-xs'
+                      : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-[#24324D]'
                   }`}
                 >
                   {formatISTDisplayDate(dStr)}
@@ -2668,16 +3024,28 @@ export const StaffSimpleScreen = () => {
 
           {/* Trip-Wise Distinct Category Cards (1st Trip, 2nd Trip, 3rd Trip, 4th Trip, 5+ Trips) */}
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center space-x-1.5">
-                <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+            <div className="flex items-center justify-between mb-2.5">
+              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-1.5">
+                <TrendingUp className="w-4 h-4 text-[#B44BC2]" />
                 <span>Trip-Wise Vehicle Count ({staffDailyReport.displayDate})</span>
               </h3>
-              <span className="text-[10px] text-slate-400 italic">Each vehicle counted once in final category</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 italic">Each vehicle counted once in final category</span>
             </div>
 
             {(() => {
               const totalCards = tripTiers.length + (staffDailyReport.tripCategories.trips8Plus > 0 ? 1 : 0);
+              const totalCategoryVehicles = tripTiers.reduce((acc, tier) => {
+                const c = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
+                  tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
+                  tier.tier === 2 ? staffDailyReport?.tripCategories?.trips2 :
+                  tier.tier === 3 ? staffDailyReport?.tripCategories?.trips3 :
+                  tier.tier === 4 ? staffDailyReport?.tripCategories?.trips4 :
+                  tier.tier === 5 ? staffDailyReport?.tripCategories?.trips5 :
+                  tier.tier === 6 ? staffDailyReport?.tripCategories?.trips6 :
+                  tier.tier === 7 ? staffDailyReport?.tripCategories?.trips7 : 0
+                )) || 0;
+                return acc + c;
+              }, 0) + Number(staffDailyReport?.tripCategories?.trips8Plus || 0);
               const lgGridCols =
                 totalCards <= 1 ? 'lg:grid-cols-1' :
                 totalCards === 2 ? 'lg:grid-cols-2' :
@@ -2688,7 +3056,7 @@ export const StaffSimpleScreen = () => {
                 totalCards >= 8 ? 'lg:grid-cols-8' :
                 'lg:grid-cols-7';
               return (
-            <div className={`grid grid-cols-2 sm:grid-cols-4 ${lgGridCols} gap-2 sm:gap-2.5`}>
+            <div className={`grid grid-cols-2 sm:grid-cols-4 ${lgGridCols} gap-2.5 sm:gap-3`}>
               {tripTiers.map((tier) => {
                 const count = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
                   tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
@@ -2700,54 +3068,125 @@ export const StaffSimpleScreen = () => {
                   tier.tier === 7 ? staffDailyReport?.tripCategories?.trips7 : 0
                 )) || 0;
                 const colorCfg = getTripColorConfig(tier.tier);
+                const hex = colorCfg.hex || '#6555D9';
                 const isSelected = selectedTripFilter === tier.tier;
+                const pct = totalCategoryVehicles > 0 ? Math.round((count / totalCategoryVehicles) * 100) : 0;
 
                 return (
                   <button
                     key={tier.tier}
                     type="button"
                     onClick={() => handleDailyReportTripCardClick(tier.tier)}
-                    className={`p-3 rounded-xl border text-center transition-all cursor-pointer ${
+                    style={{
+                      background: isSelected
+                        ? `linear-gradient(135deg, ${hex} 0%, ${hex}DD 100%)`
+                        : `linear-gradient(145deg, ${hex}24 0%, ${hex}0D 55%, ${hex}05 100%)`,
+                      borderColor: isSelected ? hex : `${hex}66`,
+                      boxShadow: isSelected ? `0 10px 24px -8px ${hex}99` : undefined
+                    }}
+                    className={`relative overflow-hidden p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
                       isSelected
-                        ? `${colorCfg.badge} ring-2 ring-offset-1 ring-amber-500 shadow-md scale-[1.03]`
-                        : `${colorCfg.card} hover:scale-[1.02] hover:shadow-xs active:scale-95`
+                        ? 'text-white ring-2 ring-offset-2 ring-[#F07835] dark:ring-offset-[#131C31] scale-[1.03]'
+                        : 'hover:scale-[1.03] hover:shadow-md active:scale-95'
                     }`}
                     title={`Click to filter vehicles on ${tier.label}`}
                   >
-                    <div className="text-[10px] font-bold uppercase tracking-wider">{tier.label}</div>
-                    <div className="text-xl sm:text-2xl font-black font-mono mt-1">
+                    <div
+                      className="absolute inset-x-0 top-0 h-1"
+                      style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.6)' : hex }}
+                    />
+                    <div
+                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                        isSelected ? 'bg-black/20 text-white' : 'text-white shadow-2xs'
+                      }`}
+                      style={!isSelected ? { backgroundColor: hex } : undefined}
+                    >
+                      {tier.label}
+                    </div>
+                    <div className={`text-2xl sm:text-3xl font-black font-mono mt-1.5 ${
+                      isSelected ? 'text-white' : 'text-slate-900 dark:text-white'
+                    }`}>
                       {count}
                     </div>
-                    <div className="text-[10px] opacity-80 mt-0.5">
-                      {count === 1 ? '1 vehicle' : `${count} vehicles`}
+                    <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${
+                      isSelected ? 'bg-black/25' : 'bg-slate-200/80 dark:bg-[#0B1120]/70'
+                    }`}>
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.max(pct, count > 0 ? 8 : 0)}%`,
+                          backgroundColor: isSelected ? '#FFFFFF' : hex
+                        }}
+                      />
+                    </div>
+                    <div
+                      className={`text-[10px] font-bold mt-1 font-mono ${isSelected ? 'text-white/95' : ''}`}
+                      style={!isSelected ? { color: hex } : undefined}
+                    >
+                      {count === 1 ? '1 vehicle' : `${count} vehicles`} · {pct}%
                     </div>
                   </button>
                 );
               })}
 
               {/* Overflow tier card if any vehicles exceed configured max tier */}
-              {staffDailyReport.tripCategories.trips8Plus > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleDailyReportTripCardClick('OVERFLOW')}
-                  className={`col-span-2 sm:col-span-1 p-3 rounded-xl border text-center transition-all cursor-pointer ${
-                    selectedTripFilter === 'OVERFLOW'
-                      ? 'bg-rose-500 text-white border-rose-600 ring-2 ring-offset-1 ring-rose-400 shadow-md scale-[1.03]'
-                      : 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300 hover:scale-[1.02] active:scale-95'
-                  }`}
-                  title="Click to filter vehicles with extended trips"
-                >
-                  <div className="text-[10px] font-bold uppercase tracking-wider">
-                    {(staffDailyReport.tripCategories.maxTier || 5) + 1}+ Trips
-                  </div>
-                  <div className="text-xl sm:text-2xl font-black font-mono mt-1">
-                    {staffDailyReport.tripCategories.trips8Plus}
-                  </div>
-                  <div className="text-[10px] opacity-80 mt-0.5">
-                    Exceeding tiers
-                  </div>
-                </button>
-              )}
+              {staffDailyReport.tripCategories.trips8Plus > 0 && (() => {
+                const overCount = Number(staffDailyReport.tripCategories.trips8Plus || 0);
+                const overPct = totalCategoryVehicles > 0 ? Math.round((overCount / totalCategoryVehicles) * 100) : 0;
+                const isSelected = selectedTripFilter === 'OVERFLOW';
+                const hex = '#E34B3F';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => handleDailyReportTripCardClick('OVERFLOW')}
+                    style={{
+                      background: isSelected
+                        ? `linear-gradient(135deg, ${hex} 0%, #B44BC2 100%)`
+                        : `linear-gradient(145deg, ${hex}26 0%, ${hex}0D 100%)`,
+                      borderColor: isSelected ? hex : `${hex}66`,
+                      boxShadow: isSelected ? `0 10px 24px -8px ${hex}99` : undefined
+                    }}
+                    className={`relative overflow-hidden col-span-2 sm:col-span-1 p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
+                      isSelected
+                        ? 'text-white ring-2 ring-offset-2 ring-[#E34B3F] dark:ring-offset-[#131C31] scale-[1.03]'
+                        : 'hover:scale-[1.03] hover:shadow-md active:scale-95'
+                    }`}
+                    title="Click to filter vehicles with extended trips"
+                  >
+                    <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.6)' : hex }} />
+                    <div
+                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                        isSelected ? 'bg-black/20 text-white' : 'text-white shadow-2xs'
+                      }`}
+                      style={!isSelected ? { backgroundColor: hex } : undefined}
+                    >
+                      {(staffDailyReport.tripCategories.maxTier || 5) + 1}+ Trips
+                    </div>
+                    <div className={`text-2xl sm:text-3xl font-black font-mono mt-1.5 ${
+                      isSelected ? 'text-white' : 'text-slate-900 dark:text-white'
+                    }`}>
+                      {overCount}
+                    </div>
+                    <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${
+                      isSelected ? 'bg-black/25' : 'bg-slate-200/80 dark:bg-[#0B1120]/70'
+                    }`}>
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${Math.max(overPct, overCount > 0 ? 8 : 0)}%`,
+                          backgroundColor: isSelected ? '#FFFFFF' : hex
+                        }}
+                      />
+                    </div>
+                    <div
+                      className={`text-[10px] font-bold mt-1 font-mono ${isSelected ? 'text-white/95' : ''}`}
+                      style={!isSelected ? { color: hex } : undefined}
+                    >
+                      {overCount} vehicles · {overPct}%
+                    </div>
+                  </button>
+                );
+              })()}
             </div>
               );
             })()}
@@ -2830,11 +3269,11 @@ export const StaffSimpleScreen = () => {
 
             {/* ================= MODAL: QUICK OUT PICKER ================= */}
 {isQuickOutPickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
               <div className="flex items-center space-x-2">
-                <span className="p-2 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+                <span className="p-2 rounded-xl bg-[#3478E5]/15 text-[#3478E5] dark:text-[#7AB0FF]">
                   <ArrowUpRight className="w-5 h-5" />
                 </span>
                 <div>
@@ -2849,7 +3288,7 @@ export const StaffSimpleScreen = () => {
                   setIsQuickOutPickerOpen(false);
                   setQuickOutSearch('');
                 }}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2640] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2857,13 +3296,13 @@ export const StaffSimpleScreen = () => {
 
             {siteActiveLorries.length > 0 && (
               <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#3478E5]" />
                 <input
                   type="text"
                   placeholder="Filter by plate number..."
                   value={quickOutSearch}
                   onChange={(e) => setQuickOutSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-sky-500"
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#3478E5]"
                 />
               </div>
             )}
@@ -3021,15 +3460,15 @@ export const StaffSimpleScreen = () => {
             if (e.key === 'Escape') handleCancelStaffEdit();
           }}
         >
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
               <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-500/10 border border-indigo-300 dark:border-indigo-500/30 flex items-center justify-center text-indigo-700 dark:text-indigo-400">
+                <div className="w-8 h-8 rounded-xl bg-[#6555D9]/15 border border-[#6555D9]/30 flex items-center justify-center text-[#6555D9] dark:text-[#A599FF]">
                   <Pencil className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Edit Site / Vehicle Number</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Only Site and Vehicle Number can be modified</p>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Edit Movement Details</h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Update Site, Vehicle Number & IN/OUT Time (IST)</p>
                 </div>
               </div>
               <button
@@ -3137,20 +3576,61 @@ export const StaffSimpleScreen = () => {
                 </div>
               </div>
 
+              {/* 3. IN Time & OUT Time (IST) */}
+              <div className={`grid grid-cols-1 ${staffEditHasExit ? 'sm:grid-cols-2' : ''} gap-3`}>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#D15B1B] dark:text-[#FF9B62] mb-1.5">
+                    IN Time (IST)
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    disabled={isSavingStaffEdit}
+                    value={staffEditEntryTime}
+                    onChange={(e) => {
+                      setStaffEditEntryTime(e.target.value);
+                      setStaffEditError(null);
+                    }}
+                    className="w-full bg-slate-50 dark:bg-[#0B1120] border border-slate-300 dark:border-[#24324D] rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#F07835]"
+                    aria-label="Edit IN Time"
+                  />
+                </div>
+
+                {staffEditHasExit && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-[#235FC2] dark:text-[#7AB0FF] mb-1.5">
+                      OUT Time (IST)
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      disabled={isSavingStaffEdit}
+                      value={staffEditExitTime}
+                      onChange={(e) => {
+                        setStaffEditExitTime(e.target.value);
+                        setStaffEditError(null);
+                      }}
+                      className="w-full bg-slate-50 dark:bg-[#0B1120] border border-slate-300 dark:border-[#24324D] rounded-xl px-3 py-2.5 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#3478E5]"
+                      aria-label="Edit OUT Time"
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Action Buttons */}
               <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={handleCancelStaffEdit}
                   disabled={isSavingStaffEdit}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingStaffEdit || !isStaffEditPlateValid || Boolean(staffEditDbCheck.conflict)}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-400 active:scale-[0.99] text-white font-black text-xs shadow-md transition inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#6555D9] to-[#3478E5] hover:opacity-95 disabled:opacity-50 active:scale-[0.99] text-white font-black text-xs shadow-md transition inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {isSavingStaffEdit ? (
                     <>
@@ -3163,6 +3643,110 @@ export const StaffSimpleScreen = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: STAFF REVOKE ACCIDENTAL OUT ================= */}
+      {revertingStaffMov && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 dark:bg-[#0B1120]/85 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
+              <div className="flex items-center space-x-2.5">
+                <span className="p-2 rounded-xl bg-[#D7A52E]/15 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/30">
+                  <RotateCcw className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="text-base font-black">Revoke Accidental OUT?</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Restores vehicle back to <strong>Inside Yard</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelStaffRevertOut}
+                disabled={isRevertingStaffOut}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2640] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                aria-label="Close revoke OUT modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-2xl p-3.5 text-xs space-y-2">
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Vehicle Number:</span>
+                <span className="font-mono font-black text-slate-900 dark:text-white">{revertingStaffMov.plate_number}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Site & Duty Team:</span>
+                <span className="font-bold">
+                  {revertingStaffMov.location || 'Site A'} • {revertingStaffMov.team_name || revertingStaffMov.team || 'Team 1'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Original IN Time:</span>
+                <span className="font-mono font-bold text-[#D15B1B] dark:text-[#FF9B62]">
+                  {revertingStaffMov.entry_time ? format(new Date(revertingStaffMov.entry_time), 'dd MMM yyyy, hh:mm a') : '-'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Completed OUT Time:</span>
+                <span className="font-mono font-bold text-[#235FC2] dark:text-[#7AB0FF]">
+                  {revertingStaffMov.exit_time ? format(new Date(revertingStaffMov.exit_time), 'dd MMM yyyy, hh:mm a') : '-'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1.5">
+                Audit Reason (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Accidental OUT click at gate"
+                value={staffRevertReason}
+                onChange={(e) => setStaffRevertReason(e.target.value)}
+                disabled={isRevertingStaffOut}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D7A52E]/50"
+              />
+            </div>
+
+            {staffRevertError && (
+              <div className="p-2.5 rounded-xl bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border border-[#E34B3F]/45 text-xs font-bold text-[#C93B30] dark:text-[#FF857D]">
+                {staffRevertError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCancelStaffRevertOut}
+                disabled={isRevertingStaffOut}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-xs font-bold text-slate-700 dark:text-slate-200 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmStaffRevertOut}
+                disabled={isRevertingStaffOut}
+                className="flex-1 py-2.5 bg-[#D7A52E] hover:bg-[#C49422] disabled:opacity-50 text-slate-950 rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5 shadow-md"
+              >
+                {isRevertingStaffOut ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Revoking OUT...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Confirm Revoke OUT</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -472,6 +472,8 @@ export const AdminStaffTeams = ({
                         <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
                           s.role === 'admin'
                             ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300'
+                            : s.role === 'user'
+                            ? 'bg-[#28A6C5]/15 text-[#1A849E] dark:text-[#63D2EE] border border-[#28A6C5]/35'
                             : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300'
                         }`}>
                           {s.role}
@@ -670,6 +672,7 @@ export const AdminStaffTeams = ({
                     onChange={(e) => setStaffForm({ ...staffForm, role: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
                   >
+                    <option value="user">Read-Only User</option>
                     <option value="staff">Gate Staff</option>
                     <option value="admin">System Admin</option>
                   </CustomSelect>

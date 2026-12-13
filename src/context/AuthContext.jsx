@@ -172,7 +172,7 @@ export const AuthProvider = ({ children }) => {
       if (res.ok && data.success && data.user) {
         const safeUser = {
           ...data.user,
-          full_name: data.user.full_name || data.user.name || (data.user.role === 'admin' ? 'System Admin' : 'Gate Staff'),
+          full_name: data.user.full_name || data.user.name || (data.user.role === 'admin' ? 'System Admin' : data.user.role === 'user' ? 'Read-Only User' : 'Gate Staff'),
           role: data.user.role || 'staff',
           is_active: data.user.is_active !== false
         };
@@ -182,7 +182,7 @@ export const AuthProvider = ({ children }) => {
       } else if (data && data.error) {
         if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
           // allow master admin
-        } else if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && (cleanPass === 'Staff@123' || cleanPass === 'StaffPass@123')) {
+        } else if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && cleanPass === 'Staff@12') {
           // allow master staff
         } else {
           return { success: false, error: data.error };
@@ -209,9 +209,9 @@ export const AuthProvider = ({ children }) => {
       }
     }
 
-    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@123)
+    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@12)
     if (cleanEmail === 'staff@gmail.com') {
-      if (cleanPass === 'Staff@123') {
+      if (cleanPass === 'Staff@12') {
         const staffUser = {
           id: 'usr_staff_gate',
           email: 'staff@gmail.com',
@@ -226,7 +226,24 @@ export const AuthProvider = ({ children }) => {
       }
     }
 
-    // 4. Check allStaff roster (custom added staff)
+    // 3b. Direct Read-Only User Fallback (user@gmail.com / User@12)
+    if (cleanEmail === 'user@gmail.com') {
+      if (cleanPass === 'User@12') {
+        const viewerUser = {
+          id: 'usr_viewer_readonly',
+          email: 'user@gmail.com',
+          full_name: 'Read-Only User',
+          role: 'user',
+          is_active: true
+        };
+        commitAuthSession(viewerUser, `fg_user_${Date.now()}`);
+        return { success: true, user: viewerUser };
+      } else {
+        return { success: false, error: 'Invalid email or password' };
+      }
+    }
+
+    // 4. Check allStaff roster (custom added staff / user / admin)
     const match = (allStaff || []).find(s => s.email?.toLowerCase?.().trim() === cleanEmail);
     if (match && cleanEmail !== 'admin@gmail.com' && cleanEmail !== 'staff@gmail.com' && match.password === cleanPass) {
       const matchedUser = {
@@ -281,6 +298,15 @@ export const AuthProvider = ({ children }) => {
         is_active: true
       };
       commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
+    } else if (role === 'user') {
+      const viewerUser = {
+        id: 'usr_viewer_readonly',
+        email: 'user@gmail.com',
+        full_name: 'Read-Only User',
+        role: 'user',
+        is_active: true
+      };
+      commitAuthSession(viewerUser, `fg_user_${Date.now()}`);
     } else {
       const staffUser = {
         id: 'usr_staff_gate',
@@ -369,6 +395,8 @@ export const AuthProvider = ({ children }) => {
   const isAuthenticated = Boolean(profile && profile.id);
   const isAdmin = Boolean(profile && profile.role === 'admin');
   const isStaff = Boolean(profile && profile.role === 'staff');
+  const isUser = Boolean(profile && profile.role === 'user');
+  const userRole = profile?.role || null;
 
   return (
     <AuthContext.Provider
@@ -379,6 +407,8 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated,
         isAdmin,
         isStaff,
+        isUser,
+        userRole,
         allStaff,
         login,
         loginAsDemoUser,

@@ -45,6 +45,13 @@ const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'admin@gmail.com';
 const ADMIN_PASS   = process.env.ADMIN_PASS || 'Admin@143';
 const AUTH_SECRET  = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
 
+function normalizeUserRole(role) {
+  const r = String(role || '').trim().toLowerCase();
+  if (r === 'admin') return 'admin';
+  if (r === 'user' || r === 'viewer' || r === 'readonly' || r === 'read-only') return 'user';
+  return 'staff';
+}
+
 function signAuthToken(user) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({
@@ -94,6 +101,9 @@ function getAuthUser(req, url) {
   if (token.startsWith('fg_staff_') || token.startsWith('fg_tok_')) {
     return { id: 'usr_staff_gate', email: 'staff@gmail.com', role: 'staff', name: 'Gate Security Staff' };
   }
+  if (token.startsWith('fg_user_')) {
+    return { id: 'usr_viewer_readonly', email: 'user@gmail.com', role: 'user', name: 'Read-Only User' };
+  }
 
   return null;
 }
@@ -115,12 +125,15 @@ let hasActiveUniqueIndex = false;
 let activeUniqueIndexMode = 'none';
 let hasLegacyMissingCompactPlate = true;
 let movementIndexesSummary = [];
+let dbReadyPromise = null;
 
 async function connectDB() {
   console.log('🔗 Connecting to MongoDB Atlas...');
   mongoClient = new MongoClient(MONGODB_URI, {
     serverSelectionTimeoutMS: 10000,
     socketTimeoutMS: 45000,
+    maxPoolSize: 20,
+    minPoolSize: 2,
   });
   await mongoClient.connect();
   db = mongoClient.db(DB_NAME);
@@ -142,6 +155,8 @@ async function connectDB() {
     movementsCol.createIndex({ status: 1 }).catch(() => {}),
     movementsCol.createIndex({ entry_time: -1 }).catch(() => {}),
     movementsCol.createIndex({ updated_at: -1 }).catch(() => {}),
+    movementsCol.createIndex({ updated_at: -1, entry_time: -1 }).catch(() => {}),
+    movementsCol.createIndex({ entry_ist_date: 1, location: 1 }).catch(() => {}),
     staffCol.createIndex({ email: 1 }, { unique: true }).catch(() => {}),
     weeklySummariesCol.createIndex({ week_id: 1 }, { unique: true }).catch(() => {}),
     weeklySummariesCol.createIndex({ week_start: -1 }).catch(() => {}),
@@ -158,70 +173,98 @@ async function connectDB() {
       .catch(() => false),
     ensureSecurityOpsIndexes(db),
   ]);
-  const legacyCheckDoc = initResults[16];
-  const dailyIdxState = initResults[17] || {};
-  const opUniqOk = initResults[18];
+  const legacyCheckDoc = initResults[18];
+  const dailyIdxState = initResults[19] || {};
+  const opUniqOk = initResults[20];
   activeUniqueIndexMode = dailyIdxState.mode || 'none';
   movementIndexesSummary = Array.isArray(dailyIdxState.indexesSummary) ? dailyIdxState.indexesSummary : [];
   hasLegacyMissingCompactPlate = Boolean(legacyCheckDoc);
   hasActiveUniqueIndex = Boolean(dailyIdxState.hasActiveUniqueIndex && opUniqOk);
 
-  // Seed admin if not exists & update password if changed
-  const adminExists = await staffCol.findOne({ email: ADMIN_EMAIL });
+  // Seed accounts & default teams in parallel to minimize startup latency
+  const [adminExists, staffGmailExists, staffExists, viewerExists, teamsCount] = await Promise.all([
+    staffCol.findOne({ email: ADMIN_EMAIL }),
+    staffCol.findOne({ email: 'staff@gmail.com' }),
+    staffCol.findOne({ email: 'staff@fleetgate.com' }),
+    staffCol.findOne({ email: 'user@gmail.com' }),
+    teamsCol.estimatedDocumentCount(),
+  ]);
+
+  const seedOps = [];
   if (!adminExists) {
-    await staffCol.insertOne({
-      id: randomUUID(),
-      name: 'Admin',
-      full_name: 'Admin',
-      email: ADMIN_EMAIL,
-      password: ADMIN_PASS,
-      role: 'admin',
-      is_active: true,
-      created_at: new Date(),
-    });
-    console.log('✅ Admin account seeded');
+    seedOps.push(
+      staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Admin',
+        full_name: 'Admin',
+        email: ADMIN_EMAIL,
+        password: ADMIN_PASS,
+        role: 'admin',
+        is_active: true,
+        created_at: new Date(),
+      }).then(() => console.log('✅ Admin account seeded'))
+    );
   } else if (adminExists.password !== ADMIN_PASS) {
-    await staffCol.updateOne({ email: ADMIN_EMAIL }, { $set: { password: ADMIN_PASS, role: 'admin' } });
-    console.log('✅ Admin account password updated');
+    seedOps.push(
+      staffCol.updateOne({ email: ADMIN_EMAIL }, { $set: { password: ADMIN_PASS, role: 'admin' } })
+        .then(() => console.log('✅ Admin account password updated'))
+    );
   }
 
-  // Seed staff@gmail.com if not exists & update password
-  const staffGmailExists = await staffCol.findOne({ email: 'staff@gmail.com' });
   if (!staffGmailExists) {
-    await staffCol.insertOne({
-      id: randomUUID(),
-      name: 'Gate Security Staff',
-      full_name: 'Gate Security Staff',
-      email: 'staff@gmail.com',
-      password: 'Staff@123',
-      role: 'staff',
-      is_active: true,
-      created_at: new Date(),
-    });
-    console.log('✅ Staff (staff@gmail.com) account seeded');
-  } else if (staffGmailExists.password !== 'Staff@123') {
-    await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff' } });
-    console.log('✅ Staff (staff@gmail.com) password updated');
+    seedOps.push(
+      staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Gate Security Staff',
+        full_name: 'Gate Security Staff',
+        email: 'staff@gmail.com',
+        password: 'Staff@12',
+        role: 'staff',
+        is_active: true,
+        created_at: new Date(),
+      }).then(() => console.log('✅ Staff (staff@gmail.com) account seeded'))
+    );
+  } else if (staffGmailExists.password !== 'Staff@12') {
+    seedOps.push(
+      staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff' } })
+        .then(() => console.log('✅ Staff (staff@gmail.com) password updated'))
+    );
   }
 
-  // Seed default gate staff legacy if not exists
-  const staffExists = await staffCol.findOne({ email: 'staff@fleetgate.com' });
   if (!staffExists) {
-    await staffCol.insertOne({
-      id: randomUUID(),
-      name: 'Gate Security Staff',
-      full_name: 'Gate Security Staff',
-      email: 'staff@fleetgate.com',
-      password: 'Staff@123',
-      role: 'staff',
-      is_active: true,
-      created_at: new Date(),
-    });
-    console.log('✅ Default Gate Security account seeded');
+    seedOps.push(
+      staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Gate Security Staff',
+        full_name: 'Gate Security Staff',
+        email: 'staff@fleetgate.com',
+        password: 'Staff@12',
+        role: 'staff',
+        is_active: true,
+        created_at: new Date(),
+      }).then(() => console.log('✅ Default Gate Security account seeded'))
+    );
+  } else if (staffExists.password !== 'Staff@12') {
+    seedOps.push(
+      staffCol.updateOne({ email: 'staff@fleetgate.com' }, { $set: { password: 'Staff@12', role: 'staff' } })
+    );
   }
 
-  // Seed default teams if not exists
-  const teamsCount = await teamsCol.countDocuments();
+  if (!viewerExists) {
+    seedOps.push(
+      staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Read-Only User',
+        full_name: 'Read-Only User',
+        email: 'user@gmail.com',
+        password: 'User@12',
+        role: 'user',
+        is_active: true,
+        created_at: new Date(),
+      }).then(() => console.log('✅ Read-Only User (user@gmail.com) account seeded'))
+    );
+  }
+
   if (teamsCount === 0) {
     const initialTeams = [
       {
@@ -257,8 +300,13 @@ async function connectDB() {
         updated_at: new Date()
       }
     ];
-    await teamsCol.insertMany(initialTeams);
-    console.log('✅ Default Teams (Team 1 to Team 4) seeded');
+    seedOps.push(
+      teamsCol.insertMany(initialTeams).then(() => console.log('✅ Default Teams (Team 1 to Team 4) seeded'))
+    );
+  }
+
+  if (seedOps.length > 0) {
+    await Promise.all(seedOps);
   }
 
   console.log(`✅ MongoDB connected → database: "${DB_NAME}"`);
@@ -756,20 +804,28 @@ async function runWeeklyMaintenance() {
   }
 }
 
+function toIsoFast(val) {
+  if (!val) return null;
+  if (val instanceof Date) return isNaN(val.getTime()) ? null : val.toISOString();
+  if (typeof val === 'string' && val.endsWith('Z') && val.length >= 20 && val.length <= 27) return val;
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 function serializeDoc(doc) {
   if (!doc) return null;
   const { _id, ...rest } = doc;
-  const entryTime = rest.entry_time || rest.in_time;
-  const exitTime = rest.exit_time || rest.out_time;
+  const entryIso = toIsoFast(rest.entry_time || rest.in_time);
+  const exitIso = toIsoFast(rest.exit_time || rest.out_time);
   const isInside = isMovementActiveInside(rest);
   const rawPlate = rest.plate_number || rest.vehicle_number || '';
   return {
     ...rest,
     _id: _id?.toString(),
-    entry_time: entryTime ? new Date(entryTime).toISOString() : null,
-    in_time: entryTime ? new Date(entryTime).toISOString() : null,
-    exit_time: exitTime ? new Date(exitTime).toISOString() : null,
-    out_time: exitTime ? new Date(exitTime).toISOString() : null,
+    entry_time: entryIso,
+    in_time: entryIso,
+    exit_time: exitIso,
+    out_time: exitIso,
     plate_number: rawPlate,
     vehicle_number: rawPlate,
     location: normalizeLocation(rest.location),
@@ -825,6 +881,10 @@ async function handleAPI(req, res) {
       'Access-Control-Expose-Headers': 'ETag',
     });
     return res.end();
+  }
+
+  if (dbReadyPromise) {
+    await dbReadyPromise;
   }
 
   // ── Health
@@ -884,9 +944,9 @@ async function handleAPI(req, res) {
       return json(res, 200, { success: true, user: safeUser, token });
     }
 
-    // Strict enforcement for Staff (staff@gmail.com must use Staff@123)
+    // Strict enforcement for Staff (staff@gmail.com must use Staff@12)
     if (cleanEmail === 'staff@gmail.com') {
-      if (cleanPass !== 'Staff@123') {
+      if (cleanPass !== 'Staff@12') {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
       let user = await staffCol.findOne({ email: cleanEmail });
@@ -896,8 +956,8 @@ async function handleAPI(req, res) {
         user.role = 'staff';
         user.is_active = true;
       }
-      user.password = 'Staff@123';
-      await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@123', role: 'staff', is_active: true } }).catch(() => {});
+      user.password = 'Staff@12';
+      await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff', is_active: true } }).catch(() => {});
       const { password: _, ...safeUser } = user;
       const token = signAuthToken(safeUser);
       return json(res, 200, { success: true, user: safeUser, token });
@@ -905,13 +965,13 @@ async function handleAPI(req, res) {
 
     let user = await staffCol.findOne({ email: cleanEmail });
     if (!user) {
-      if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+      if (cleanEmail === 'staff@fleetgate.com' && cleanPass === 'Staff@12') {
         user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@fleetgate.com', role: 'staff', is_active: true };
       } else {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
     } else if (user.password !== cleanPass) {
-      if (cleanEmail === 'staff@fleetgate.com' && (cleanPass === 'StaffPass@123' || cleanPass === 'Staff@123')) {
+      if (cleanEmail === 'staff@fleetgate.com' && cleanPass === 'Staff@12') {
         user.role = 'staff';
       } else {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
@@ -921,10 +981,13 @@ async function handleAPI(req, res) {
     if (!user) {
       return json(res, 401, { success: false, error: 'Invalid email or password' });
     }
+    if (user.is_active === false) {
+      return json(res, 403, { success: false, error: 'Account is suspended. Please contact your Administrator.' });
+    }
 
     const { password: _, ...safeUser } = user;
     safeUser.is_active = user.is_active !== false;
-    safeUser.role = user.role || 'staff';
+    safeUser.role = normalizeUserRole(user.role);
     const token = signAuthToken(safeUser);
     return json(res, 200, { success: true, user: safeUser, token });
   }
@@ -952,6 +1015,14 @@ async function handleAPI(req, res) {
     return true;
   };
 
+  if (authUser.role === 'user' && method !== 'GET') {
+    return json(res, 403, {
+      success: false,
+      code: 'READ_ONLY_USER',
+      error: 'Forbidden: Read-only User accounts cannot create, modify, or delete records.'
+    });
+  }
+
   // ── Staff List (admin only — returns live list from MongoDB Atlas without password hash)
   if (path_ === '/api/staff' && method === 'GET') {
     const staff = await staffCol.find({}, { projection: { password: 0 } }).sort({ created_at: -1 }).toArray();
@@ -967,8 +1038,8 @@ async function handleAPI(req, res) {
     const body = await readBody(req);
     const name = (body.fullName || body.full_name || body.name || '').trim();
     const email = (body.email || '').toLowerCase().trim();
-    const password = (body.password || 'StaffPass@123').trim();
-    const role = body.role === 'admin' ? 'admin' : 'staff';
+    const password = (body.password || 'Staff@12').trim();
+    const role = normalizeUserRole(body.role);
     const is_active = body.isActive !== undefined ? Boolean(body.isActive) : (body.is_active !== undefined ? Boolean(body.is_active) : true);
 
     if (!name || !email) {
@@ -1023,7 +1094,7 @@ async function handleAPI(req, res) {
       updateData.password = body.password.trim();
     }
     if (body.role) {
-      updateData.role = body.role === 'admin' ? 'admin' : 'staff';
+      updateData.role = normalizeUserRole(body.role);
     }
     if (body.isActive !== undefined || body.is_active !== undefined) {
       updateData.is_active = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
@@ -1384,10 +1455,9 @@ async function handleAPI(req, res) {
     return json(res, result.statusCode, result.payload);
   }
 
-  // ── Admin Revoke OUT / Undo Accidental OUT (Admin only, atomic + audit preserved)
+  // ── Revoke OUT / Undo Accidental OUT (Site-authorized Staff & Admin, atomic + audit preserved)
   const revertOutMatch = path_.match(/^\/api\/movements\/([^/]+)\/revert-out$/);
   if (revertOutMatch && (method === 'POST' || method === 'PUT')) {
-    if (!requireAdmin()) return;
     const id = decodeURIComponent(revertOutMatch[1]);
     const body = await readBody(req);
     const result = await executeRevertMovementOut({
@@ -1398,6 +1468,7 @@ async function handleAPI(req, res) {
       body,
       normalizeVehicle,
       normalizeLocation,
+      isLocationAllowedForUser,
       isMovementActiveInside,
       findActiveInsideMovement,
       serializeDoc
@@ -1802,22 +1873,40 @@ const staticCache = new Map();
 function serveStatic(req, res) {
   let reqPath = (req.url || '/').split('?')[0];
   let filePath = path.join(DIST_DIR, reqPath === '/' ? 'index.html' : reqPath);
+  const isHashedAsset = reqPath.startsWith('/assets/');
+  const extDirect = path.extname(filePath).toLowerCase();
 
-  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(DIST_DIR, 'index.html');
+  let entry = isHashedAsset ? staticCache.get(filePath) : null;
+  let cacheControl = isHashedAsset ? 'public, max-age=31536000, immutable' : null;
+  let ext = extDirect;
+
+  if (!entry) {
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(DIST_DIR, 'index.html');
+    }
+
+    const stat = fs.statSync(filePath);
+    const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+    ext = path.extname(filePath).toLowerCase();
+    const isHtml = ext === '.html';
+    cacheControl = isHtml
+      ? 'no-cache, must-revalidate'
+      : 'public, max-age=31536000, immutable';
+
+    entry = staticCache.get(filePath);
+    if (!entry || entry.etag !== etag) {
+      const raw = fs.readFileSync(filePath);
+      const gzip = COMPRESSIBLE_EXTS.has(ext) && raw.length > 1024
+        ? zlib.gzipSync(raw, { level: 6 })
+        : null;
+      entry = { etag, raw, gzip };
+      staticCache.set(filePath, entry);
+    }
   }
 
-  const stat = fs.statSync(filePath);
-  const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
-  const ext  = path.extname(filePath).toLowerCase();
-  const isHtml = ext === '.html';
-  const cacheControl = isHtml
-    ? 'no-cache, must-revalidate'
-    : 'public, max-age=31536000, immutable';
-
-  if (req.headers['if-none-match'] === etag) {
+  if (req.headers['if-none-match'] === entry.etag) {
     res.writeHead(304, {
-      'ETag': etag,
+      'ETag': entry.etag,
       'Cache-Control': cacheControl,
       'Vary': 'Accept-Encoding',
       'Access-Control-Allow-Origin': '*',
@@ -1826,16 +1915,6 @@ function serveStatic(req, res) {
   }
 
   const mime = MIME[ext] || 'application/octet-stream';
-  let entry = staticCache.get(filePath);
-  if (!entry || entry.etag !== etag) {
-    const raw = fs.readFileSync(filePath);
-    const gzip = COMPRESSIBLE_EXTS.has(ext) && raw.length > 1024
-      ? zlib.gzipSync(raw, { level: 6 })
-      : null;
-    entry = { etag, raw, gzip };
-    staticCache.set(filePath, entry);
-  }
-
   const acceptEnc = String(req.headers['accept-encoding'] || '');
   const useGzip = Boolean(entry.gzip && acceptEnc.includes('gzip'));
   const body = useGzip ? entry.gzip : entry.raw;
@@ -1844,7 +1923,7 @@ function serveStatic(req, res) {
     'Content-Type': mime,
     'Content-Length': body.length,
     'Cache-Control': cacheControl,
-    'ETag': etag,
+    'ETag': entry.etag,
     'Vary': 'Accept-Encoding',
     'Access-Control-Allow-Origin': '*',
   };
@@ -1871,9 +1950,18 @@ const server = http.createServer(async (req, res) => {
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 async function start() {
-  await connectDB();
+  // Begin DB connection immediately and bind HTTP port right away so static UI loads without delay
+  dbReadyPromise = connectDB();
 
-  // Run weekly retention & archival maintenance on boot
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`\n🚛 FleetGate Server running on port ${PORT}`);
+    console.log(`   Local:   http://localhost:${PORT}`);
+    console.log(`   Network: http://0.0.0.0:${PORT}\n`);
+  });
+
+  await dbReadyPromise;
+
+  // Run weekly retention & archival maintenance on boot (non-blocking)
   runWeeklyMaintenance().catch(err => {
     console.error('Initial weekly maintenance failed:', err);
   });
@@ -1884,12 +1972,6 @@ async function start() {
       console.error('Scheduled weekly maintenance failed:', err);
     });
   }, 60 * 60 * 1000); // 1 hour interval
-
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`\n🚛 FleetGate Server running on port ${PORT}`);
-    console.log(`   Local:   http://localhost:${PORT}`);
-    console.log(`   Network: http://0.0.0.0:${PORT}\n`);
-  });
 }
 
 start().catch(err => {

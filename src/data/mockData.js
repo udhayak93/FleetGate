@@ -13,7 +13,7 @@ export const INITIAL_PROFILES = [
     email: 'staff@gmail.com',
     full_name: 'Gate Security Staff',
     role: 'staff',
-    password: 'Staff@123',
+    password: 'Staff@12',
     is_active: true,
     created_at: new Date().toISOString(),
   }

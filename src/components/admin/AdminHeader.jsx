@@ -3,39 +3,254 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { 
-  LayoutDashboard, 
-  Truck, 
-  Database, 
-  FileSpreadsheet, 
-  Users, 
-  ShieldCheck, 
-  Bell, 
-  ExternalLink, 
-  LogOut, 
+import {
+  LayoutDashboard,
+  Truck,
+  Database,
+  FileSpreadsheet,
+  Users,
+  ShieldCheck,
+  Bell,
+  ExternalLink,
+  LogOut,
   AlertTriangle,
   Clock,
   CheckCircle2,
   X,
   MapPin,
-  TrendingUp
+  TrendingUp,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Calendar
 } from 'lucide-react';
 
-export const AdminHeader = React.memo(({ 
-  activeTab, 
-  setActiveTab, 
-  onOpenStaffView, 
+const NAV_GROUPS = [
+  {
+    groupLabel: 'Operations',
+    items: [
+      { id: 'overview', label: 'Overview', breadcrumb: 'Fleet Operations / Executive Overview', title: 'Admin Executive Dashboard', icon: LayoutDashboard, color: '#6555D9' },
+      { id: 'movements', label: 'Movements', breadcrumb: 'Fleet Operations / Gate Movements', title: 'Gate Movements & Yard Control', icon: Truck, color: '#12A89A', showInsideCount: true },
+      { id: 'vehicles', label: 'Vehicle Registry', breadcrumb: 'Fleet Operations / Vehicle Registry', title: 'Centralised Vehicle Registry', icon: Database, color: '#3478E5' },
+      { id: 'reports', label: 'Reports & Export', breadcrumb: 'Analytics / Reports & Exports', title: 'Reports, Analytics & Export', icon: FileSpreadsheet, color: '#E65372' }
+    ]
+  },
+  {
+    groupLabel: 'Administration',
+    items: [
+      { id: 'states', label: 'Vehicle States', breadcrumb: 'Administration / Vehicle States', title: 'Vehicle States & Jurisdictions', icon: MapPin, color: '#28A6C5' },
+      { id: 'trip_tiers', label: 'Trip Tiers', breadcrumb: 'Administration / Trip Tiers', title: 'Trip Tiers & Frequency Config', icon: TrendingUp, color: '#B44BC2' },
+      { id: 'staff_teams', label: 'Staff & Teams', breadcrumb: 'Administration / Staff & Teams', title: 'Staff & Duty Teams', icon: Users, color: '#F07835' },
+      { id: 'audit', label: 'Audit Trail', breadcrumb: 'Administration / Audit Trail', title: 'Security Audit Trail & Logs', icon: ShieldCheck, color: '#D7A52E' }
+    ]
+  }
+];
+
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap(g => g.items);
+
+export const AdminSidebar = React.memo(({
+  activeTab,
+  setActiveTab,
+  activeInsideCount = 0,
+  isCollapsed = false,
+  onToggleCollapse,
+  isMobileOpen = false,
+  onCloseMobile
+}) => {
+  const { profile, logout } = useAuth();
+
+  const renderNavList = (compact = false) => (
+    <div className="space-y-5">
+      {NAV_GROUPS.map((group, gIdx) => (
+        <div key={group.groupLabel} className={gIdx > 0 ? 'pt-4 border-t border-slate-200/80 dark:border-[#24324D]' : ''}>
+          {!compact && (
+            <div className="px-3 mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
+              {group.groupLabel}
+            </div>
+          )}
+          <div className="space-y-1">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    onCloseMobile?.();
+                  }}
+                  title={compact ? item.label : undefined}
+                  style={
+                    isActive
+                      ? {
+                          backgroundColor: `${item.color}1C`,
+                          color: item.color,
+                          borderLeft: `3px solid ${item.color}`
+                        }
+                      : undefined
+                  }
+                  className={`w-full flex items-center ${compact ? 'justify-center px-2' : 'justify-between px-3'} py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    isActive
+                      ? 'font-black shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-[#1B2640]'
+                  }`}
+                >
+                  <span className={`flex items-center ${compact ? 'justify-center' : 'space-x-2.5'} min-w-0`}>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: item.color,
+                        boxShadow: isActive ? `0 0 8px ${item.color}` : 'none'
+                      }}
+                    />
+                    <Icon className="w-4 h-4 shrink-0" style={isActive ? { color: item.color } : undefined} />
+                    {!compact && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!compact && item.showInsideCount && activeInsideCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black bg-[#12A89A] text-white">
+                      {activeInsideCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <>
+      {/* Desktop Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col justify-between sticky top-0 h-screen bg-white dark:bg-[#0F172A] border-r border-slate-200/90 dark:border-[#24324D] transition-all duration-200 shrink-0 z-30 ${
+          isCollapsed ? 'w-[76px]' : 'w-64'
+        }`}
+      >
+        <div className="p-4 space-y-5 overflow-y-auto">
+          <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} gap-2`}>
+            {!isCollapsed && (
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6555D9] to-[#3478E5] flex items-center justify-center text-white shadow-md shadow-[#6555D9]/25 shrink-0">
+                  <TipperTruckIcon className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-black tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                    FLEET<span className="text-[#6555D9] dark:text-[#A599FF]">GATE</span>
+                  </div>
+                  <div className="text-[10px] font-bold text-slate-400 dark:text-slate-400 truncate">
+                    Prism Enterprise Console
+                  </div>
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="p-1.5 rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-500 dark:text-slate-300 hover:text-[#6555D9] dark:hover:text-[#A599FF] transition cursor-pointer"
+              title={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            >
+              {isCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
+          </div>
+
+          {renderNavList(isCollapsed)}
+        </div>
+
+        <div className="p-3 m-3 rounded-2xl bg-[#F5F6FA] dark:bg-[#131C31] border border-slate-200/80 dark:border-[#24324D]">
+          <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} gap-2`}>
+            {!isCollapsed && (
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#6555D9] to-[#B44BC2] text-white font-black text-xs flex items-center justify-center shrink-0">
+                  {(profile?.full_name || 'A').charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {profile?.full_name || 'System Admin'}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#12A89A] truncate">
+                    ● Admin Access
+                  </div>
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={logout}
+              className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 transition cursor-pointer shrink-0"
+              title="Sign Out of Admin Console"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Navigation Drawer */}
+      {isMobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs" onClick={onCloseMobile} />
+          <aside className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-[#0F172A] border-r border-slate-200 dark:border-[#24324D] flex flex-col justify-between p-4 z-10 overflow-y-auto shadow-2xl">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
+                <div className="flex items-center space-x-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#6555D9] to-[#3478E5] flex items-center justify-center text-white">
+                    <TipperTruckIcon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-black text-slate-900 dark:text-white">
+                      FLEET<span className="text-[#6555D9] dark:text-[#A599FF]">GATE</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">Admin Console</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  className="p-1.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] text-slate-500 dark:text-slate-300"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {renderNavList(false)}
+            </div>
+
+            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-[#24324D] flex items-center justify-between">
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{profile?.full_name || 'System Admin'}</div>
+                <div className="text-[10px] font-mono text-[#6555D9] dark:text-[#A599FF] truncate">{profile?.email || 'admin@fleetgate.com'}</div>
+              </div>
+              <button
+                type="button"
+                onClick={logout}
+                className="px-3 py-1.5 rounded-xl bg-[#E34B3F]/10 text-[#E34B3F] text-xs font-bold"
+              >
+                Logout
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+    </>
+  );
+});
+
+export const AdminHeader = React.memo(({
+  activeTab,
+  setActiveTab,
+  onOpenStaffView,
   movements = [],
-  onSelectVehicleHistory,
   locationFilter = 'ALL',
   siteLocations = ['Site A', 'Site B'],
-  onLocationFilterChange
+  onLocationFilterChange,
+  onOpenMobileDrawer
 }) => {
   const { profile, logout } = useAuth();
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
   const alertsRef = useRef(null);
 
-  // Close alerts on outside click
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (alertsRef.current && !alertsRef.current.contains(e.target)) {
@@ -46,7 +261,6 @@ export const AdminHeader = React.memo(({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Compute Active Alerts & inside count in a single O(N) memoized pass
   const { longStayLorries, activeInsideCount } = React.useMemo(() => {
     const now = Date.now();
     const fourHoursMs = 4 * 60 * 60 * 1000;
@@ -67,54 +281,79 @@ export const AdminHeader = React.memo(({
   }, [movements]);
 
   const activeAlertsCount = longStayLorries.length;
-
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'movements', label: 'Movements', icon: Truck, count: activeInsideCount },
-    { id: 'vehicles', label: 'Vehicle Registry', icon: Database },
-    { id: 'reports', label: 'Reports & Export', icon: FileSpreadsheet },
-    { id: 'states', label: 'Vehicle States', icon: MapPin },
-    { id: 'trip_tiers', label: 'Trip Tiers', icon: TrendingUp },
-    { id: 'staff_teams', label: 'Staff & Teams', icon: Users },
-    { id: 'audit', label: 'Audit Trail', icon: ShieldCheck }
-  ];
+  const currentMeta = ALL_NAV_ITEMS.find(i => i.id === activeTab) || ALL_NAV_ITEMS[0];
+  const todayDisplayIST = React.useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'short',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      }).format(new Date());
+    } catch {
+      return '';
+    }
+  }, []);
 
   return (
-    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
+    <header className={`sticky top-0 z-30 backdrop-blur-md transition-colors ${
+      locationFilter === 'Site B'
+        ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
+        : 'bg-white/95 dark:bg-[#0F172A]/95 border-b border-slate-200/90 dark:border-[#24324D]'
+    }`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        
-        {/* Top Tier: Brand, Actions & Profile */}
-        <div className="flex flex-wrap items-center justify-between min-h-16 py-2 gap-2 sm:gap-3">
-          
-          {/* Brand Logo & Tag */}
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-slate-950 shadow-md shadow-amber-500/20 ring-2 ring-amber-500/20">
-              <TipperTruckIcon className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
-                  FLEET<span className="text-amber-500">GATE</span>
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                  Admin Console
-                </span>
+        <div className="flex flex-wrap items-center justify-between min-h-16 py-2.5 gap-3">
+          {/* Left: Mobile Menu Button + Breadcrumb & Page Title */}
+          <div className="flex items-center space-x-3 min-w-0">
+            {onOpenMobileDrawer && (
+              <button
+                type="button"
+                onClick={onOpenMobileDrawer}
+                className="lg:hidden p-2 rounded-xl border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-700 dark:text-slate-200 cursor-pointer"
+                aria-label="Open Navigation Menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                {currentMeta.breadcrumb}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:block">
-                Intelligent Gate Logistics & Fleet Transit Control
-              </p>
+              <div className="flex items-center space-x-2">
+                <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
+                  {currentMeta.title}
+                </h1>
+                {locationFilter === 'Site B' && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#B44BC2] text-white border border-[#9636A3] shadow-xs">
+                    Site B
+                  </span>
+                )}
+                {activeInsideCount > 0 && (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#12A89A]/15 text-[#0C857A] dark:text-[#4AD8CA] border border-[#12A89A]/30">
+                    {activeInsideCount} Inside
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex flex-wrap items-center gap-2 sm:space-x-3">
-            
+          <div className="flex flex-wrap items-center gap-2">
+            {/* IST Date Pill */}
+            {todayDisplayIST && (
+              <span className="hidden xl:inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-mono font-bold bg-[#28A6C5]/10 text-[#1B849E] dark:text-[#5ED3F0] border border-[#28A6C5]/30">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>{todayDisplayIST} · IST</span>
+              </span>
+            )}
+
             {/* Zero-refetch Location Filter (All Sites | Site A | Site B) */}
             {onLocationFilterChange && (
               <div
                 role="group"
                 aria-label="Filter Admin Console by Location"
-                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
+                className="inline-flex items-center p-0.5 rounded-xl bg-[#F5F6FA] dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
               >
                 {[
                   { id: 'ALL', label: 'All Sites' },
@@ -131,7 +370,9 @@ export const AdminHeader = React.memo(({
                       onClick={() => onLocationFilterChange(opt.id)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                         isActive
-                          ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                          ? opt.id === 'Site B'
+                            ? 'bg-[#B44BC2] text-white shadow-xs font-black'
+                            : 'bg-[#6555D9] text-white shadow-xs font-black'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
@@ -142,49 +383,48 @@ export const AdminHeader = React.memo(({
               </div>
             )}
 
-            {/* View Staff Screen Switcher (Test / Operator Mode) */}
+            {/* View Staff Screen Switcher */}
             <button
               type="button"
               onClick={onOpenStaffView}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F07835]/10 hover:bg-[#F07835]/20 text-[#D15B1B] dark:text-[#FF9B62] border border-[#F07835]/30 transition cursor-pointer"
               title="Open Staff Entry Screen (Testing mode)"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-amber-500" />
+              <ExternalLink className="w-3.5 h-3.5" />
               <span className="hidden md:inline">View Staff Screen</span>
               <span className="md:hidden">Staff</span>
             </button>
 
-            {/* Notifications & Operational Alerts Bell */}
+            {/* Operational Alerts Bell */}
             <div className="relative" ref={alertsRef}>
               <button
                 type="button"
                 onClick={() => setIsAlertsOpen(!isAlertsOpen)}
                 className={`relative p-2 rounded-xl border transition cursor-pointer ${
                   activeAlertsCount > 0
-                    ? 'border-amber-300 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
-                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700'
+                    ? 'border-[#E34B3F]/40 bg-[#E34B3F]/10 text-[#C83428] dark:text-[#FF7B70]'
+                    : 'border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#24324D]'
                 }`}
                 title="Operational Alerts"
               >
                 <Bell className="w-4 h-4" />
                 {activeAlertsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center animate-pulse">
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#E34B3F] text-white text-[9px] font-black flex items-center justify-center animate-pulse">
                     {activeAlertsCount}
                   </span>
                 )}
               </button>
 
-              {/* Alerts Dropdown Panel */}
               {isAlertsOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden animate-fadeIn">
-                  <div className="p-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl shadow-2xl z-50 overflow-hidden animate-fadeIn">
+                  <div className="p-3 bg-[#F5F6FA] dark:bg-[#1B2640] border-b border-slate-200 dark:border-[#24324D] flex items-center justify-between">
                     <div className="flex items-center space-x-2">
-                      <AlertTriangle className="w-4 h-4 text-amber-500" />
-                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                      <AlertTriangle className="w-4 h-4 text-[#E34B3F]" />
+                      <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-100">
                         Operational Alerts
                       </h4>
                     </div>
-                    <button 
+                    <button
                       onClick={() => setIsAlertsOpen(false)}
                       className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                     >
@@ -195,7 +435,7 @@ export const AdminHeader = React.memo(({
                   <div className="p-3 max-h-72 overflow-y-auto space-y-2">
                     {longStayLorries.length === 0 ? (
                       <div className="py-6 text-center text-slate-400 text-xs flex flex-col items-center space-y-1">
-                        <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+                        <CheckCircle2 className="w-6 h-6 text-[#35A66F]" />
                         <span className="font-semibold text-slate-700 dark:text-slate-300">No Active Yard Alerts</span>
                         <span className="text-[11px]">All vehicles currently inside are within normal dwell time.</span>
                       </div>
@@ -204,16 +444,16 @@ export const AdminHeader = React.memo(({
                         const start = new Date(m.entry_time).getTime();
                         const hours = ((Date.now() - start) / (1000 * 60 * 60)).toFixed(1);
                         return (
-                          <div 
+                          <div
                             key={m.id}
-                            className="p-2.5 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20 flex items-center justify-between gap-2"
+                            className="p-2.5 rounded-xl border border-[#E34B3F]/30 bg-[#E34B3F]/10 flex items-center justify-between gap-2"
                           >
                             <div>
-                              <div className="text-xs font-mono font-black text-rose-700 dark:text-rose-400">
+                              <div className="text-xs font-mono font-black text-[#C83428] dark:text-[#FF7B70]">
                                 {m.plate_number}
                               </div>
                               <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center space-x-1 mt-0.5">
-                                <Clock className="w-3 h-3 text-rose-500" />
+                                <Clock className="w-3 h-3 text-[#E34B3F]" />
                                 <span>Inside for {hours} hrs (Long Stay)</span>
                               </div>
                             </div>
@@ -222,7 +462,7 @@ export const AdminHeader = React.memo(({
                                 setIsAlertsOpen(false);
                                 setActiveTab('movements');
                               }}
-                              className="text-[10px] font-bold px-2 py-1 bg-rose-600 text-white rounded-lg hover:bg-rose-500 transition"
+                              className="text-[10px] font-bold px-2.5 py-1 bg-[#E34B3F] text-white rounded-lg hover:opacity-90 transition cursor-pointer"
                             >
                               Inspect
                             </button>
@@ -235,35 +475,32 @@ export const AdminHeader = React.memo(({
               )}
             </div>
 
-            {/* Dark / Light Theme Toggle */}
             <ThemeToggle />
 
-            {/* Admin User Badge & Logout */}
-            <div className="flex items-center space-x-2 pl-2 border-l border-slate-200 dark:border-slate-800">
-              <div className="hidden lg:block text-right">
-                <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+            <div className="hidden sm:flex items-center space-x-2 pl-2 border-l border-slate-200 dark:border-[#24324D]">
+              <div className="hidden xl:block text-right">
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-tight">
                   {profile?.full_name || 'System Admin'}
                 </div>
-                <div className="text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                <div className="text-[10px] font-mono text-[#6555D9] dark:text-[#A599FF]">
                   {profile?.email || 'admin@fleetgate.com'}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={logout}
-                className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 border border-slate-200 dark:border-[#24324D] transition cursor-pointer"
                 title="Sign Out of Admin Console"
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
-
           </div>
         </div>
 
-        {/* Bottom Tier: Corporate Navigation Tab Bar */}
-        <nav className="flex items-center space-x-1 overflow-x-auto scrollbar-none py-1 border-t border-slate-100 dark:border-slate-800/60">
-          {navItems.map(item => {
+        {/* Tablet/Mobile Quick Tab Strip */}
+        <nav className="flex lg:hidden items-center space-x-1 overflow-x-auto scrollbar-none py-1.5 border-t border-slate-100 dark:border-[#24324D]">
+          {ALL_NAV_ITEMS.map(item => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -271,28 +508,26 @@ export const AdminHeader = React.memo(({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                style={isActive ? { backgroundColor: item.color, color: '#FFFFFF' } : undefined}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? 'bg-amber-500 text-slate-950 shadow-sm font-black'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                    ? 'shadow-xs font-black'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640]'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-slate-950 stroke-[2.5]' : ''}`} />
+                <Icon className="w-3.5 h-3.5" />
                 <span>{item.label}</span>
-                {item.count !== undefined && item.count > 0 && (
+                {item.showInsideCount && activeInsideCount > 0 && (
                   <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                    isActive 
-                      ? 'bg-slate-950 text-white' 
-                      : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+                    isActive ? 'bg-black/25 text-white' : 'bg-[#12A89A]/15 text-[#12A89A]'
                   }`}>
-                    {item.count}
+                    {activeInsideCount}
                   </span>
                 )}
               </button>
             );
           })}
         </nav>
-
       </div>
     </header>
   );

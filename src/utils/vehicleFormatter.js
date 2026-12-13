@@ -257,104 +257,124 @@ export function getTripLabel(tripNumber) {
  */
 export const TRIP_COLORS = {
   1: {
-    name: 'Blue',
+    name: 'Orange',
     label: '1st Trip',
-    badge: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800/80',
-    text: 'text-blue-600 dark:text-blue-400',
-    border: 'border-blue-200 dark:border-blue-800/70',
-    cardBg: 'bg-blue-50/50 dark:bg-blue-950/30',
-    rgb: [37, 99, 235],
-    textRgb: [29, 78, 216]
+    hex: '#F07835',
+    badge: 'bg-[#F07835]/15 text-[#C95516] border-[#F07835]/35 dark:bg-[#F07835]/20 dark:text-[#FF9B62] dark:border-[#F07835]/45',
+    text: 'text-[#D15B1B] dark:text-[#FF9B62]',
+    border: 'border-[#F07835]/40',
+    cardBg: 'bg-[#F07835]/12 dark:bg-[#F07835]/18',
+    card: 'bg-gradient-to-br from-[#F07835]/15 via-white to-[#F07835]/5 dark:from-[#F07835]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#F07835]/40 text-[#C95516] dark:text-[#FF9B62]',
+    rgb: [240, 120, 53],
+    textRgb: [194, 65, 12]
   },
   2: {
-    name: 'Green',
+    name: 'Royal Blue',
     label: '2nd Trip',
-    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/80',
-    text: 'text-emerald-600 dark:text-emerald-400',
-    border: 'border-emerald-200 dark:border-emerald-800/70',
-    cardBg: 'bg-emerald-50/50 dark:bg-emerald-950/30',
-    rgb: [16, 185, 129],
-    textRgb: [4, 120, 87]
+    hex: '#3478E5',
+    badge: 'bg-[#3478E5]/15 text-[#235FC2] border-[#3478E5]/35 dark:bg-[#3478E5]/20 dark:text-[#7AB0FF] dark:border-[#3478E5]/45',
+    text: 'text-[#235FC2] dark:text-[#7AB0FF]',
+    border: 'border-[#3478E5]/40',
+    cardBg: 'bg-[#3478E5]/12 dark:bg-[#3478E5]/18',
+    card: 'bg-gradient-to-br from-[#3478E5]/15 via-white to-[#3478E5]/5 dark:from-[#3478E5]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#3478E5]/40 text-[#235FC2] dark:text-[#7AB0FF]',
+    rgb: [52, 120, 229],
+    textRgb: [29, 78, 216]
   },
   3: {
     name: 'Purple',
     label: '3rd Trip',
-    badge: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/60 dark:text-purple-300 dark:border-purple-800/80',
-    text: 'text-purple-600 dark:text-purple-400',
-    border: 'border-purple-200 dark:border-purple-800/70',
-    cardBg: 'bg-purple-50/50 dark:bg-purple-950/30',
-    rgb: [147, 51, 234],
+    hex: '#B44BC2',
+    badge: 'bg-[#B44BC2]/15 text-[#9636A3] border-[#B44BC2]/35 dark:bg-[#B44BC2]/20 dark:text-[#DC84E8] dark:border-[#B44BC2]/45',
+    text: 'text-[#9636A3] dark:text-[#DC84E8]',
+    border: 'border-[#B44BC2]/40',
+    cardBg: 'bg-[#B44BC2]/12 dark:bg-[#B44BC2]/18',
+    card: 'bg-gradient-to-br from-[#B44BC2]/15 via-white to-[#B44BC2]/5 dark:from-[#B44BC2]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#B44BC2]/40 text-[#9636A3] dark:text-[#DC84E8]',
+    rgb: [180, 75, 194],
     textRgb: [126, 34, 206]
   },
   4: {
-    name: 'Orange',
+    name: 'Rose',
     label: '4th Trip',
-    badge: 'bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800/80',
-    text: 'text-orange-600 dark:text-orange-400',
-    border: 'border-orange-200 dark:border-orange-800/70',
-    cardBg: 'bg-orange-50/50 dark:bg-orange-950/30',
-    rgb: [249, 115, 22],
-    textRgb: [194, 65, 12]
+    hex: '#E65372',
+    badge: 'bg-[#E65372]/15 text-[#C23654] border-[#E65372]/35 dark:bg-[#E65372]/20 dark:text-[#FF85A0] dark:border-[#E65372]/45',
+    text: 'text-[#C23654] dark:text-[#FF85A0]',
+    border: 'border-[#E65372]/40',
+    cardBg: 'bg-[#E65372]/12 dark:bg-[#E65372]/18',
+    card: 'bg-gradient-to-br from-[#E65372]/15 via-white to-[#E65372]/5 dark:from-[#E65372]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#E65372]/40 text-[#C23654] dark:text-[#FF85A0]',
+    rgb: [230, 83, 114],
+    textRgb: [190, 18, 60]
   },
   5: {
     name: 'Teal',
     label: '5th Trip',
-    badge: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800/80',
-    text: 'text-teal-600 dark:text-teal-400',
-    border: 'border-teal-200 dark:border-teal-800/70',
-    cardBg: 'bg-teal-50/50 dark:bg-teal-950/30',
-    rgb: [20, 184, 166],
+    hex: '#12A89A',
+    badge: 'bg-[#12A89A]/15 text-[#0E8378] border-[#12A89A]/35 dark:bg-[#12A89A]/20 dark:text-[#4AE0D2] dark:border-[#12A89A]/45',
+    text: 'text-[#0E8378] dark:text-[#4AE0D2]',
+    border: 'border-[#12A89A]/40',
+    cardBg: 'bg-[#12A89A]/12 dark:bg-[#12A89A]/18',
+    card: 'bg-gradient-to-br from-[#12A89A]/15 via-white to-[#12A89A]/5 dark:from-[#12A89A]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#12A89A]/40 text-[#0E8378] dark:text-[#4AE0D2]',
+    rgb: [18, 168, 154],
     textRgb: [15, 118, 110]
   },
   6: {
-    name: 'Cyan',
+    name: 'Emerald',
     label: '6th Trip',
-    badge: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-800/80',
-    text: 'text-cyan-600 dark:text-cyan-400',
-    border: 'border-cyan-200 dark:border-cyan-800/70',
-    cardBg: 'bg-cyan-50/50 dark:bg-cyan-950/30',
-    rgb: [6, 182, 212],
-    textRgb: [14, 116, 144]
+    hex: '#35A66F',
+    badge: 'bg-[#35A66F]/15 text-[#227D51] border-[#35A66F]/35 dark:bg-[#35A66F]/20 dark:text-[#5EE0A0] dark:border-[#35A66F]/45',
+    text: 'text-[#227D51] dark:text-[#5EE0A0]',
+    border: 'border-[#35A66F]/40',
+    cardBg: 'bg-[#35A66F]/12 dark:bg-[#35A66F]/18',
+    card: 'bg-gradient-to-br from-[#35A66F]/15 via-white to-[#35A66F]/5 dark:from-[#35A66F]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#35A66F]/40 text-[#227D51] dark:text-[#5EE0A0]',
+    rgb: [53, 166, 111],
+    textRgb: [4, 120, 87]
   },
   7: {
-    name: 'Indigo',
+    name: 'Violet',
     label: '7th Trip',
-    badge: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/80',
-    text: 'text-indigo-600 dark:text-indigo-400',
-    border: 'border-indigo-200 dark:border-indigo-800/70',
-    cardBg: 'bg-indigo-50/50 dark:bg-indigo-950/30',
-    rgb: [99, 102, 241],
+    hex: '#6555D9',
+    badge: 'bg-[#6555D9]/15 text-[#5243C2] border-[#6555D9]/35 dark:bg-[#6555D9]/20 dark:text-[#A599FF] dark:border-[#6555D9]/45',
+    text: 'text-[#5243C2] dark:text-[#A599FF]',
+    border: 'border-[#6555D9]/40',
+    cardBg: 'bg-[#6555D9]/12 dark:bg-[#6555D9]/18',
+    card: 'bg-gradient-to-br from-[#6555D9]/15 via-white to-[#6555D9]/5 dark:from-[#6555D9]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#6555D9]/40 text-[#5243C2] dark:text-[#A599FF]',
+    rgb: [101, 85, 217],
     textRgb: [67, 56, 202]
   },
   8: {
-    name: 'Rose',
+    name: 'Cyan',
     label: '8th Trip',
-    badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/80',
-    text: 'text-rose-600 dark:text-rose-400',
-    border: 'border-rose-200 dark:border-rose-800/70',
-    cardBg: 'bg-rose-50/50 dark:bg-rose-950/30',
-    rgb: [244, 63, 94],
-    textRgb: [190, 18, 60]
+    hex: '#28A6C5',
+    badge: 'bg-[#28A6C5]/15 text-[#1A849E] border-[#28A6C5]/35 dark:bg-[#28A6C5]/20 dark:text-[#63D2EE] dark:border-[#28A6C5]/45',
+    text: 'text-[#1A849E] dark:text-[#63D2EE]',
+    border: 'border-[#28A6C5]/40',
+    cardBg: 'bg-[#28A6C5]/12 dark:bg-[#28A6C5]/18',
+    card: 'bg-gradient-to-br from-[#28A6C5]/15 via-white to-[#28A6C5]/5 dark:from-[#28A6C5]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#28A6C5]/40 text-[#1A849E] dark:text-[#63D2EE]',
+    rgb: [40, 166, 197],
+    textRgb: [14, 116, 144]
   },
   9: {
-    name: 'Amber',
+    name: 'Gold',
     label: '9th Trip',
-    badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/80',
-    text: 'text-amber-600 dark:text-amber-400',
-    border: 'border-amber-200 dark:border-amber-800/70',
-    cardBg: 'bg-amber-50/50 dark:bg-amber-950/30',
-    rgb: [245, 158, 11],
+    hex: '#D7A52E',
+    badge: 'bg-[#D7A52E]/15 text-[#A87D16] border-[#D7A52E]/35 dark:bg-[#D7A52E]/20 dark:text-[#F4CB62] dark:border-[#D7A52E]/45',
+    text: 'text-[#A87D16] dark:text-[#F4CB62]',
+    border: 'border-[#D7A52E]/40',
+    cardBg: 'bg-[#D7A52E]/12 dark:bg-[#D7A52E]/18',
+    card: 'bg-gradient-to-br from-[#D7A52E]/15 via-white to-[#D7A52E]/5 dark:from-[#D7A52E]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#D7A52E]/40 text-[#A87D16] dark:text-[#F4CB62]',
+    rgb: [215, 165, 46],
     textRgb: [180, 83, 9]
   },
   10: {
-    name: 'Fuchsia',
+    name: 'Signal Red',
     label: '10th Trip',
-    badge: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200 dark:bg-fuchsia-950/60 dark:text-fuchsia-300 dark:border-fuchsia-800/80',
-    text: 'text-fuchsia-600 dark:text-fuchsia-400',
-    border: 'border-fuchsia-200 dark:border-fuchsia-800/70',
-    cardBg: 'bg-fuchsia-50/50 dark:bg-fuchsia-950/30',
-    rgb: [217, 70, 239],
-    textRgb: [162, 28, 175]
+    hex: '#E34B3F',
+    badge: 'bg-[#E34B3F]/15 text-[#C93B30] border-[#E34B3F]/35 dark:bg-[#E34B3F]/20 dark:text-[#FF786E] dark:border-[#E34B3F]/45',
+    text: 'text-[#C93B30] dark:text-[#FF786E]',
+    border: 'border-[#E34B3F]/40',
+    cardBg: 'bg-[#E34B3F]/12 dark:bg-[#E34B3F]/18',
+    card: 'bg-gradient-to-br from-[#E34B3F]/15 via-white to-[#E34B3F]/5 dark:from-[#E34B3F]/22 dark:via-[#131C31] dark:to-[#131C31] border-[#E34B3F]/40 text-[#C93B30] dark:text-[#FF786E]',
+    rgb: [227, 75, 63],
+    textRgb: [190, 18, 60]
   }
 };
 
@@ -419,11 +439,16 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
 
     const plate = (m.plate_number || m.vehicle_number || '').trim();
     if (!plate) continue;
-    const compact = (m.compact_plate || plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const rawCompact = m.compact_plate;
+    const compact = rawCompact && /^[A-Z0-9]+$/.test(rawCompact)
+      ? rawCompact
+      : (rawCompact || plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
     const digits = extractTrailingDigits(compact);
     if (!compact || !digits) continue;
 
-    const entryMs = typeof entryTime === 'number' ? entryTime : Date.parse(entryTime);
+    const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0
+      ? m._entryMs
+      : (typeof entryTime === 'number' ? entryTime : Date.parse(entryTime));
     const visitKey = m.id
       ? `id:${m.id}`
       : (m.client_op_id
@@ -482,6 +507,81 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
   }
 
   return Array.from(map.values()).map(({ _visitKeys, _todayVisitKeys, _lastSeenMs, ...rest }) => rest);
+}
+
+/**
+ * Returns deduplicated last-4-digit vehicle suggestions for returning vehicles (>= minVisits IN entries),
+ * optionally filtered by typed trailing digits (0..4 digits), excluding permanently removed plates.
+ * Each group exposes `digits` (for 4-digit display), `bestMatch` (to auto-fill full plate), and `allMatches`.
+ */
+export function getLast4VehicleSuggestions(input = '', knownVehicles = [], preferredState = 'TN', options = {}) {
+  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 2;
+  const maxItems = typeof options?.limit === 'number' ? options.limit : 16;
+  const dismissedSet = options?.dismissedPlates instanceof Set
+    ? options.dismissedPlates
+    : (Array.isArray(options?.dismissedPlates) ? new Set(options.dismissedPlates) : null);
+
+  const rawInput = String(input || '').trim().toUpperCase();
+  const withoutState = rawInput.replace(/^[A-Z]{2}\s*/, '').trim();
+
+  // Once series letters are typed (full manual plate entry), do not show trailing-digit suggestions
+  if (/[A-Z]/.test(withoutState)) {
+    return { isDigitContext: false, digitsQuery: '', groups: [], flatMatches: [] };
+  }
+
+  const digitsQuery = withoutState.replace(/[^0-9]/g, '');
+
+  const isEligible = (v) => {
+    if (!v || !v.digits || v.digits.length !== 4) return false;
+    const visits = typeof v.totalVisits === 'number' ? v.totalVisits : 0;
+    if (visits < minVisits) return false;
+    if (dismissedSet) {
+      const compactKey = (v.compact || v.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (dismissedSet.has(compactKey)) return false;
+    }
+    if (digitsQuery.length === 4) return v.digits === digitsQuery;
+    if (digitsQuery.length > 0) return v.digits.includes(digitsQuery);
+    return true;
+  };
+
+  const sortMatches = (list) => [...list].sort((a, b) => {
+    const aToday = a.isToday ? 1 : 0;
+    const bToday = b.isToday ? 1 : 0;
+    if (aToday !== bToday) return bToday - aToday;
+
+    const aPref = a.state === preferredState ? 1 : 0;
+    const bPref = b.state === preferredState ? 1 : 0;
+    if (aPref !== bPref) return bPref - aPref;
+
+    const vA = typeof a.totalVisits === 'number' ? a.totalVisits : 0;
+    const vB = typeof b.totalVisits === 'number' ? b.totalVisits : 0;
+    if (vA !== vB) return vB - vA;
+
+    const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
+    const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
+    return tB - tA;
+  });
+
+  const sorted = sortMatches((knownVehicles || []).filter(isEligible));
+  const byDigits = new Map();
+  for (let i = 0; i < sorted.length; i++) {
+    const item = sorted[i];
+    let group = byDigits.get(item.digits);
+    if (!group) {
+      group = { digits: item.digits, bestMatch: item, allMatches: [item] };
+      byDigits.set(item.digits, group);
+    } else {
+      group.allMatches.push(item);
+    }
+  }
+
+  const groups = Array.from(byDigits.values()).slice(0, maxItems);
+  return {
+    isDigitContext: true,
+    digitsQuery,
+    groups,
+    flatMatches: sorted
+  };
 }
 
 /**

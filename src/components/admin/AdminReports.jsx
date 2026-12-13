@@ -189,10 +189,10 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
     <div className="space-y-6 animate-fadeIn">
       
       {/* ── TOP HEADER & ACTIONS ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
-            <FileSpreadsheet className="w-5 h-5 text-amber-500" />
+            <FileSpreadsheet className="w-5 h-5 text-[#6555D9]" />
             <span>Reports, Analytics & Official Export</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
@@ -204,7 +204,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
           <button
             type="button"
             onClick={handleExportCSV}
-            className="flex items-center space-x-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#3478E5] hover:bg-[#2968CC] text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export to Excel / CSV</span>
@@ -213,7 +213,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
           <button
             type="button"
             onClick={handleExportPDF}
-            className="flex items-center space-x-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-black text-xs shadow-md transition cursor-pointer"
+            className="flex items-center space-x-1.5 px-4 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl font-black text-xs shadow-md shadow-[#F07835]/20 transition cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Generate A4 PDF Report</span>
@@ -222,7 +222,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
       </div>
 
       {/* ── DATE RANGE & FILTERS TOOLBAR ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs space-y-3">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Period:</span>
@@ -240,8 +240,8 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
                 onClick={() => { setRangePreset(p.id); setCurrentPage(1); }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   rangePreset === p.id
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-black shadow-sm'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    ? 'bg-[#6555D9] text-white font-black shadow-sm shadow-[#6555D9]/25'
+                    : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#24324D]'
                 }`}
               >
                 {p.label}
@@ -260,7 +260,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
                 setRangePreset('CUSTOM');
                 setCurrentPage(1);
               }}
-              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
+              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-800 dark:text-white font-semibold"
             />
             <span className="text-slate-400">to</span>
             <input
@@ -271,7 +271,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
                 setRangePreset('CUSTOM');
                 setCurrentPage(1);
               }}
-              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold"
+              className="px-2 py-1 rounded-lg border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-800 dark:text-white font-semibold"
             />
           </div>
         </div>
@@ -279,42 +279,42 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
 
       {/* ── REPORT SUMMARY METRICS CARDS ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="text-[10px] uppercase font-black text-slate-400">Unique Vehicles</div>
-          <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#6555D9]/10 via-white to-white dark:from-[#6555D9]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#6555D9]/25 dark:border-[#6555D9]/35 shadow-xs">
+          <div className="text-[10px] uppercase font-black text-[#6555D9] dark:text-[#A599FF]">Unique Vehicles</div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
             {reportStats.uniqueVehicles}
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Distinct lorries in period</div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Distinct lorries in period</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="text-[10px] uppercase font-black text-slate-400">Total Trips</div>
-          <div className="text-2xl font-black font-mono text-blue-600 dark:text-blue-400 mt-1">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#3478E5]/10 via-white to-white dark:from-[#3478E5]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#3478E5]/25 dark:border-[#3478E5]/35 shadow-xs">
+          <div className="text-[10px] uppercase font-black text-[#235FC2] dark:text-[#7AB0FF]">Total Trips</div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
             {reportStats.totalTrips}
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Total gate transits</div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Total gate transits</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="text-[10px] uppercase font-black text-slate-400">2+ Trips Vehicles</div>
-          <div className="text-2xl font-black font-mono text-purple-600 dark:text-purple-400 mt-1">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#B44BC2]/10 via-white to-white dark:from-[#B44BC2]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#B44BC2]/25 dark:border-[#B44BC2]/35 shadow-xs">
+          <div className="text-[10px] uppercase font-black text-[#9636A3] dark:text-[#DC84E8]">2+ Trips Vehicles</div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
             {reportStats.multiTripVehicles}
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">High frequency carriers</div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">High frequency carriers</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-          <div className="text-[10px] uppercase font-black text-slate-400">Completed Visits</div>
-          <div className="text-2xl font-black font-mono text-teal-600 dark:text-teal-400 mt-1">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#35A66F]/10 via-white to-white dark:from-[#35A66F]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#35A66F]/25 dark:border-[#35A66F]/35 shadow-xs">
+          <div className="text-[10px] uppercase font-black text-[#227D51] dark:text-[#5EE0A0]">Completed Visits</div>
+          <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
             {reportStats.completedVisits}
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">Full round-trip closures</div>
+          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Full round-trip closures</div>
         </div>
       </div>
 
       {/* ── PREVIEW TABLE ── */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
-        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
+        <div className="p-3.5 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] flex items-center justify-between">
           <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
             Report Data Preview ({reportMovements.length} Records) — {rangeDisplayStr}
           </h3>
@@ -322,7 +322,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm border-collapse">
-            <thead className="bg-slate-100/95 dark:bg-slate-950/95 text-slate-600 dark:text-slate-400 font-bold uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-slate-800">
+            <thead className="bg-gradient-to-r from-[#6555D9] to-[#3478E5] text-white font-bold uppercase text-[11px] tracking-wider">
               <tr>
                 <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                 <th className="py-3 px-4">Trip</th>
@@ -335,7 +335,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
                 <th className="py-3 px-4">Remarks</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+            <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
@@ -359,40 +359,40 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
                   const tripNum = mov.trip_number || mov.visit_number || serialNumber;
 
                   return (
-                    <tr key={mov.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                    <tr key={mov.id || idx} className="hover:bg-slate-50 dark:hover:bg-[#1B2640]/80 transition">
                       <td className="py-3 px-2.5 text-center font-mono text-xs font-bold text-slate-500 dark:text-slate-400">
                         {serialNumber}
                       </td>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-700 dark:text-slate-300">
+                      <td className="py-3 px-4 font-mono font-bold text-[#6555D9] dark:text-[#A599FF]">
                         #{tripNum}
                       </td>
                       <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white">
                         {mov.plate_number}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300">
                         {mov.team_name || mov.team || 'Team 1'}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                      <td className="py-3 px-4 text-[#D15B1B] dark:text-[#FF9B62] font-mono">
                         {inTimeFormatted}
                       </td>
-                      <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                      <td className="py-3 px-4 text-[#235FC2] dark:text-[#7AB0FF] font-mono">
                         {outTimeFormatted}
                       </td>
-                      <td className="py-3 px-4 font-mono">
+                      <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
                         {duration}
                       </td>
                       <td className="py-3 px-4">
                         {mov.exit_time || mov.status === 'OUT' ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/25">
                             Completed
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2] border border-[#12A89A]/25">
                             In Yard
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
+                      <td className="py-3 px-4 text-slate-500 dark:text-slate-400 max-w-xs truncate">
                         {mov.remarks || mov.entry_notes || '-'}
                       </td>
                     </tr>
@@ -404,7 +404,7 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
         </div>
 
         {/* Pagination Bar */}
-        <div className="p-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+        <div className="p-3.5 bg-slate-50 dark:bg-[#0F172A] border-t border-slate-200 dark:border-[#24324D] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <div>
             Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, reportMovements.length)} of {reportMovements.length} records
           </div>
@@ -412,17 +412,17 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
             <button
               onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
               disabled={currentPage === 1}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#1B2640] disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="font-mono font-bold px-2 text-slate-800 dark:text-slate-200">
+            <span className="font-mono font-bold px-2.5 py-1 rounded-lg bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF]">
               {currentPage} / {totalPages}
             </span>
             <button
               onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
               disabled={currentPage === totalPages}
-              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#1B2640] disabled:opacity-40 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

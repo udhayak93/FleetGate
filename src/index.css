@@ -27,14 +27,14 @@ body {
 
 html.light,
 html.light body {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
+  background-color: #F5F6FA !important;
+  color: #344054 !important;
 }
 
 html.dark,
 html.dark body {
-  background-color: #020617 !important;
-  color: #f8fafc !important;
+  background-color: #0B1120 !important;
+  color: #F1F5F9 !important;
 }
 
 /* Android & iOS Safe Area Insets for notch and bottom pill bar */
@@ -53,18 +53,18 @@ html.dark body {
 }
 
 html.dark ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #0F172A;
 }
 html.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #24324D;
   border-radius: 3px;
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #334669;
 }
 
 html.light ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #ECEEF4;
 }
 html.light ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
@@ -143,4 +143,15 @@ html.dark input[type="date"]::-webkit-calendar-picker-indicator {
 
 .kpi-card-hover:hover {
   transform: translateY(-2px);
+}
+
+@keyframes prism-progress-sweep {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.prism-progress-completed {
+  background: linear-gradient(90deg, #35A66F 0%, #12A89A 50%, #35A66F 100%);
+  background-size: 200% 100%;
+  animation: prism-progress-sweep 4s linear infinite;
 }

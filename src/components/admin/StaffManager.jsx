@@ -128,6 +128,8 @@ export const StaffManager = () => {
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm ${
                     staff.role === 'admin' 
                       ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' 
+                      : staff.role === 'user'
+                      ? 'bg-[#28A6C5]/20 text-[#63D2EE] border border-[#28A6C5]/35'
                       : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                   }`}>
                     {staff.full_name ? staff.full_name.charAt(0).toUpperCase() : 'U'}
@@ -162,10 +164,13 @@ export const StaffManager = () => {
                     className={`text-xs font-bold rounded-lg px-2.5 py-1.5 border ${
                       staff.role === 'admin'
                         ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                        : staff.role === 'user'
+                        ? 'bg-[#28A6C5]/15 text-[#63D2EE] border-[#28A6C5]/35'
                         : 'bg-slate-950 text-slate-300 border-slate-700'
                     }`}
                     iconClassName="w-3.5 h-3.5 text-slate-400"
                   >
+                    <option value="user">USER (Read-Only View)</option>
                     <option value="staff">STAFF (Gate Keeper)</option>
                     <option value="admin">ADMIN (Full Access)</option>
                   </CustomSelect>
@@ -270,6 +275,7 @@ export const StaffManager = () => {
                   onChange={(e) => setRole(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-200"
                 >
+                  <option value="user">USER (Read-Only View — No Edits)</option>
                   <option value="staff">STAFF (Record IN/OUT, search permitted history)</option>
                   <option value="admin">ADMIN (Full access, manage users, lorries, settings)</option>
                 </CustomSelect>

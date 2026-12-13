@@ -2,7 +2,7 @@
 import React, { useState, useMemo, Suspense, lazy } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
-import { AdminHeader } from './AdminHeader';
+import { AdminHeader, AdminSidebar } from './AdminHeader';
 import { AdminOverview } from './AdminOverview';
 
 // Code-split tabs and heavy drawers for lightning-fast initial load
@@ -76,6 +76,24 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
   const [movementsFilterPreset, setMovementsFilterPreset] = useState(null);
   const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+
+  const activeInsideCount = useMemo(
+    () => filteredLocationMovementsCount(movements, locationFilter),
+    [movements, locationFilter]
+  );
+
+  function filteredLocationMovementsCount(list, loc) {
+    let count = 0;
+    for (let i = 0; i < (list || []).length; i++) {
+      const m = list[i];
+      if (!m?.is_active_inside) continue;
+      if (loc !== 'ALL' && (m.location || 'Site A') !== loc) continue;
+      count++;
+    }
+    return count;
+  }
 
   // Pure in-memory filter for zero-latency switching across Site A, Site B, or All Sites
   const filteredLocationMovements = useMemo(() => {
@@ -95,22 +113,39 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col font-sans transition-colors">
-      
-      {/* ── TOP CORPORATE NAVIGATION HEADER ── */}
-      <AdminHeader
+    <div className={`min-h-screen flex font-sans transition-colors ${
+      locationFilter === 'Site B' ? 'bg-[#FDF4FF] dark:bg-[#190B24]' : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
+    }`}>
+
+      {/* ── PRISM SPECTRUM COLLAPSIBLE SIDEBAR + MOBILE DRAWER ── */}
+      <AdminSidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        onOpenStaffView={onOpenStaffView}
-        movements={filteredLocationMovements}
-        locationFilter={locationFilter}
-        siteLocations={siteLocations}
-        onLocationFilterChange={setLocationFilter}
-        onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+        activeInsideCount={activeInsideCount}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
+        isMobileOpen={isMobileDrawerOpen}
+        onCloseMobile={() => setIsMobileDrawerOpen(false)}
       />
 
-      {/* ── MAIN TABBED WORKSPACE ── */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+      {/* ── RIGHT WORKSPACE COLUMN ── */}
+      <div className="flex-1 flex flex-col min-w-0">
+
+        {/* ── TOP HEADER ── */}
+        <AdminHeader
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          onOpenStaffView={onOpenStaffView}
+          movements={filteredLocationMovements}
+          locationFilter={locationFilter}
+          siteLocations={siteLocations}
+          onLocationFilterChange={setLocationFilter}
+          onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+          onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
+        />
+
+        {/* ── MAIN TABBED WORKSPACE ── */}
+        <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
         <Suspense fallback={<TabLoadingFallback />}>
           {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
           {activeTab === 'overview' && (
@@ -251,9 +286,11 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
       )}
 
       {/* Footer */}
-      <footer className="py-4 text-center text-xs text-slate-400 dark:text-slate-600 border-t border-slate-200 dark:border-slate-800">
-        FLEETGATE Enterprise Management System &bull; Admin Console v2.5 &bull; Authenticated Access
+      <footer className="py-4 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-[#24324D]">
+        FLEETGATE Enterprise Management System &bull; Prism Spectrum Console &bull; Authenticated Access
       </footer>
+
+      </div>
 
     </div>
   );

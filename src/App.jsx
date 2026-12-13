@@ -2,6 +2,7 @@ import React, { useState, Suspense, lazy } from 'react';
 import { useAuth } from './context/AuthContext';
 
 const StaffLoginView = lazy(() => import('./components/auth/StaffLoginView').then(m => ({ default: m.StaffLoginView })));
+const UserReadOnlyScreen = lazy(() => import('./components/user/UserReadOnlyScreen').then(m => ({ default: m.UserReadOnlyScreen })));
 const StaffSimpleScreen = lazy(() => import('./components/staff/StaffSimpleScreen').then(m => ({ default: m.StaffSimpleScreen })));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 
@@ -17,7 +18,7 @@ const ScreenFallback = () => (
 );
 
 export const App = () => {
-  const { isAuthenticated, isLoading, isAdmin } = useAuth();
+  const { isAuthenticated, isLoading, isAdmin, isUser } = useAuth();
   const [adminViewMode, setAdminViewMode] = useState('admin'); // 'admin' | 'staff'
 
   if (isLoading) {
@@ -34,7 +35,16 @@ export const App = () => {
     );
   }
 
-  // 2. Authenticated Staff: Directed to permitted Staff Vehicle Entry workspace
+  // 2. Authenticated USER (Read-Only): Strictly view-only dashboards, records & reports
+  if (isUser) {
+    return (
+      <Suspense fallback={<ScreenFallback />}>
+        <UserReadOnlyScreen />
+      </Suspense>
+    );
+  }
+
+  // 3. Authenticated STAFF: Directed to permitted Staff Vehicle Entry workspace
   if (!isAdmin) {
     return (
       <Suspense fallback={<ScreenFallback />}>
