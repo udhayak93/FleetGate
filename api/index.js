@@ -27,6 +27,7 @@ import {
   executeStaffLimitedEdit
 } from '../lib/movementEntryGuard.js';
 import { executeGetStats } from '../lib/movementStats.js';
+import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from '../lib/mongoUri.js';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
@@ -58,12 +59,8 @@ function serializeTeamDoc(doc) {
   };
 }
 
-function cleanEnvStr(val) {
-  return String(val || '').trim().replace(/^['"]|['"]$/g, '');
-}
-
-const MONGODB_URI = cleanEnvStr(process.env.MONGODB_URI);
-const DB_NAME = cleanEnvStr(process.env.DB_NAME) || 'FleetGate';
+const MONGODB_URI = sanitizeMongoUri(process.env.MONGODB_URI);
+const DB_NAME = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
 const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
 const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
 const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';

@@ -32,18 +32,15 @@ import {
   executeStaffLimitedEdit
 } from './lib/movementEntryGuard.js';
 import { executeGetStats } from './lib/movementStats.js';
+import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from './lib/mongoUri.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 const DIST_DIR   = path.join(__dirname, 'dist');
 
-function cleanEnvStr(val) {
-  return String(val || '').trim().replace(/^['"]|['"]$/g, '');
-}
-
 // ── Config ────────────────────────────────────────────────────────────────────
-const MONGODB_URI  = cleanEnvStr(process.env.MONGODB_URI);          // set in .env or Render env
-const DB_NAME      = cleanEnvStr(process.env.DB_NAME) || 'FleetGate';
+const MONGODB_URI  = sanitizeMongoUri(process.env.MONGODB_URI);          // set in .env or Render env
+const DB_NAME      = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
 const PORT         = parseInt(process.env.PORT || '5173', 10);
 const ADMIN_EMAIL  = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
 const ADMIN_PASS   = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
