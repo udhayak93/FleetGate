@@ -12,7 +12,7 @@ export function getApiBaseUrl() {
   const host = window.location.hostname;
   // If running on GitHub Pages or file:// protocol, route to live cloud backend
   if (host.includes('github.io') || window.location.protocol === 'file:') {
-    return 'https://fleetgate-five.vercel.app';
+    return 'https://fleet-gate.vercel.app';
   }
   return '';
 }

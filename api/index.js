@@ -58,11 +58,15 @@ function serializeTeamDoc(doc) {
   };
 }
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://fleetgate_user:FgSp7FgcnsRXS9@todocluster.ae0cziu.mongodb.net/?retryWrites=true&w=majority&appName=TodoCluster';
-const DB_NAME = process.env.DB_NAME || 'FleetGate';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@gmail.com';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'Admin@143';
-const AUTH_SECRET = process.env.AUTH_JWT_SECRET || 'fleetgate_secure_auth_token_key_2026';
+function cleanEnvStr(val) {
+  return String(val || '').trim().replace(/^['"]|['"]$/g, '');
+}
+
+const MONGODB_URI = cleanEnvStr(process.env.MONGODB_URI);
+const DB_NAME = cleanEnvStr(process.env.DB_NAME) || 'FleetGate';
+const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
+const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
+const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
 
 function signAuthToken(user) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -301,6 +305,9 @@ function resetMongoCache(targetClient = null) {
 }
 
 async function getDB() {
+  if (!MONGODB_URI) {
+    throw new Error('MONGODB_URI environment variable is not set. Add MONGODB_URI and DB_NAME=FleetGate in Environment Variables.');
+  }
   if (isClientConnected(cachedClient) && cachedDb && movementsCol && staffCol && weeklySummariesCol) {
     return { db: cachedDb, movementsCol, staffCol, weeklySummariesCol };
   }

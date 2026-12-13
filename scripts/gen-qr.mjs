@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 
-const URL = 'https://fleetgate.onrender.com';
+const URL = 'https://fleet-gate.vercel.app';
 
 const opts = {
   type: 'png',
