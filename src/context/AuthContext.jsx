@@ -98,7 +98,7 @@ export const AuthProvider = ({ children }) => {
       pollInterval = setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return;
         refreshStaffList();
-      }, 30000);
+      }, 180000);
     };
 
     if (typeof window !== 'undefined') {

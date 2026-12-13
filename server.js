@@ -349,8 +349,8 @@ function broadcast(event, data) {
 function json(res, statusCode, data, extraHeaders = {}) {
   const raw = Buffer.from(JSON.stringify(data));
   const acceptEnc = String(res._reqAcceptEncoding || '');
-  const useGzip = raw.length > 1024 && acceptEnc.includes('gzip');
-  const payload = useGzip ? zlib.gzipSync(raw, { level: 6 }) : raw;
+  const useGzip = raw.length > 2048 && acceptEnc.includes('gzip');
+  const payload = useGzip ? zlib.gzipSync(raw, { level: 2 }) : raw;
   const headers = {
     'Content-Type': 'application/json',
     'Content-Length': payload.length,
@@ -1202,7 +1202,7 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true });
   }
 
-  // ── Get All Movements (bounded limit with pagination, projection, ETag/304)
+  // ── Get All Movements (bounded limit with pagination, incremental ?since= delta sync, ETag/304)
   if (path_ === '/api/movements' && method === 'GET') {
     const filter = {};
     const statusParam = url.searchParams.get('status');
@@ -1240,21 +1240,33 @@ async function handleAPI(req, res) {
     const rawSkip = parseInt(url.searchParams.get('skip') || '0', 10);
     const skip = isNaN(rawSkip) ? 0 : Math.max(rawSkip, 0);
 
-    const hasFilter = Object.keys(filter).length > 0;
+    const sinceParam = url.searchParams.get('since');
+    const sinceDate = sinceParam ? new Date(sinceParam) : null;
+    const isDeltaQuery = Boolean(
+      sinceDate &&
+      !isNaN(sinceDate.getTime()) &&
+      skip === 0 &&
+      !statusParam &&
+      !q &&
+      (!locParam || locParam.toUpperCase() === 'ALL')
+    );
+
+    const hasBaseFilter = Object.keys(filter).length > 0;
     const canUseEtag = !statusParam && !q && (!locParam || locParam.toUpperCase() === 'ALL');
     const scopeTag = userAllowedSites ? userAllowedSites.join('|') : 'ALL';
+    const sinceTag = isDeltaQuery ? sinceDate.getTime() : 'full';
     const ifNoneMatch = req.headers['if-none-match'];
 
     // Fast path: check lightweight ETag when client already sent If-None-Match
     if (canUseEtag && ifNoneMatch) {
       const [preTotal, preLatestDoc] = await Promise.all([
-        hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
+        hasBaseFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
         movementsCol.findOne(filter, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
       ]);
       const preLatestTs = preLatestDoc?.updated_at
         ? new Date(preLatestDoc.updated_at).getTime()
         : (preLatestDoc?.entry_time ? new Date(preLatestDoc.entry_time).getTime() : 0);
-      const preEtag = `"mv-${movementsRevision}-${scopeTag}-${preTotal}-${preLatestTs}-${preLatestDoc?.id || ''}-${skip}-${limit}"`;
+      const preEtag = `"mv-${movementsRevision}-${scopeTag}-${preTotal}-${preLatestTs}-${preLatestDoc?.id || ''}-${skip}-${limit}-${sinceTag}"`;
 
       if (ifNoneMatch === preEtag) {
         res.writeHead(304, {
@@ -1267,15 +1279,24 @@ async function handleAPI(req, res) {
       }
     }
 
+    const queryFilter = isDeltaQuery
+      ? {
+          $and: [
+            ...(hasBaseFilter ? [filter] : []),
+            { $or: [{ updated_at: { $gte: sinceDate } }, { entry_time: { $gte: sinceDate } }] }
+          ]
+        }
+      : filter;
+
     // Single parallel DB roundtrip for data + count + latest marker
     const [movements, total, latestDoc] = await Promise.all([
       movementsCol
-        .find(filter, { projection: { client_op_id: 0, exit_op_id: 0 } })
-        .sort({ entry_time: -1 })
-        .skip(skip)
+        .find(queryFilter, { projection: { client_op_id: 0, exit_op_id: 0 } })
+        .sort(isDeltaQuery ? { updated_at: -1, entry_time: -1 } : { entry_time: -1 })
+        .skip(isDeltaQuery ? 0 : skip)
         .limit(limit)
         .toArray(),
-      hasFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
+      hasBaseFilter ? movementsCol.countDocuments(filter) : movementsCol.estimatedDocumentCount(),
       canUseEtag
         ? movementsCol.findOne(filter, { sort: { updated_at: -1, entry_time: -1 }, projection: { _id: 0, id: 1, updated_at: 1, entry_time: 1 } })
         : Promise.resolve(null),
@@ -1285,7 +1306,7 @@ async function handleAPI(req, res) {
       ? new Date(latestDoc.updated_at).getTime()
       : (latestDoc?.entry_time ? new Date(latestDoc.entry_time).getTime() : 0);
     const etag = canUseEtag
-      ? `"mv-${movementsRevision}-${scopeTag}-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}"`
+      ? `"mv-${movementsRevision}-${scopeTag}-${total}-${latestTs}-${latestDoc?.id || ''}-${skip}-${limit}-${sinceTag}"`
       : null;
 
     const extraHeaders = {
@@ -1299,7 +1320,9 @@ async function handleAPI(req, res) {
         success: true,
         movements: movements.map(serializeDoc),
         total,
-        hasMore: skip + movements.length < total,
+        delta: isDeltaQuery,
+        serverTime: new Date().toISOString(),
+        hasMore: isDeltaQuery ? false : (skip + movements.length < total),
       },
       extraHeaders
     );

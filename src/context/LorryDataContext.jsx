@@ -428,9 +428,30 @@ export const LorryDataProvider = ({ children }) => {
   movementsRef.current = movements;
   const movementsCountRef = useRef(movements.length);
   movementsCountRef.current = movements.length;
-  const movementsEtagRef = useRef(null);
+  const movementsEtagRef = useRef({ url: null, etag: null });
+  const lastDeltaCursorRef = useRef(null);
+  const lastUserActivityRef = useRef(Date.now());
   const offlineQueueRef = useRef(offlineQueue);
   offlineQueueRef.current = offlineQueue;
+
+  const advanceDeltaCursor = useCallback((records, serverTimeIso = null) => {
+    let maxMs = serverTimeIso ? Date.parse(serverTimeIso) : 0;
+    if (isNaN(maxMs)) maxMs = 0;
+    if (Array.isArray(records)) {
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const ts = Math.max(
+          Date.parse(r?.updated_at || '') || 0,
+          Date.parse(r?.entry_time || '') || 0
+        );
+        if (ts > maxMs) maxMs = ts;
+      }
+    }
+    if (maxMs > 0) {
+      // 5s overlap protects against sub-second write ordering across serverless instances
+      lastDeltaCursorRef.current = new Date(Math.max(0, maxMs - 5000)).toISOString();
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -452,7 +473,7 @@ export const LorryDataProvider = ({ children }) => {
   const upsertMovementInState = useCallback((rawMov) => {
     const normalized = normalizeMovementRecord(rawMov);
     if (!normalized) return null;
-    movementsEtagRef.current = null;
+    movementsEtagRef.current = { url: null, etag: null };
     setMovements(prev => {
       const idx = prev.findIndex(m => m.id === normalized.id || (m._id && normalized._id && m._id === normalized._id));
       let next;
@@ -741,6 +762,7 @@ export const LorryDataProvider = ({ children }) => {
           if (seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
 
           fullHistoryLoadedRef.current = true;
+          advanceDeltaCursor(accumulated);
           setMovements(prev => {
             const extraFresh = prev.filter(m => !seenIds.has(m.id));
             const full = extraFresh.length > 0 ? [...extraFresh, ...accumulated] : [...accumulated];
@@ -766,7 +788,7 @@ export const LorryDataProvider = ({ children }) => {
       }
 
       const nowMs = Date.now();
-      const shouldFetchConfig = includeConfig || force || nowMs - lastConfigSyncRef.current >= 60000;
+      const shouldFetchConfig = includeConfig || force || nowMs - lastConfigSyncRef.current >= 600000;
 
       if (shouldFetchConfig) {
         lastConfigSyncRef.current = nowMs;
@@ -887,6 +909,7 @@ export const LorryDataProvider = ({ children }) => {
 
             if (offlineQueueRef.current.length === 0) {
               const stage1Digest = computeMovementsDigest(stage1Merged);
+              advanceDeltaCursor(stage1Merged, dataRecent.serverTime);
               setMovements(prev => {
                 if (stage1Digest === movementsDigestRef.current && prev.length === stage1Merged.length) return prev;
                 movementsDigestRef.current = stage1Digest;
@@ -902,6 +925,7 @@ export const LorryDataProvider = ({ children }) => {
                 movementsDigestRef.current = computeMovementsDigest(merged);
                 return merged;
               });
+              advanceDeltaCursor(stage1Merged, dataRecent.serverTime);
             }
 
             consecutiveErrorsRef.current = 0;
@@ -923,18 +947,23 @@ export const LorryDataProvider = ({ children }) => {
           }
         }
       } else {
-        // ── STEADY-STATE POLL / INCREMENTAL SYNC (uses ETag 304 + small 250-row delta) ──
+        // ── STEADY-STATE POLL: Incremental ?since= delta sync (falls back to 250-row slice on force/missing cursor) ──
         const pollLimit = 250;
+        const canDeltaSync = Boolean(!force && fullHistoryLoadedRef.current && lastDeltaCursorRef.current && movementsRef.current.length > 0);
+        const pollUrl = canDeltaSync
+          ? `/api/movements?since=${encodeURIComponent(lastDeltaCursorRef.current)}&limit=${pollLimit}`
+          : `/api/movements?limit=${pollLimit}&skip=0`;
+        const cachedEtag = movementsEtagRef.current?.url === pollUrl ? movementsEtagRef.current.etag : null;
         const movementsHeaders = {
           ...authHeader,
-          ...(!force && movementsEtagRef.current ? { 'If-None-Match': movementsEtagRef.current } : {})
+          ...(!force && cachedEtag ? { 'If-None-Match': cachedEtag } : {})
         };
         const movFetchOpts = {
           headers: movementsHeaders,
           ...(controller ? { signal: controller.signal } : {})
         };
 
-        const resMovements = await apiFetch(`/api/movements?limit=${pollLimit}&skip=0`, movFetchOpts).catch(err => ({ ok: false, err }));
+        const resMovements = await apiFetch(pollUrl, movFetchOpts).catch(err => ({ ok: false, err }));
 
         if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
 
@@ -961,15 +990,15 @@ export const LorryDataProvider = ({ children }) => {
           if (seq !== syncRequestSeqRef.current) return;
 
           if (data.success && Array.isArray(data.movements)) {
-            movementsEtagRef.current = nextEtag;
+            movementsEtagRef.current = nextEtag ? { url: pollUrl, etag: nextEtag } : { url: null, etag: null };
             const pageOneNormalized = data.movements.map(normalizeMovementRecord).filter(Boolean);
             const remoteDeletedDetected =
               offlineQueueRef.current.length === 0 &&
               typeof data.total === 'number' &&
               data.total < movementsCountRef.current;
 
-            // Check if any today's active inside vehicle (>250 rows back) exited on another device
-            const hasOlderActive = movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && m._istDate === liveTodayIST);
+            // Delta responses already include every record updated/exited since the cursor (no extra active_inside query needed)
+            const hasOlderActive = !data.delta && movementsRef.current.slice(pollLimit).some(m => m.is_active_inside && m._istDate === liveTodayIST);
             let activeIdSet = null;
             if (hasOlderActive) {
               const resActInside = await apiFetch('/api/movements?status=active_inside&limit=500', fetchOpts).catch(() => null);
@@ -991,9 +1020,10 @@ export const LorryDataProvider = ({ children }) => {
             );
 
             if (remoteDeletedDetected || olderActiveExited) {
-              if (!data.hasMore) {
+              if (!data.delta && !data.hasMore) {
                 const nextDigest = computeMovementsDigest(pageOneNormalized);
                 movementsDigestRef.current = nextDigest;
+                advanceDeltaCursor(pageOneNormalized, data.serverTime);
                 setMovements(pageOneNormalized);
                 if (force) {
                   apiFetch('/api/reports/weekly', fetchOpts)
@@ -1010,17 +1040,33 @@ export const LorryDataProvider = ({ children }) => {
                 }
               } else {
                 // Full reconcile when another device deleted records or closed an older active visit
-                const seenIds = new Set(pageOneNormalized.map(m => m.id));
-                scheduleBackgroundHistoryAndWeekly({
-                  recentCount: pageOneNormalized.length,
-                  totalExpected: data.total,
-                  hasMore: Boolean(data.hasMore),
-                  seedSeenIds: seenIds,
-                  seedAccumulated: [...pageOneNormalized],
-                  fetchWeeklyNow: force
+                fullHistoryLoadedRef.current = false;
+                lastDeltaCursorRef.current = null;
+                refreshData({ force: true, includeConfig: force });
+                return;
+              }
+            } else if (data.delta) {
+              advanceDeltaCursor(pageOneNormalized, data.serverTime);
+              if (pageOneNormalized.length > 0) {
+                const queuedIds = new Set(
+                  offlineQueueRef.current.map(q => q.optimisticMovement?.id).filter(Boolean)
+                );
+                setMovements(prev => {
+                  const deltaMap = new Map(pageOneNormalized.map(m => [m.id, m]));
+                  const updatedExisting = prev.map(m => (deltaMap.has(m.id) ? deltaMap.get(m.id) : m));
+                  const existingIds = new Set(prev.map(m => m.id));
+                  const brandNew = pageOneNormalized.filter(m => !existingIds.has(m.id) && !queuedIds.has(m.id));
+                  const merged = brandNew.length > 0
+                    ? [...brandNew, ...updatedExisting].sort((a, b) => (b._entryMs || 0) - (a._entryMs || 0))
+                    : updatedExisting;
+                  const mergedDigest = computeMovementsDigest(merged);
+                  if (mergedDigest === movementsDigestRef.current && merged.length === prev.length) return prev;
+                  movementsDigestRef.current = mergedDigest;
+                  return merged;
                 });
               }
             } else {
+              advanceDeltaCursor(pageOneNormalized, data.serverTime);
               if (offlineQueueRef.current.length === 0) {
                 setMovements(prev => {
                   const pageMap = new Map(pageOneNormalized.map(m => [m.id, m]));
@@ -1134,7 +1180,8 @@ export const LorryDataProvider = ({ children }) => {
       refreshInFlightRef.current = false;
       fullHistoryLoadedRef.current = false;
       consecutiveErrorsRef.current = 0;
-      movementsEtagRef.current = null;
+      movementsEtagRef.current = { url: null, etag: null };
+      lastDeltaCursorRef.current = null;
       movementsDigestRef.current = '';
       setMovements([]);
       setWeeklySummaries([]);
@@ -1199,11 +1246,20 @@ export const LorryDataProvider = ({ children }) => {
       } catch (_) {}
     }
 
-    // Visibility-aware background sync every 12 seconds when tab is active
+    // Activity-aware adaptive background sync: 30s while active, 60s when idle (>3m), 0 when hidden
+    let lastPollAt = Date.now();
+    const markUserActive = () => {
+      lastUserActivityRef.current = Date.now();
+    };
     pollInterval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      const now = Date.now();
+      const isIdle = now - lastUserActivityRef.current >= 180000;
+      const targetGap = isLocalHost ? 12000 : (isIdle ? 60000 : 30000);
+      if (now - lastPollAt < targetGap - 500) return;
+      lastPollAt = now;
       refreshData();
-    }, 12000);
+    }, 15000);
 
     // Exact IST midnight rollover timer so overnight open dashboards update automatically
     let midnightTimer = null;
@@ -1218,14 +1274,17 @@ export const LorryDataProvider = ({ children }) => {
 
     const handleVisibilityChange = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
+        lastUserActivityRef.current = Date.now();
         syncISTCalendarDate();
         refreshData();
       }
     };
     const handleFocus = () => {
+      lastUserActivityRef.current = Date.now();
       syncISTCalendarDate();
     };
     const handleOnline = () => {
+      lastUserActivityRef.current = Date.now();
       consecutiveErrorsRef.current = 0;
       syncISTCalendarDate();
       refreshData({ force: true, includeConfig: true });
@@ -1241,6 +1300,9 @@ export const LorryDataProvider = ({ children }) => {
       window.addEventListener('focus', handleFocus);
       window.addEventListener('online', handleOnline);
       window.addEventListener('offline', handleOffline);
+      window.addEventListener('pointerdown', markUserActive, { passive: true });
+      window.addEventListener('keydown', markUserActive, { passive: true });
+      window.addEventListener('touchstart', markUserActive, { passive: true });
     }
 
     return () => {
@@ -1254,6 +1316,9 @@ export const LorryDataProvider = ({ children }) => {
         window.removeEventListener('focus', handleFocus);
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
+        window.removeEventListener('pointerdown', markUserActive);
+        window.removeEventListener('keydown', markUserActive);
+        window.removeEventListener('touchstart', markUserActive);
       }
     };
   }, [isAuthenticated, authToken, refreshData, syncISTCalendarDate]);
