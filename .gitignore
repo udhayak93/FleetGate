@@ -35,3 +35,4 @@ android/captures
 android/.idea
 data/
 logs/
+.env*

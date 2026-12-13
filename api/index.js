@@ -408,6 +408,7 @@ function normalizeLocation(val) {
   const raw = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
   if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
+  if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   return trimmed;
 }
 

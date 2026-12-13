@@ -34,7 +34,7 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
-export const SITE_LOCATIONS = ['Site A', 'Site B'];
+export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C'];
 
 export function normalizeSiteLocation(val) {
   const trimmed = String(val || '').trim();
@@ -42,6 +42,7 @@ export function normalizeSiteLocation(val) {
   const raw = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
   if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
+  if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   return trimmed;
 }
 
@@ -1792,8 +1793,8 @@ export const LorryDataProvider = ({ children }) => {
         exit_time: null,
         out_time: null,
         remarks: (data.remarks || data.entryNotes || '').trim(),
-        team: (data.team || data.team_name || (targetLoc === 'Site B' ? 'Team 2' : 'Team 1')).trim(),
-        team_name: (data.team_name || data.team || (targetLoc === 'Site B' ? 'Team 2' : 'Team 1')).trim(),
+        team: (data.team || data.team_name || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : 'Team 1'))).trim(),
+        team_name: (data.team_name || data.team || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : 'Team 1'))).trim(),
         team_id: data.team_id || '',
         status: 'inside',
         is_active_inside: true,

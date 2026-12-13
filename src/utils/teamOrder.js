@@ -36,7 +36,8 @@ export function resolveDefaultTeamForSite(teams = [], location = 'Site A') {
   const ordered = sortTeamsInOrder(teams);
   const locNorm = String(location || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   const isSiteB = locNorm === 'SITEB' || locNorm === 'LOCATIONB' || locNorm === 'LOCB' || locNorm === '2';
-  const targetNum = isSiteB ? 2 : 1;
+  const isSiteC = locNorm === 'SITEC' || locNorm === 'LOCATIONC' || locNorm === 'LOCC' || locNorm === '3';
+  const targetNum = isSiteB ? 2 : (isSiteC ? 3 : 1);
 
   const isTargetMatch = (t) => extractTeamOrderNumber(t) === targetNum;
 

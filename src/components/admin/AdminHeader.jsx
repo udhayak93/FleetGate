@@ -243,7 +243,7 @@ export const AdminHeader = React.memo(({
   onOpenStaffView,
   movements = [],
   locationFilter = 'ALL',
-  siteLocations = ['Site A', 'Site B'],
+  siteLocations = ['Site A', 'Site B', 'Site C'],
   onLocationFilterChange,
   onOpenMobileDrawer
 }) => {
@@ -300,6 +300,8 @@ export const AdminHeader = React.memo(({
     <header className={`sticky top-0 z-30 backdrop-blur-md transition-colors ${
       locationFilter === 'Site B'
         ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
+        : locationFilter === 'Site C'
+        ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
         : 'bg-white/95 dark:bg-[#0F172A]/95 border-b border-slate-200/90 dark:border-[#24324D]'
     }`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
@@ -324,9 +326,13 @@ export const AdminHeader = React.memo(({
                 <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
                   {currentMeta.title}
                 </h1>
-                {locationFilter === 'Site B' && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#B44BC2] text-white border border-[#9636A3] shadow-xs">
-                    Site B
+                {(locationFilter === 'Site B' || locationFilter === 'Site C') && (
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${
+                    locationFilter === 'Site B'
+                      ? 'bg-[#B44BC2] border-[#9636A3]'
+                      : 'bg-[#059669] border-[#047857]'
+                  }`}>
+                    {locationFilter}
                   </span>
                 )}
                 {activeInsideCount > 0 && (
@@ -357,7 +363,7 @@ export const AdminHeader = React.memo(({
               >
                 {[
                   { id: 'ALL', label: 'All Sites' },
-                  ...(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B']).map(loc => ({
+                  ...(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B', 'Site C']).map(loc => ({
                     id: loc,
                     label: loc
                   }))
@@ -372,6 +378,8 @@ export const AdminHeader = React.memo(({
                         isActive
                           ? opt.id === 'Site B'
                             ? 'bg-[#B44BC2] text-white shadow-xs font-black'
+                            : opt.id === 'Site C'
+                            ? 'bg-[#059669] text-white shadow-xs font-black'
                             : 'bg-[#6555D9] text-white shadow-xs font-black'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}

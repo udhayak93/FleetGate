@@ -281,6 +281,7 @@ export const AdminOverview = memo(({
     // Date-filtered metrics
     let siteACount = 0;
     let siteBCount = 0;
+    let siteCCount = 0;
     let reconciledCompleted = 0;
     let reconciledPending = 0;
     for (let i = 0; i < filteredMovements.length; i++) {
@@ -297,6 +298,7 @@ export const AdminOverview = memo(({
 
       const locNorm = normalizeSiteName(m.location);
       if (locNorm === 'Site B') siteBCount++;
+      else if (locNorm === 'Site C') siteCCount++;
       else siteACount++;
 
       const plate = getFastCompactPlate(m);
@@ -357,7 +359,8 @@ export const AdminOverview = memo(({
         reconciledPending,
         completionPct,
         siteACount,
-        siteBCount
+        siteBCount,
+        siteCCount
       },
       tripDistribution: dist,
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
@@ -671,10 +674,10 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.siteACount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteBCount}
+            {stats.siteACount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteBCount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteCCount}
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>Site A · Site B</span>
+            <span>Site A · Site B · Site C</span>
             <span className="text-[#E65372] dark:text-[#FF859E] font-bold font-mono">{stats.multiTripVehiclesCount} Multi</span>
           </div>
         </div>

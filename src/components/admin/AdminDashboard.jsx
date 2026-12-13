@@ -31,7 +31,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     movements,
     weeklySummaries = [],
     historicalMovements = [],
-    siteLocations = ['Site A', 'Site B'],
+    siteLocations = ['Site A', 'Site B', 'Site C'],
     teams,
     states,
     isLoading,
@@ -114,7 +114,11 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
   return (
     <div className={`min-h-screen flex font-sans transition-colors ${
-      locationFilter === 'Site B' ? 'bg-[#FDF4FF] dark:bg-[#190B24]' : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
+      locationFilter === 'Site B'
+        ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
+        : locationFilter === 'Site C'
+        ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
+        : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
     }`}>
 
       {/* ── PRISM SPECTRUM COLLAPSIBLE SIDEBAR + MOBILE DRAWER ── */}
