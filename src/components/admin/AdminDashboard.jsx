@@ -120,7 +120,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
         ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
         : locationFilter === 'Site C'
         ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
-        : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
+        : 'bg-[#EFF6FF] dark:bg-[#08142B]'
     }`}>
 
       {/* ── PRISM SPECTRUM COLLAPSIBLE SIDEBAR + MOBILE DRAWER ── */}

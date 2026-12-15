@@ -22,6 +22,44 @@ const HOUR_SLOTS = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, idx) =>
 
 const HOUR_SLOT_BY_HOUR = new Map(HOUR_SLOTS.map(slot => [slot.hour, slot]));
 
+function getPreviousNonSundayIST(todayIST) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayIST || '')) return '';
+  const dt = new Date(`${todayIST}T12:00:00+05:30`);
+  if (isNaN(dt.getTime())) return '';
+  for (let i = 0; i < 7; i++) {
+    dt.setUTCDate(dt.getUTCDate() - 1);
+    const istDay = new Date(dt.getTime() + 19800000).getUTCDay();
+    if (istDay !== 0) {
+      return getISTDateString(dt);
+    }
+  }
+  return getISTDateString(dt);
+}
+
+function getLastWorkingDayIST(todayIST, movements = []) {
+  const calendarPrev = getPreviousNonSundayIST(todayIST);
+  if (!todayIST || !Array.isArray(movements) || movements.length === 0) {
+    return calendarPrev;
+  }
+  let latestActivePrev = '';
+  for (let i = 0; i < movements.length; i++) {
+    const m = movements[i];
+    if (!m) continue;
+    const rawIn = m.entry_time || m.in_time || m.created_at;
+    if (!rawIn) continue;
+    const d = m._istDate || getISTDateString(rawIn);
+    if (!d || d >= todayIST) continue;
+    if (d > latestActivePrev) {
+      const checkDt = new Date(`${d}T12:00:00+05:30`);
+      const istDow = new Date(checkDt.getTime() + 19800000).getUTCDay();
+      if (istDow !== 0) {
+        latestActivePrev = d;
+      }
+    }
+  }
+  return latestActivePrev || calendarPrev;
+}
+
 /**
  * Compute hourly IN-time counts (5 AM to 7 PM IST) for two selected dates in a single O(N) pass.
  * Deduplicates by movement ID / plate+timestamp while counting every valid repeated IN visit once.
@@ -127,20 +165,30 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 
 export const HourlyLorryComparison = memo(({ movements = [], className = '' }) => {
   const { todayIST, yesterdayIST } = useLorryData();
-  const prevDefaultsRef = useRef({ today: todayIST, yesterday: yesterdayIST });
+  const defaultDateA = useMemo(
+    () => getLastWorkingDayIST(todayIST, movements) || yesterdayIST,
+    [todayIST, yesterdayIST, movements]
+  );
+  const prevDefaultsRef = useRef({ lastWorking: defaultDateA, today: todayIST });
+  const userEditedARef = useRef(false);
+  const userEditedBRef = useRef(false);
 
-  const [dateA, setDateA] = useState(todayIST);
-  const [dateB, setDateB] = useState(yesterdayIST);
+  const [dateA, setDateA] = useState(defaultDateA);
+  const [dateB, setDateB] = useState(todayIST);
   const [hoveredHour, setHoveredHour] = useState(null);
 
   useEffect(() => {
     const prev = prevDefaultsRef.current;
-    if (prev.today !== todayIST || prev.yesterday !== yesterdayIST) {
-      setDateA(cur => (cur === prev.today ? todayIST : cur));
-      setDateB(cur => (cur === prev.yesterday ? yesterdayIST : cur));
-      prevDefaultsRef.current = { today: todayIST, yesterday: yesterdayIST };
+    if (prev.lastWorking !== defaultDateA || prev.today !== todayIST) {
+      if (!userEditedARef.current) {
+        setDateA(cur => (cur === prev.lastWorking ? defaultDateA : cur));
+      }
+      if (!userEditedBRef.current) {
+        setDateB(cur => (cur === prev.today ? todayIST : cur));
+      }
+      prevDefaultsRef.current = { lastWorking: defaultDateA, today: todayIST };
     }
-  }, [todayIST, yesterdayIST]);
+  }, [defaultDateA, todayIST]);
 
   const dateARef = useRef(null);
   const dateBRef = useRef(null);
@@ -159,6 +207,8 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
   };
 
   const handleSwapDates = () => {
+    userEditedARef.current = true;
+    userEditedBRef.current = true;
     setDateA(dateB);
     setDateB(dateA);
   };
@@ -209,7 +259,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                   try { e.currentTarget.showPicker(); } catch (_) {}
                 }
               }}
-              onChange={(e) => e.target.value && setDateA(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value) {
+                  userEditedARef.current = true;
+                  setDateA(e.target.value);
+                }
+              }}
               className="bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
             />
           </div>
@@ -247,7 +302,12 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                   try { e.currentTarget.showPicker(); } catch (_) {}
                 }
               }}
-              onChange={(e) => e.target.value && setDateB(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value) {
+                  userEditedBRef.current = true;
+                  setDateB(e.target.value);
+                }
+              }}
               className="bg-transparent text-xs font-mono font-bold text-slate-900 dark:text-white outline-none cursor-pointer"
             />
           </div>

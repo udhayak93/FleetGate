@@ -304,7 +304,7 @@ export const AdminHeader = React.memo(({
         ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
         : locationFilter === 'Site C'
         ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
-        : 'bg-white/95 dark:bg-[#0F172A]/95 border-b border-slate-200/90 dark:border-[#24324D]'
+        : 'bg-[#EBF3FF]/95 dark:bg-[#0C1C3A]/95 border-b-2 border-[#2563EB]/60 dark:border-[#3B82F6]/50'
     }`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between min-h-16 py-2.5 gap-3">
@@ -328,17 +328,17 @@ export const AdminHeader = React.memo(({
                 <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
                   {currentMeta.title}
                 </h1>
-                {(locationFilter === 'Site A' || locationFilter === 'Site B' || locationFilter === 'Site C') && (
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${
-                    locationFilter === 'Site A'
-                      ? 'bg-[#AB274F] border-[#8A1C3E]'
-                      : locationFilter === 'Site B'
-                      ? 'bg-[#B44BC2] border-[#9636A3]'
-                      : 'bg-[#059669] border-[#047857]'
-                  }`}>
-                    {locationFilter}
-                  </span>
-                )}
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${
+                  locationFilter === 'Site A'
+                    ? 'bg-[#AB274F] border-[#8A1C3E]'
+                    : locationFilter === 'Site B'
+                    ? 'bg-[#B44BC2] border-[#9636A3]'
+                    : locationFilter === 'Site C'
+                    ? 'bg-[#059669] border-[#047857]'
+                    : 'bg-[#2563EB] border-[#1D4ED8]'
+                }`}>
+                  {locationFilter === 'ALL' ? 'All Sites' : locationFilter}
+                </span>
                 {activeInsideCount > 0 && (
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#12A89A]/15 text-[#0C857A] dark:text-[#4AD8CA] border border-[#12A89A]/30">
                     {activeInsideCount} Inside
@@ -386,7 +386,7 @@ export const AdminHeader = React.memo(({
                             ? 'bg-[#B44BC2] text-white shadow-xs font-black'
                             : opt.id === 'Site C'
                             ? 'bg-[#059669] text-white shadow-xs font-black'
-                            : 'bg-[#6555D9] text-white shadow-xs font-black'
+                            : 'bg-[#2563EB] text-white shadow-xs font-black'
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >

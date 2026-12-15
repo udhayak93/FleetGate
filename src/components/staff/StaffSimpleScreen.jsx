@@ -441,6 +441,7 @@ export const StaffSimpleScreen = () => {
   const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
+  const isAllSitesView = effectiveLocationFilter === 'ALL';
   const isSiteAEntry = activeLocation === 'Site A';
   const isSiteBEntry = activeLocation === 'Site B';
   const isSiteCEntry = activeLocation === 'Site C';
@@ -1685,7 +1686,7 @@ export const StaffSimpleScreen = () => {
         ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
         : isSiteCView
         ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
-        : 'bg-[#F5F6FA] dark:bg-[#0B1120]'
+        : 'bg-[#EFF6FF] dark:bg-[#08142B]'
     }`}>
       
       {/* Top Header */}
@@ -1696,7 +1697,7 @@ export const StaffSimpleScreen = () => {
           ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
           : isSiteCView
           ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
-          : 'bg-white/95 dark:bg-[#0F172A]/95 border-b border-slate-200/90 dark:border-[#24324D]'
+          : 'bg-[#EBF3FF]/95 dark:bg-[#0C1C3A]/95 border-b-2 border-[#2563EB]/60 dark:border-[#3B82F6]/50'
       }`}>
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
@@ -1707,7 +1708,7 @@ export const StaffSimpleScreen = () => {
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
-                : 'from-[#6555D9] to-[#3478E5] border-[#6555D9]/40 shadow-[#6555D9]/25'
+                : 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
             }`}>
               <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
@@ -1721,7 +1722,7 @@ export const StaffSimpleScreen = () => {
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
                       ? 'text-[#059669] dark:text-[#34D399]'
-                      : 'text-[#6555D9] dark:text-[#A599FF]'
+                      : 'text-[#2563EB] dark:text-[#60A5FA]'
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
@@ -1731,9 +1732,9 @@ export const StaffSimpleScreen = () => {
                     ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
                     : isSiteCView
                     ? 'bg-[#059669] text-white border-[#047857] shadow-xs'
-                    : 'bg-[#6555D9]/12 text-[#6555D9] dark:text-[#A599FF] border-[#6555D9]/25'
+                    : 'bg-[#2563EB] text-white border-[#1D4ED8] shadow-xs'
                 }`}>
-                  {isSiteAView ? 'Site A · Gate Security' : isSiteBView ? 'Site B · Gate Security' : isSiteCView ? 'Site C · Gate Security' : 'Gate Security'}
+                  {isSiteAView ? 'Site A · Gate Security' : isSiteBView ? 'Site B · Gate Security' : isSiteCView ? 'Site C · Gate Security' : isAllSitesView ? 'All Sites · Gate Security' : 'Gate Security'}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -1761,7 +1762,7 @@ export const StaffSimpleScreen = () => {
                   }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === 'ALL'
-                      ? 'bg-[#6555D9] text-white shadow-xs'
+                      ? 'bg-[#2563EB] text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -2570,7 +2571,7 @@ export const StaffSimpleScreen = () => {
                           ? 'bg-[#B44BC2] text-white font-extrabold shadow-xs'
                           : isSiteCView
                           ? 'bg-[#059669] text-white font-extrabold shadow-xs'
-                          : 'bg-[#6555D9] text-white font-extrabold shadow-xs'
+                          : 'bg-[#2563EB] text-white font-extrabold shadow-xs'
                         : 'bg-white dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#24324D]'
                     }`}
                   >
@@ -2838,7 +2839,7 @@ export const StaffSimpleScreen = () => {
                   ? 'from-[#9636A3] to-[#C026D3]'
                   : isSiteCView
                   ? 'from-[#047857] to-[#0D9488]'
-                  : 'from-[#6555D9] to-[#3478E5]'
+                  : 'from-[#1D4ED8] to-[#2563EB]'
               }`}>
                 <tr className="text-white font-bold uppercase text-[11px] sm:text-xs tracking-wider">
                   <th className="py-3 px-2.5 w-12 text-center">S.No</th>
