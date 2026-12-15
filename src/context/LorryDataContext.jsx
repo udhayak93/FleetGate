@@ -1407,13 +1407,11 @@ export const LorryDataProvider = ({ children }) => {
   const checkLorryInsideStatus = useCallback((plateNumber, location = activeLocation, options = {}) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
-      return { isInside: false, isCooldownBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, recentMovement: null, movement: null, existingSite: null };
+      return { isInside: false, activeMovement: null, movement: null, existingSite: null };
     }
     const checkGlobal = options?.global !== false;
     const targetLoc = normalizeSiteLocation(location);
     const targetDateIST = options?.targetDateIST || todayIST;
-    const refMs = options?.referenceTime ? new Date(options.referenceTime).getTime() : Date.now();
-    const COOLDOWN_MS = 60 * 60 * 1000;
 
     let active = null;
     if (!targetDateIST || targetDateIST === todayIST) {
@@ -1436,63 +1434,15 @@ export const LorryDataProvider = ({ children }) => {
     if (active) {
       return {
         isInside: true,
-        isCooldownBlocked: false,
-        remainingMinutes: 0,
-        nextAllowedTime: null,
         activeMovement: active,
-        recentMovement: null,
         movement: active,
         existingSite: normalizeSiteLocation(active.location)
       };
     }
 
-    const allMovements = movementsRef.current || [];
-    let recent = null;
-    let recentEntryMs = 0;
-    for (let i = 0; i < allMovements.length; i++) {
-      const m = allMovements[i];
-      if (!m || m.is_deleted || m.deleted_at) continue;
-      const mCompact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
-      if (mCompact !== compact) continue;
-      const rawT = m.entry_time || m.in_time || m.created_at;
-      const ms = typeof rawT === 'number' ? rawT : Date.parse(rawT || '');
-      if (isNaN(ms)) continue;
-      const diff = refMs - ms;
-      if (diff >= -60 * 1000 && diff < COOLDOWN_MS && ms > recentEntryMs) {
-        recent = m;
-        recentEntryMs = ms;
-      }
-    }
-
-    if (recent) {
-      const elapsedMs = Math.max(0, refMs - recentEntryMs);
-      const remainingMs = Math.max(1000, COOLDOWN_MS - Math.min(elapsedMs, COOLDOWN_MS - 1000));
-      const remainingMinutes = Math.max(1, Math.ceil(remainingMs / 60000));
-      const nextAllowedTime = new Intl.DateTimeFormat('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      }).format(new Date(recentEntryMs + COOLDOWN_MS)).toUpperCase();
-      return {
-        isInside: false,
-        isCooldownBlocked: true,
-        remainingMinutes,
-        nextAllowedTime,
-        activeMovement: null,
-        recentMovement: recent,
-        movement: null,
-        existingSite: normalizeSiteLocation(recent.location)
-      };
-    }
-
     return {
       isInside: false,
-      isCooldownBlocked: false,
-      remainingMinutes: 0,
-      nextAllowedTime: null,
       activeMovement: null,
-      recentMovement: null,
       movement: null,
       existingSite: null
     };
@@ -1575,7 +1525,7 @@ export const LorryDataProvider = ({ children }) => {
   const verifyLorryInsideStatusInDB = useCallback(async (plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact.length <= 2) {
-      return { isInside: false, isCooldownBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, movement: null, existingSite: null, verifiedFromDB: true };
+      return { isInside: false, activeMovement: null, movement: null, existingSite: null, verifiedFromDB: true };
     }
     const targetLoc = normalizeSiteLocation(location);
 
@@ -1592,12 +1542,8 @@ export const LorryDataProvider = ({ children }) => {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
           const activeEntryDate = active ? (active._istDate || toISTDateStrFast(active.in_time || active.entry_time || active.created_at)) : '';
           const isInside = Boolean(data.isInside && active && isMovementActiveInside(active) && activeEntryDate === todayIST);
-          const recentMov = data.recentMovement ? normalizeMovementRecord(data.recentMovement) : null;
-          const isCooldownBlocked = !isInside && Boolean(data.isCooldownBlocked);
           const existingSite = isInside
             ? normalizeSiteLocation(active.location || data.existingSite)
-            : isCooldownBlocked
-            ? normalizeSiteLocation(recentMov?.location || data.existingSite)
             : null;
           if (!isInside && (activeByGlobalPlateRef.current.has(compact) || activeByLocPlateRef.current.has(`${targetLoc}:${compact}`))) {
             // Reconcile stale local cache if local state still marked this lorry inside
@@ -1605,15 +1551,11 @@ export const LorryDataProvider = ({ children }) => {
           }
           return {
             isInside,
-            isCooldownBlocked,
-            remainingMinutes: isCooldownBlocked ? Number(data.remainingMinutes || 0) : 0,
-            nextAllowedTime: isCooldownBlocked ? (data.nextAllowedTime || null) : null,
             existingSite,
-            entryDate: isInside ? (activeEntryDate || data.entryDate || null) : isCooldownBlocked ? (data.entryDate || null) : null,
-            entryDateDisplay: (isInside || isCooldownBlocked) ? (data.entryDateDisplay || null) : null,
-            entryTime: (isInside || isCooldownBlocked) ? (data.entryTime || null) : null,
+            entryDate: isInside ? (activeEntryDate || data.entryDate || null) : null,
+            entryDateDisplay: isInside ? (data.entryDateDisplay || null) : null,
+            entryTime: isInside ? (data.entryTime || null) : null,
             activeMovement: isInside ? active : null,
-            recentMovement: isCooldownBlocked ? recentMov : null,
             movement: isInside ? active : null,
             verifiedFromDB: true
           };
@@ -1646,9 +1588,6 @@ export const LorryDataProvider = ({ children }) => {
             const active = matchedRow ? normalizeMovementRecord(matchedRow) : null;
             return {
               isInside: Boolean(active),
-              isCooldownBlocked: false,
-              remainingMinutes: 0,
-              nextAllowedTime: null,
               existingSite: active ? normalizeSiteLocation(active.location) : null,
               activeMovement: active,
               movement: active,
@@ -1770,14 +1709,6 @@ export const LorryDataProvider = ({ children }) => {
         return {
           success: false,
           error: `Vehicle ${normPlate} is already INSIDE ${existingSite} today. Please record OUT at ${existingSite} before entering another site.`
-        };
-      }
-      if (localCheck.isCooldownBlocked) {
-        setIsSyncing(false);
-        const existingSite = localCheck.existingSite || localCheck.recentMovement?.location || targetLoc;
-        return {
-          success: false,
-          error: `Vehicle ${normPlate} was already entered at ${existingSite} within the last 1 hour${localCheck.nextAllowedTime ? ` (retry in ${localCheck.remainingMinutes} min after ${localCheck.nextAllowedTime} IST)` : ''}.`
         };
       }
       const pendingMov = normalizeMovementRecord({

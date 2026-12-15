@@ -203,10 +203,11 @@ export const StaffEntryScreen = () => {
       return;
     }
 
-    // Check duplicate
+    // Check duplicate globally across all sites
     const insideCheck = checkLorryInsideStatus(norm);
     if (insideCheck.isInside) {
-      setInError(`Vehicle ${norm} is ALREADY inside facility. Must record OUT before entering again.`);
+      const existingSite = insideCheck.existingSite || 'another site';
+      setInError(`Vehicle ${norm} is ALREADY inside ${existingSite}. Must record OUT at ${existingSite} before entering again.`);
       return;
     }
 

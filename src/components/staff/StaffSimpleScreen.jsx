@@ -1190,23 +1190,17 @@ export const StaffSimpleScreen = () => {
       if (!cancelled) {
         lastVerifiedRef.current = { key: cacheKey, ts: Date.now() };
         const activeMov = res?.activeMovement || null;
-        const recentMov = res?.recentMovement || null;
-        const sourceMov = activeMov || recentMov;
-        const entryRaw = sourceMov?.entry_time || sourceMov?.in_time || sourceMov?.created_at;
+        const entryRaw = activeMov?.entry_time || activeMov?.in_time || activeMov?.created_at;
         setDbInsideState({
           compact: compactLorryNumber,
           todayIST,
           checkedLocation,
           isInside: Boolean(res?.isInside),
-          isCooldownBlocked: Boolean(!res?.isInside && res?.isCooldownBlocked),
-          remainingMinutes: Number(res?.remainingMinutes || 0),
-          nextAllowedTime: res?.nextAllowedTime || null,
-          existingSite: res?.existingSite || sourceMov?.location || null,
+          existingSite: res?.existingSite || activeMov?.location || null,
           entryDate: res?.entryDate || (entryRaw ? getISTDateString(entryRaw) : null),
           entryDateDisplay: res?.entryDateDisplay || (entryRaw ? formatISTDisplayDate(entryRaw) : ''),
           entryTime: res?.entryTime || (entryRaw ? formatISTTimeOnly(entryRaw) : ''),
           activeMovement: activeMov,
-          recentMovement: recentMov,
           movement: activeMov,
           verifiedFromDB: Boolean(res?.verifiedFromDB),
           activeSnapshotCount: liveSnapshotKey
@@ -1222,7 +1216,7 @@ export const StaffSimpleScreen = () => {
 
   const duplicateCheck = useMemo(() => {
     if (!isValidPlate || !compactLorryNumber) {
-      return { isInside: false, isCooldownBlocked: false, isBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
+      return { isInside: false, isBlocked: false, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
     }
     if (
       dbInsideState &&
@@ -1238,7 +1232,7 @@ export const StaffSimpleScreen = () => {
         dbInsideState.activeMovement &&
         (locationScope === 'ALL' ? allowedSitesSet.has(existingSite) : !isDifferentSite)
       );
-      const isBlocked = Boolean(dbInsideState.isInside || dbInsideState.isCooldownBlocked);
+      const isBlocked = Boolean(dbInsideState.isInside);
       return {
         ...dbInsideState,
         existingSite,
@@ -1248,7 +1242,7 @@ export const StaffSimpleScreen = () => {
       };
     }
     // Never flash a stale local warning before DB verification finishes
-    return { isInside: false, isCooldownBlocked: false, isBlocked: false, remainingMinutes: 0, nextAllowedTime: null, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
+    return { isInside: false, isBlocked: false, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
   }, [isValidPlate, compactLorryNumber, todayIST, activeLocation, locationScope, dbInsideState, globalActiveCount, globalMovementCount, allowedSitesSet]);
 
   // Check trip history for the entered lorry at the active location (intimation for 2nd Trip, 3rd Trip, etc.)
@@ -1560,15 +1554,6 @@ export const StaffSimpleScreen = () => {
         ? ` (${duplicateCheck.entryDateDisplay} at ${duplicateCheck.entryTime} IST)`
         : '';
       setErrorMsg(`Vehicle ${normPlate} is already INSIDE ${conflictSite} today${detail}. Please record OUT at ${conflictSite} before entering another site.`);
-      return;
-    }
-
-    if (duplicateCheck.isCooldownBlocked) {
-      const conflictSite = duplicateCheck.existingSite || activeLocation;
-      const waitDetail = duplicateCheck.nextAllowedTime
-        ? ` Retry in ${duplicateCheck.remainingMinutes} min after ${duplicateCheck.nextAllowedTime} IST.`
-        : '';
-      setErrorMsg(`Vehicle ${normPlate} was already entered at ${conflictSite}${duplicateCheck.entryTime ? ` at ${duplicateCheck.entryTime} IST` : ''}. Same vehicle cannot repeat at any site for 1 hour.${waitDetail}`);
       return;
     }
 
@@ -2255,7 +2240,7 @@ export const StaffSimpleScreen = () => {
                   </div>
                 )}
 
-                {/* DUPLICATE ACTIVE IN OR 1-HOUR COOLDOWN NOTICE */}
+                {/* GLOBAL ACTIVE IN NOTICE */}
                 {isValidPlate && duplicateCheck.isInside && (
                   <div className="mt-2 bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border border-[#E34B3F]/45 rounded-xl px-3 py-2 text-xs text-[#C93B30] dark:text-[#FF857D] font-medium">
                     ⚠️ <strong>Vehicle {lorryNumber} is already INSIDE {duplicateCheck.existingSite} today.</strong>{' '}
@@ -2263,14 +2248,6 @@ export const StaffSimpleScreen = () => {
                     {duplicateCheck.canDirectOutHere
                       ? <>Tap <strong>RECORD OUT</strong> on the right to complete visit.</>
                       : <>Please record OUT at <strong>{duplicateCheck.existingSite}</strong> before entering another site.</>})
-                  </div>
-                )}
-                {isValidPlate && !duplicateCheck.isInside && duplicateCheck.isCooldownBlocked && (
-                  <div className="mt-2 bg-[#D7A52E]/12 dark:bg-[#D7A52E]/18 border border-[#D7A52E]/45 rounded-xl px-3 py-2 text-xs text-[#A87D16] dark:text-[#F4CB62] font-medium">
-                    ⏱️ <strong>1-Hour Repeat Cooldown: {lorryNumber}</strong> already entered at{' '}
-                    <strong>{duplicateCheck.existingSite}</strong>
-                    {duplicateCheck.entryTime ? ` at ${duplicateCheck.entryTime} IST` : ''}. Same vehicle cannot repeat across any site for 1 hour
-                    {duplicateCheck.nextAllowedTime ? ` (retry in ${duplicateCheck.remainingMinutes} min after ${duplicateCheck.nextAllowedTime} IST).` : '.'}
                   </div>
                 )}
               </div>
@@ -2368,8 +2345,6 @@ export const StaffSimpleScreen = () => {
                   </span>
                 ) : duplicateCheck.isInside ? (
                   <span>Vehicle Already Inside {duplicateCheck.existingSite}</span>
-                ) : duplicateCheck.isCooldownBlocked ? (
-                  <span>1h Cooldown Active • Entered {duplicateCheck.existingSite} ({duplicateCheck.remainingMinutes}m left)</span>
                 ) : tripInfo.isReturning ? (
                   <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)}){locationScope === 'ALL' ? ` • ${activeLocation}` : ''}</span>
                 ) : (

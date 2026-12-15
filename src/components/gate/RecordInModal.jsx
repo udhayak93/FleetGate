@@ -124,7 +124,8 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
     }
 
     if (duplicateCheck.isInside) {
-      setErrorMessage(`DUPLICATE ENTRY BLOCKED: Lorry ${normPlate} is ALREADY inside the facility!`);
+      const existingSite = duplicateCheck.existingSite || 'another site';
+      setErrorMessage(`DUPLICATE ENTRY BLOCKED: Lorry ${normPlate} is ALREADY inside ${existingSite}! Please record OUT at ${existingSite} first.`);
       return;
     }
 
