@@ -192,7 +192,7 @@ const MovementTableRow = React.memo(({
               ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
               : (mov.location || 'Site A') === 'Site C'
               ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
           }`}>
             {mov.location || 'Site A'}
           </span>
@@ -308,7 +308,7 @@ const MovementTableRow = React.memo(({
               ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
               : (mov.location || 'Site A') === 'Site C'
               ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
           }`}>
             {mov.location || 'Site A'}
           </span>

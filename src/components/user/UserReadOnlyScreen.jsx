@@ -105,6 +105,7 @@ export const UserReadOnlyScreen = () => {
       : allowedSites.includes(locationScope)
       ? locationScope
       : activeLocation;
+  const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
@@ -389,7 +390,9 @@ export const UserReadOnlyScreen = () => {
 
   return (
     <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${
-      isSiteBView
+      isSiteAView
+        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
+        : isSiteBView
         ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
         : isSiteCView
         ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
@@ -397,7 +400,9 @@ export const UserReadOnlyScreen = () => {
     }`}>
       {/* Header */}
       <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${
-        isSiteBView
+        isSiteAView
+          ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
+          : isSiteBView
           ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
           : isSiteCView
           ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
@@ -406,7 +411,9 @@ export const UserReadOnlyScreen = () => {
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
-              isSiteBView
+              isSiteAView
+                ? 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
+                : isSiteBView
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
@@ -418,7 +425,9 @@ export const UserReadOnlyScreen = () => {
               <div className="flex items-center space-x-2">
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   <span className="text-slate-900 dark:text-white">FLEET</span><span className={
-                    isSiteBView
+                    isSiteAView
+                      ? 'text-[#AB274F] dark:text-[#FF7AA2]'
+                      : isSiteBView
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
                       ? 'text-[#059669] dark:text-[#34D399]'
@@ -426,14 +435,16 @@ export const UserReadOnlyScreen = () => {
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                  isSiteBView
+                  isSiteAView
+                    ? 'bg-[#AB274F] text-white border-[#8A1C3E] shadow-xs'
+                    : isSiteBView
                     ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
                     : isSiteCView
                     ? 'bg-[#059669] text-white border-[#047857] shadow-xs'
                     : 'bg-[#28A6C5]/15 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
                 }`}>
                   <Eye className="w-3 h-3" />
-                  <span>{isSiteBView ? 'Site B · Read-Only' : isSiteCView ? 'Site C · Read-Only' : 'Read-Only User'}</span>
+                  <span>{isSiteAView ? 'Site A · Read-Only' : isSiteBView ? 'Site B · Read-Only' : isSiteCView ? 'Site C · Read-Only' : 'Read-Only User'}</span>
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -472,7 +483,9 @@ export const UserReadOnlyScreen = () => {
                   }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === loc
-                      ? loc === 'Site B'
+                      ? loc === 'Site A'
+                        ? 'bg-[#AB274F] text-white shadow-xs'
+                        : loc === 'Site B'
                         ? 'bg-[#B44BC2] text-white shadow-xs'
                         : loc === 'Site C'
                         ? 'bg-[#059669] text-white shadow-xs'
@@ -722,7 +735,7 @@ export const UserReadOnlyScreen = () => {
                                 ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
                                 : siteName === 'Site C'
                                 ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                                : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+                                : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
                             }`}>{siteName}</span>
                             <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3478E5]/12 text-[#235FC2] dark:text-[#7AB0FF]">
                               Team {getCompactTeamNumber(mov)}
@@ -755,7 +768,9 @@ export const UserReadOnlyScreen = () => {
             <div onScroll={handleRecordsTableScroll} className="hidden sm:block overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">
                 <thead className={`sticky top-0 z-10 bg-gradient-to-r text-white ${
-                  isSiteBView
+                  isSiteAView
+                    ? 'from-[#8A1C3E] to-[#AB274F]'
+                    : isSiteBView
                     ? 'from-[#9636A3] to-[#C026D3]'
                     : isSiteCView
                     ? 'from-[#047857] to-[#0D9488]'
@@ -800,7 +815,7 @@ export const UserReadOnlyScreen = () => {
                                 ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
                                 : siteName === 'Site C'
                                 ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                                : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+                                : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
                             }`}>{siteName}</span>
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">

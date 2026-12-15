@@ -298,7 +298,9 @@ export const AdminHeader = React.memo(({
 
   return (
     <header className={`sticky top-0 z-30 backdrop-blur-md transition-colors ${
-      locationFilter === 'Site B'
+      locationFilter === 'Site A'
+        ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
+        : locationFilter === 'Site B'
         ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
         : locationFilter === 'Site C'
         ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
@@ -326,9 +328,11 @@ export const AdminHeader = React.memo(({
                 <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
                   {currentMeta.title}
                 </h1>
-                {(locationFilter === 'Site B' || locationFilter === 'Site C') && (
+                {(locationFilter === 'Site A' || locationFilter === 'Site B' || locationFilter === 'Site C') && (
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${
-                    locationFilter === 'Site B'
+                    locationFilter === 'Site A'
+                      ? 'bg-[#AB274F] border-[#8A1C3E]'
+                      : locationFilter === 'Site B'
                       ? 'bg-[#B44BC2] border-[#9636A3]'
                       : 'bg-[#059669] border-[#047857]'
                   }`}>
@@ -376,7 +380,9 @@ export const AdminHeader = React.memo(({
                       onClick={() => onLocationFilterChange(opt.id)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                         isActive
-                          ? opt.id === 'Site B'
+                          ? opt.id === 'Site A'
+                            ? 'bg-[#AB274F] text-white shadow-xs font-black'
+                            : opt.id === 'Site B'
                             ? 'bg-[#B44BC2] text-white shadow-xs font-black'
                             : opt.id === 'Site C'
                             ? 'bg-[#059669] text-white shadow-xs font-black'

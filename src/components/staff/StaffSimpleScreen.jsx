@@ -182,7 +182,7 @@ const StaffRecordRow = React.memo(({
               ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
               : siteName === 'Site C'
               ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
           }`}>
             {siteName}
           </span>
@@ -438,8 +438,10 @@ export const StaffSimpleScreen = () => {
 
   const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
   const effectiveLocationFilter = locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation);
+  const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
+  const isSiteAEntry = activeLocation === 'Site A';
   const isSiteBEntry = activeLocation === 'Site B';
   const isSiteCEntry = activeLocation === 'Site C';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
@@ -1677,7 +1679,9 @@ export const StaffSimpleScreen = () => {
 
   return (
     <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${
-      isSiteBView
+      isSiteAView
+        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
+        : isSiteBView
         ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
         : isSiteCView
         ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
@@ -1686,7 +1690,9 @@ export const StaffSimpleScreen = () => {
       
       {/* Top Header */}
       <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${
-        isSiteBView
+        isSiteAView
+          ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
+          : isSiteBView
           ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
           : isSiteCView
           ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
@@ -1695,7 +1701,9 @@ export const StaffSimpleScreen = () => {
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
-              isSiteBView
+              isSiteAView
+                ? 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
+                : isSiteBView
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
@@ -1707,7 +1715,9 @@ export const StaffSimpleScreen = () => {
               <div className="flex items-center space-x-2">
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   <span className="text-slate-900 dark:text-white">FLEET</span><span className={
-                    isSiteBView
+                    isSiteAView
+                      ? 'text-[#AB274F] dark:text-[#FF7AA2]'
+                      : isSiteBView
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
                       ? 'text-[#059669] dark:text-[#34D399]'
@@ -1715,13 +1725,15 @@ export const StaffSimpleScreen = () => {
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                  isSiteBView
+                  isSiteAView
+                    ? 'bg-[#AB274F] text-white border-[#8A1C3E] shadow-xs'
+                    : isSiteBView
                     ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
                     : isSiteCView
                     ? 'bg-[#059669] text-white border-[#047857] shadow-xs'
                     : 'bg-[#6555D9]/12 text-[#6555D9] dark:text-[#A599FF] border-[#6555D9]/25'
                 }`}>
-                  {isSiteBView ? 'Site B · Gate Security' : isSiteCView ? 'Site C · Gate Security' : 'Gate Security'}
+                  {isSiteAView ? 'Site A · Gate Security' : isSiteBView ? 'Site B · Gate Security' : isSiteCView ? 'Site C · Gate Security' : 'Gate Security'}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -1773,7 +1785,9 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                       isSelected
-                        ? loc === 'Site B'
+                        ? loc === 'Site A'
+                          ? 'bg-[#AB274F] text-white shadow-xs'
+                          : loc === 'Site B'
                           ? 'bg-[#B44BC2] text-white shadow-xs'
                           : loc === 'Site C'
                           ? 'bg-[#059669] text-white shadow-xs'
@@ -1982,14 +1996,18 @@ export const StaffSimpleScreen = () => {
 
         {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
         <div id="lorry-entry-form" className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
-          isSiteBEntry
+          isSiteAEntry
+            ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
+            : isSiteBEntry
             ? 'bg-[#FDF7FF]/95 dark:bg-[#1E0F2C] border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
             : isSiteCEntry
             ? 'bg-[#F0FDF7]/95 dark:bg-[#0A251B] border-2 border-[#059669]/50 dark:border-[#10B981]/45'
             : 'bg-white/95 dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
-            isSiteBEntry
+            isSiteAEntry
+              ? 'from-[#AB274F] via-[#D6336C] to-[#F07835]'
+              : isSiteBEntry
               ? 'from-[#B44BC2] via-[#E11D48] to-[#F07835]'
               : isSiteCEntry
               ? 'from-[#059669] via-[#10B981] to-[#14B8A6]'
@@ -2546,7 +2564,9 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                       activeFilter === 'ALL'
-                        ? isSiteBView
+                        ? isSiteAView
+                          ? 'bg-[#AB274F] text-white font-extrabold shadow-xs'
+                          : isSiteBView
                           ? 'bg-[#B44BC2] text-white font-extrabold shadow-xs'
                           : isSiteCView
                           ? 'bg-[#059669] text-white font-extrabold shadow-xs'
@@ -2742,7 +2762,7 @@ export const StaffSimpleScreen = () => {
                               ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
                               : siteName === 'Site C'
                               ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                              : 'bg-[#28A6C5]/12 text-[#1A849E] dark:text-[#63D2EE] border-[#28A6C5]/30'
+                              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
                           }`}>
                             {siteName}
                           </span>
@@ -2812,7 +2832,9 @@ export const StaffSimpleScreen = () => {
           >
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
               <thead className={`sticky top-0 z-10 bg-gradient-to-r shadow-xs ${
-                isSiteBView
+                isSiteAView
+                  ? 'from-[#8A1C3E] to-[#AB274F]'
+                  : isSiteBView
                   ? 'from-[#9636A3] to-[#C026D3]'
                   : isSiteCView
                   ? 'from-[#047857] to-[#0D9488]'

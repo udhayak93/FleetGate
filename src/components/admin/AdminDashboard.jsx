@@ -114,7 +114,9 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
   return (
     <div className={`min-h-screen flex font-sans transition-colors ${
-      locationFilter === 'Site B'
+      locationFilter === 'Site A'
+        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
+        : locationFilter === 'Site B'
         ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
         : locationFilter === 'Site C'
         ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
