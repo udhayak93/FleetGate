@@ -55,13 +55,20 @@ export const AdminSidebar = React.memo(({
   isCollapsed = false,
   onToggleCollapse,
   isMobileOpen = false,
-  onCloseMobile
+  onCloseMobile,
+  isDeleteOnlyTempAdmin = false
 }) => {
   const { profile, logout } = useAuth();
+  const visibleGroups = isDeleteOnlyTempAdmin
+    ? [{
+        groupLabel: 'Delete Vehicles Only',
+        items: ALL_NAV_ITEMS.filter(i => i.id === 'movements')
+      }]
+    : NAV_GROUPS;
 
   const renderNavList = (compact = false) => (
     <div className="space-y-5">
-      {NAV_GROUPS.map((group, gIdx) => (
+      {visibleGroups.map((group, gIdx) => (
         <div key={group.groupLabel} className={gIdx > 0 ? 'pt-4 border-t border-slate-200/80 dark:border-[#24324D]' : ''}>
           {!compact && (
             <div className="px-3 mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500">
@@ -171,7 +178,7 @@ export const AdminSidebar = React.memo(({
                     {profile?.full_name || 'System Admin'}
                   </div>
                   <div className="text-[10px] font-semibold text-[#12A89A] truncate">
-                    ● Admin Access
+                    {isDeleteOnlyTempAdmin ? '● 7d Temp (Delete Only)' : '● Admin Access'}
                   </div>
                 </div>
               </div>
@@ -245,7 +252,8 @@ export const AdminHeader = React.memo(({
   locationFilter = 'ALL',
   siteLocations = ['Site A', 'Site B', 'Site C'],
   onLocationFilterChange,
-  onOpenMobileDrawer
+  onOpenMobileDrawer,
+  isDeleteOnlyTempAdmin = false
 }) => {
   const { profile, logout } = useAuth();
   const [isAlertsOpen, setIsAlertsOpen] = useState(false);
@@ -398,16 +406,18 @@ export const AdminHeader = React.memo(({
             )}
 
             {/* View Staff Screen Switcher */}
-            <button
-              type="button"
-              onClick={onOpenStaffView}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F07835]/10 hover:bg-[#F07835]/20 text-[#D15B1B] dark:text-[#FF9B62] border border-[#F07835]/30 transition cursor-pointer"
-              title="Open Staff Entry Screen (Testing mode)"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">View Staff Screen</span>
-              <span className="md:hidden">Staff</span>
-            </button>
+            {!isDeleteOnlyTempAdmin && (
+              <button
+                type="button"
+                onClick={onOpenStaffView}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F07835]/10 hover:bg-[#F07835]/20 text-[#D15B1B] dark:text-[#FF9B62] border border-[#F07835]/30 transition cursor-pointer"
+                title="Open Staff Entry Screen (Testing mode)"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">View Staff Screen</span>
+                <span className="md:hidden">Staff</span>
+              </button>
+            )}
 
             {/* Operational Alerts Bell */}
             <div className="relative" ref={alertsRef}>
@@ -514,7 +524,7 @@ export const AdminHeader = React.memo(({
 
         {/* Tablet/Mobile Quick Tab Strip */}
         <nav className="flex lg:hidden items-center space-x-1 overflow-x-auto scrollbar-none py-1.5 border-t border-slate-100 dark:border-[#24324D]">
-          {ALL_NAV_ITEMS.map(item => {
+          {(isDeleteOnlyTempAdmin ? ALL_NAV_ITEMS.filter(i => i.id === 'movements') : ALL_NAV_ITEMS).map(item => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (

@@ -135,7 +135,8 @@ const MovementTableRow = React.memo(({
   onRequestRevertOut,
   onOpenGatePass,
   onStartEditMovement,
-  onRequestDelete
+  onRequestDelete,
+  isDeleteOnlyTempAdmin = false
 }) => {
   const inTimeFormatted = formatMovementISTDisplay(mov.entry_time);
   const outTimeFormatted = mov.exit_time ? formatMovementISTDisplay(mov.exit_time) : 'Pending';
@@ -253,7 +254,7 @@ const MovementTableRow = React.memo(({
             >
               {compactNum}
             </span>
-            {assignMovementTeam && (
+            {!isDeleteOnlyTempAdmin && assignMovementTeam && (
               <button
                 type="button"
                 onClick={() => onStartEditTeam(mov.id, canonicalTeam)}
@@ -322,52 +323,56 @@ const MovementTableRow = React.memo(({
 
       <td className="py-3.5 px-4 text-right whitespace-nowrap">
         <div className="flex items-center justify-end space-x-1.5">
-          {isInside ? (
-            <button
-              type="button"
-              onClick={() => onQuickCheckout(mov)}
-              disabled={isCheckingOut}
-              className="px-2.5 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
-              title="Force OUT (Clock out now)"
-            >
-              {isCheckingOut ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Exiting...</span>
-                </>
-              ) : (
-                <span>Quick OUT</span>
+          {!isDeleteOnlyTempAdmin && (
+            <>
+              {isInside ? (
+                <button
+                  type="button"
+                  onClick={() => onQuickCheckout(mov)}
+                  disabled={isCheckingOut}
+                  className="px-2.5 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 disabled:cursor-not-allowed text-white text-[11px] font-black transition cursor-pointer shadow-xs inline-flex items-center space-x-1"
+                  title="Force OUT (Clock out now)"
+                >
+                  {isCheckingOut ? (
+                    <>
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Exiting...</span>
+                    </>
+                  ) : (
+                    <span>Quick OUT</span>
+                  )}
+                </button>
+              ) : Boolean(mov.exit_time || mov.out_time) && (
+                <button
+                  type="button"
+                  onClick={() => onRequestRevertOut?.(mov)}
+                  className="px-2 py-1 rounded-lg bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/35 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
+                  title="Revoke accidental OUT and return vehicle to Inside Yard"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Revoke OUT</span>
+                </button>
               )}
-            </button>
-          ) : Boolean(mov.exit_time || mov.out_time) && (
-            <button
-              type="button"
-              onClick={() => onRequestRevertOut?.(mov)}
-              className="px-2 py-1 rounded-lg bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] border border-[#D7A52E]/35 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
-              title="Revoke accidental OUT and return vehicle to Inside Yard"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Revoke OUT</span>
-            </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenGatePass(mov)}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition cursor-pointer"
+                title="Generate Gate Pass Slip"
+              >
+                <FileText className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartEditMovement(mov)}
+                className="p-1.5 rounded-lg border border-[#6555D9]/30 dark:border-[#6555D9]/40 text-[#6555D9] dark:text-[#A599FF] hover:bg-[#6555D9]/10 transition cursor-pointer"
+                title="Edit Record"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
-
-          <button
-            type="button"
-            onClick={() => onOpenGatePass(mov)}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition cursor-pointer"
-            title="Generate Gate Pass Slip"
-          >
-            <FileText className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onStartEditMovement(mov)}
-            className="p-1.5 rounded-lg border border-[#6555D9]/30 dark:border-[#6555D9]/40 text-[#6555D9] dark:text-[#A599FF] hover:bg-[#6555D9]/10 transition cursor-pointer"
-            title="Edit Record"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </button>
 
           <button
             type="button"
@@ -407,7 +412,8 @@ export const AdminMovements = ({
   restoreMovements,
   dismissUndoSnapshot,
   onOpenGatePass,
-  onSelectVehicleHistory
+  onSelectVehicleHistory,
+  isDeleteOnlyTempAdmin = false
 }) => {
   // Status filter definitions with Select All capability + Recent OUT view
   const STATUS_OPTIONS = [
@@ -1245,19 +1251,21 @@ export const AdminMovements = ({
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           {/* Manual Entry Button */}
-          <button
-            type="button"
-            onClick={() => {
-              const siteDefTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : 'Team 1'));
-              setManualInError(null);
-              setManualInForm({ plateNumber: '', team: siteDefTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
-              setIsManualInModalOpen(true);
-            }}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl font-bold text-xs shadow-sm shadow-[#F07835]/20 transition cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Manual IN</span>
-          </button>
+          {!isDeleteOnlyTempAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                const siteDefTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : 'Team 1'));
+                setManualInError(null);
+                setManualInForm({ plateNumber: '', team: siteDefTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
+                setIsManualInModalOpen(true);
+              }}
+              className="flex items-center space-x-1.5 px-3 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl font-bold text-xs shadow-sm shadow-[#F07835]/20 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Manual IN</span>
+            </button>
+          )}
 
           {/* Delete Selected (All) Button */}
           {selectedRowIds.size > 0 && (
@@ -1265,80 +1273,84 @@ export const AdminMovements = ({
               type="button"
               onClick={() => setIsDeleteSelectedModalOpen(true)}
               className="flex items-center space-x-1.5 px-3 py-2 bg-[#E34B3F] hover:bg-[#C93B30] text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer animate-in fade-in"
-              title={`Permanently delete all ${selectedRowIds.size} selected movements`}
+              title={`Delete all ${selectedRowIds.size} selected movements`}
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Delete All Selected ({selectedRowIds.size})</span>
             </button>
           )}
 
-          {/* Export CSV Button */}
-          <button
-            type="button"
-            onClick={() => exportMovementsToCSV(selectedRowIds.size > 0 ? selectedMovements : filteredMovements)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-[#3478E5]/10 hover:bg-[#3478E5]/20 text-[#235FC2] dark:text-[#7AB0FF] rounded-xl font-bold text-xs border border-[#3478E5]/30 transition cursor-pointer"
-            title={selectedRowIds.size > 0 ? `Export ${selectedRowIds.size} selected records` : 'Export all filtered movements'}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{selectedRowIds.size > 0 ? `Export Selected (${selectedRowIds.size})` : 'Export CSV'}</span>
-          </button>
+          {!isDeleteOnlyTempAdmin && (
+            <>
+              {/* Export CSV Button */}
+              <button
+                type="button"
+                onClick={() => exportMovementsToCSV(selectedRowIds.size > 0 ? selectedMovements : filteredMovements)}
+                className="flex items-center space-x-1.5 px-3 py-2 bg-[#3478E5]/10 hover:bg-[#3478E5]/20 text-[#235FC2] dark:text-[#7AB0FF] rounded-xl font-bold text-xs border border-[#3478E5]/30 transition cursor-pointer"
+                title={selectedRowIds.size > 0 ? `Export ${selectedRowIds.size} selected records` : 'Export all filtered movements'}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{selectedRowIds.size > 0 ? `Export Selected (${selectedRowIds.size})` : 'Export CSV'}</span>
+              </button>
 
-          {/* Recently Deleted (Last 10) Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setIsRecentlyDeletedOpen(prev => !prev)}
-            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl font-bold text-xs border transition cursor-pointer ${
-              isRecentlyDeletedOpen
-                ? 'bg-[#6555D9] text-white border-[#6555D9] shadow-sm'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D]'
-            }`}
-            title="View & restore last 10 deleted movement records"
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Recently Deleted</span>
-            {deletedMovements.length > 0 && (
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-                isRecentlyDeletedOpen ? 'bg-black/20 text-white' : 'bg-[#E34B3F]/15 text-[#E34B3F] dark:text-[#FF786E]'
-              }`}>
-                {deletedMovements.length}
-              </span>
-            )}
-          </button>
+              {/* Recently Deleted (Last 10) Toggle Button */}
+              <button
+                type="button"
+                onClick={() => setIsRecentlyDeletedOpen(prev => !prev)}
+                className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl font-bold text-xs border transition cursor-pointer ${
+                  isRecentlyDeletedOpen
+                    ? 'bg-[#6555D9] text-white border-[#6555D9] shadow-sm'
+                    : 'bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D]'
+                }`}
+                title="View & restore last 10 deleted movement records"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Recently Deleted</span>
+                {deletedMovements.length > 0 && (
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                    isRecentlyDeletedOpen ? 'bg-black/20 text-white' : 'bg-[#E34B3F]/15 text-[#E34B3F] dark:text-[#FF786E]'
+                  }`}>
+                    {deletedMovements.length}
+                  </span>
+                )}
+              </button>
 
-          {/* Clear Today's Data Button */}
-          <button
-            type="button"
-            onClick={() => setIsClearDailyModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] rounded-xl font-bold text-xs border border-[#D7A52E]/35 transition cursor-pointer"
-            title="Clear only records created today after 12:00 AM IST"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-[#D7A52E]" />
-            <span>Clear Today's Data</span>
-          </button>
+              {/* Clear Today's Data Button */}
+              <button
+                type="button"
+                onClick={() => setIsClearDailyModalOpen(true)}
+                className="flex items-center space-x-1.5 px-3 py-2 bg-[#D7A52E]/12 hover:bg-[#D7A52E]/22 text-[#A87D16] dark:text-[#F4CB62] rounded-xl font-bold text-xs border border-[#D7A52E]/35 transition cursor-pointer"
+                title="Clear only records created today after 12:00 AM IST"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#D7A52E]" />
+                <span>Clear Today's Data</span>
+              </button>
 
-          {/* Reset All Button */}
-          <button
-            type="button"
-            onClick={() => setIsResetAllModalOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-2 bg-[#E34B3F]/12 hover:bg-[#E34B3F]/22 text-[#C93B30] dark:text-[#FF786E] rounded-xl font-bold text-xs border border-[#E34B3F]/35 transition cursor-pointer"
-            title="Permanently delete all records in the database"
-          >
-            <Trash2 className="w-3.5 h-3.5 text-[#E34B3F]" />
-            <span>Reset All</span>
-          </button>
+              {/* Reset All Button */}
+              <button
+                type="button"
+                onClick={() => setIsResetAllModalOpen(true)}
+                className="flex items-center space-x-1.5 px-3 py-2 bg-[#E34B3F]/12 hover:bg-[#E34B3F]/22 text-[#C93B30] dark:text-[#FF786E] rounded-xl font-bold text-xs border border-[#E34B3F]/35 transition cursor-pointer"
+                title="Permanently delete all records in the database"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-[#E34B3F]" />
+                <span>Reset All</span>
+              </button>
 
-          {/* Undo Button (When undo snapshot is available) */}
-          {undoSnapshot && undoSnapshot.records?.length > 0 && (
-            <button
-              type="button"
-              onClick={handleUndoRestore}
-              disabled={isRestoringUndo}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer ring-2 ring-emerald-400/50 animate-pulse"
-              title={`Undo and restore ${undoSnapshot.count} records`}
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${isRestoringUndo ? 'animate-spin' : ''}`} />
-              <span>{isRestoringUndo ? 'Restoring...' : `Undo (${undoSnapshot.count})`}</span>
-            </button>
+              {/* Undo Button (When undo snapshot is available) */}
+              {undoSnapshot && undoSnapshot.records?.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleUndoRestore}
+                  disabled={isRestoringUndo}
+                  className="flex items-center space-x-1.5 px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer ring-2 ring-emerald-400/50 animate-pulse"
+                  title={`Undo and restore ${undoSnapshot.count} records`}
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${isRestoringUndo ? 'animate-spin' : ''}`} />
+                  <span>{isRestoringUndo ? 'Restoring...' : `Undo (${undoSnapshot.count})`}</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -1662,6 +1674,7 @@ export const AdminMovements = ({
                     serialNumber={(currentPage - 1) * pageSize + idx + 1}
                     tripNumber={getMovementTripNumber ? getMovementTripNumber(mov) : undefined}
                     isRowSelected={selectedRowIds.has(mov.id)}
+                    isDeleteOnlyTempAdmin={isDeleteOnlyTempAdmin}
                     teams={orderedTeams}
                     assignMovementTeam={assignMovementTeam}
                     isEditingTeamRow={editingTeamRowId === mov.id}

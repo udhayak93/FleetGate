@@ -1025,9 +1025,21 @@ async function handleAPI(req, res) {
     });
   }
 
-  // ── Staff & User List (Admin only — returns live list from MongoDB Atlas without password hash)
+  const isTempAdminVehicleDeleteRoute =
+    (path_ === '/api/movements/batch-delete' && method === 'POST') ||
+    (path_.startsWith('/api/movements/') && !path_.startsWith('/api/movements/deleted') && method === 'DELETE');
+
+  if (authUser.is_temporary_admin && method !== 'GET' && !isTempAdminVehicleDeleteRoute) {
+    return json(res, 403, {
+      success: false,
+      code: 'TEMP_ADMIN_DELETE_ONLY',
+      error: 'Forbidden: Temporary Admin access is restricted to deleting vehicle movements only.'
+    });
+  }
+
+  // ── Staff & User List (Permanent Admin only — returns live list from MongoDB Atlas without password hash)
   if (path_ === '/api/staff' && method === 'GET') {
-    if (!requireAdmin()) return;
+    if (!requirePermanentAdmin()) return;
     const now = new Date();
     const staff = await staffCol.find({}, { projection: { password: 0 } }).sort({ created_at: -1 }).toArray();
     for (const s of staff) {
@@ -1552,17 +1564,17 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, movement: serialized });
   }
 
-  // ── Audit Logs (Admin only — server-persisted security & reversal trail)
+  // ── Audit Logs (Permanent Admin only — server-persisted security & reversal trail)
   if (path_ === '/api/audit-logs' && method === 'GET') {
-    if (!requireAdmin()) return;
+    if (!requirePermanentAdmin()) return;
     const limitParam = url.searchParams.get('limit') || '200';
     const logs = await listServerAuditLogs(db, limitParam);
     return json(res, 200, { success: true, logs });
   }
 
-  // ── Recently Deleted: List Latest 10 Records (Admin only)
+  // ── Recently Deleted: List Latest 10 Records (Permanent Admin only)
   if (path_ === '/api/movements/deleted' && method === 'GET') {
-    if (!requireAdmin()) return;
+    if (!requirePermanentAdmin()) return;
     const limitParam = url.searchParams.get('limit') || '10';
     const locParam = url.searchParams.get('location') || null;
     const deletedMovements = await listRecentlyDeleted({

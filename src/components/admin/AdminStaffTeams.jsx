@@ -989,10 +989,10 @@ export const AdminStaffTeams = ({
 
             <div className="mt-3 p-3 rounded-2xl bg-[#6555D9]/10 border border-[#6555D9]/30 text-xs space-y-1">
               <p className="font-bold text-[#5243C2] dark:text-[#A599FF]">
-                Full Admin permissions for exactly 168 hours from creation
+                Vehicle Delete Only access for exactly 168 hours (7 days) from creation
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                Initial password: <code className="font-mono font-black px-1.5 py-0.5 rounded bg-white dark:bg-slate-800">admin@123</code> (forced password change on first login). Cannot self-extend or modify permanent Admin.
+                Fixed password: <code className="font-mono font-black px-1.5 py-0.5 rounded bg-white dark:bg-slate-800">admin@123</code> (no forced password change). Blocks Staff/Users, Teams, Settings, Edits &amp; Reset All.
               </p>
             </div>
 

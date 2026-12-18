@@ -27,6 +27,7 @@ const TabLoadingFallback = () => (
 
 export const AdminDashboard = ({ onOpenStaffView }) => {
   const { profile } = useAuth();
+  const isDeleteOnlyTempAdmin = Boolean(profile?.is_temporary_admin);
   const {
     movements,
     weeklySummaries = [],
@@ -71,8 +72,8 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     resetTripTiers
   } = useLorryData();
 
-  // Active Navigation Tab: 'overview' | 'movements' | 'vehicles' | 'reports' | 'staff_teams' | 'audit'
-  const [activeTab, setActiveTab] = useState('overview');
+  // Active Navigation Tab: Temp Admin (Delete Vehicles Only) opens directly on Gate Movements
+  const [activeTab, setActiveTab] = useState(() => (isDeleteOnlyTempAdmin ? 'movements' : 'overview'));
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
   const [movementsFilterPreset, setMovementsFilterPreset] = useState(null);
   const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
@@ -125,13 +126,17 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
       {/* ── PRISM SPECTRUM COLLAPSIBLE SIDEBAR + MOBILE DRAWER ── */}
       <AdminSidebar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        activeTab={isDeleteOnlyTempAdmin ? 'movements' : activeTab}
+        setActiveTab={(tab) => {
+          if (isDeleteOnlyTempAdmin && tab !== 'movements') return;
+          setActiveTab(tab);
+        }}
         activeInsideCount={activeInsideCount}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(prev => !prev)}
         isMobileOpen={isMobileDrawerOpen}
         onCloseMobile={() => setIsMobileDrawerOpen(false)}
+        isDeleteOnlyTempAdmin={isDeleteOnlyTempAdmin}
       />
 
       {/* ── RIGHT WORKSPACE COLUMN ── */}
@@ -139,8 +144,11 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
 
         {/* ── TOP HEADER ── */}
         <AdminHeader
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
+          activeTab={isDeleteOnlyTempAdmin ? 'movements' : activeTab}
+          setActiveTab={(tab) => {
+            if (isDeleteOnlyTempAdmin && tab !== 'movements') return;
+            setActiveTab(tab);
+          }}
           onOpenStaffView={onOpenStaffView}
           movements={filteredLocationMovements}
           locationFilter={locationFilter}
@@ -148,13 +156,14 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           onLocationFilterChange={setLocationFilter}
           onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
           onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
+          isDeleteOnlyTempAdmin={isDeleteOnlyTempAdmin}
         />
 
         {/* ── MAIN TABBED WORKSPACE ── */}
         <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
         <Suspense fallback={<TabLoadingFallback />}>
           {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
-          {activeTab === 'overview' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'overview' && (
             <AdminOverview
               movements={filteredLocationMovements}
               historicalMovements={filteredHistoricalMovements}
@@ -181,7 +190,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           )}
 
           {/* TAB 2: GATE MOVEMENTS & LIVE YARD OPERATIONS */}
-          {activeTab === 'movements' && (
+          {(isDeleteOnlyTempAdmin || activeTab === 'movements') && (
             <AdminMovements
               movements={filteredLocationMovements}
               teams={teams}
@@ -207,11 +216,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
               dismissUndoSnapshot={dismissUndoSnapshot}
               onOpenGatePass={(mov) => setSelectedGatePassMovement(mov)}
               onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
+              isDeleteOnlyTempAdmin={isDeleteOnlyTempAdmin}
             />
           )}
 
           {/* TAB 3: CENTRALISED VEHICLE REGISTRY */}
-          {activeTab === 'vehicles' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'vehicles' && (
             <AdminVehicleRegistry
               movements={filteredLocationMovements}
               onSelectVehicleHistory={(plate) => setSelectedVehicleHistoryPlate(plate)}
@@ -219,7 +229,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           )}
 
           {/* TAB 4: REPORTS, ANALYTICS & EXPORTS */}
-          {activeTab === 'reports' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'reports' && (
             <AdminReports
               movements={filteredHistoricalMovements}
               teams={teams}
@@ -228,7 +238,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           )}
 
           {/* TAB 5: VEHICLE STATES & TRANSIT JURISDICTIONS */}
-          {activeTab === 'states' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'states' && (
             <AdminStates
               states={states}
               movements={filteredLocationMovements}
@@ -241,7 +251,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           )}
 
           {/* TAB 6: TRIP TIERS & FREQUENCY CONFIGURATION */}
-          {activeTab === 'trip_tiers' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'trip_tiers' && (
             <AdminTripTiers
               tripTiers={tripTiers}
               addTripTier={addTripTier}
@@ -252,7 +262,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           )}
 
           {/* TAB 7: STAFF & DUTY TEAMS MANAGEMENT */}
-          {activeTab === 'staff_teams' && (
+          {!isDeleteOnlyTempAdmin && activeTab === 'staff_teams' && (
             <AdminStaffTeams
               teams={teams}
               siteLocations={siteLocations}
