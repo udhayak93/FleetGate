@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 
 export const StaffLoginView = () => {
-  const { login } = useAuth();
+  const { login, authNotice, clearAuthNotice } = useAuth();
 
   const [emailOrId, setEmailOrId] = useState(() => {
     try {
@@ -37,6 +37,7 @@ export const StaffLoginView = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage(null);
+    clearAuthNotice?.();
 
     const cleanInput = emailOrId.trim();
     const cleanPass = password.trim();
@@ -112,10 +113,10 @@ export const StaffLoginView = () => {
           </div>
 
           {/* Error Message Banner */}
-          {errorMessage && (
+          {(errorMessage || authNotice) && (
             <div className="p-3 rounded-2xl bg-[#E34B3F]/10 dark:bg-[#E34B3F]/18 border border-[#E34B3F]/40 text-[#C93B30] dark:text-[#FF857D] text-xs font-semibold flex items-start space-x-2 animate-shake">
               <AlertCircle className="w-4 h-4 text-[#E34B3F] shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
+              <span>{errorMessage || authNotice}</span>
             </div>
           )}
 

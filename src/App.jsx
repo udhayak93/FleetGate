@@ -2,6 +2,7 @@ import React, { useState, Suspense, lazy } from 'react';
 import { useAuth } from './context/AuthContext';
 
 const StaffLoginView = lazy(() => import('./components/auth/StaffLoginView').then(m => ({ default: m.StaffLoginView })));
+const ForcePasswordChangeModal = lazy(() => import('./components/auth/ForcePasswordChangeModal').then(m => ({ default: m.ForcePasswordChangeModal })));
 const UserReadOnlyScreen = lazy(() => import('./components/user/UserReadOnlyScreen').then(m => ({ default: m.UserReadOnlyScreen })));
 const StaffSimpleScreen = lazy(() => import('./components/staff/StaffSimpleScreen').then(m => ({ default: m.StaffSimpleScreen })));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
@@ -18,7 +19,7 @@ const ScreenFallback = () => (
 );
 
 export const App = () => {
-  const { isAuthenticated, isLoading, isAdmin, isUser } = useAuth();
+  const { isAuthenticated, isLoading, isAdmin, isUser, mustChangePassword } = useAuth();
   const [adminViewMode, setAdminViewMode] = useState('admin'); // 'admin' | 'staff'
 
   if (isLoading) {
@@ -31,6 +32,15 @@ export const App = () => {
     return (
       <Suspense fallback={<ScreenFallback />}>
         <StaffLoginView />
+      </Suspense>
+    );
+  }
+
+  // 1b. Force first-login password change before accessing any dashboard (e.g. Temporary Admin)
+  if (mustChangePassword) {
+    return (
+      <Suspense fallback={<ScreenFallback />}>
+        <ForcePasswordChangeModal />
       </Suspense>
     );
   }

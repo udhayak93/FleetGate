@@ -20,17 +20,56 @@ import {
   ToggleLeft,
   ToggleRight,
   ChevronDown,
-  Loader2
+  Loader2,
+  Clock,
+  MapPin,
+  ShieldAlert
 } from 'lucide-react';
+
+function formatTempExpiryIST(iso) {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '-';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  }).format(d);
+}
+
+function getTempRemainingLabel(iso) {
+  if (!iso) return '';
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (isNaN(diffMs) || diffMs <= 0) return 'Expired';
+  const totalHrs = Math.floor(diffMs / 3600000);
+  const days = Math.floor(totalHrs / 24);
+  const hrs = totalHrs % 24;
+  return days > 0 ? `${days}d ${hrs}h left` : `${Math.max(1, hrs)}h left`;
+}
 
 export const AdminStaffTeams = ({
   teams = [],
+  siteLocations = ['Site A', 'Site B', 'Site C'],
   addTeam,
   updateTeam,
   deleteTeam,
   toggleTeamStatus
 }) => {
-  const { allStaff, addStaff, updateStaff, deleteStaff } = useAuth();
+  const {
+    profile,
+    isPermanentAdmin,
+    isTemporaryAdmin,
+    allStaff,
+    addStaff,
+    updateStaff,
+    deleteStaff,
+    createTempAdmin,
+    deactivateTempAdmin
+  } = useAuth();
   const [subTab, setSubTab] = useState('TEAMS'); // 'TEAMS' | 'STAFF'
 
   // Loading, Lock & Confirmation Feedback
@@ -62,9 +101,21 @@ export const AdminStaffTeams = ({
     email: '',
     password: '',
     role: 'staff',
-    is_active: true
+    is_active: true,
+    all_sites: true,
+    allowed_sites: []
   });
   const [staffError, setStaffError] = useState(null);
+
+  // Temporary Admin (7 Days / 168 Hours) Modal State
+  const [isTempAdminModalOpen, setIsTempAdminModalOpen] = useState(false);
+  const [tempAdminForm, setTempAdminForm] = useState({
+    full_name: 'Temporary Admin',
+    email: 'temp.admin@fleetgate.com'
+  });
+  const [tempAdminError, setTempAdminError] = useState(null);
+  const [isSavingTempAdmin, setIsSavingTempAdmin] = useState(false);
+  const [deactivatingTempId, setDeactivatingTempId] = useState(null);
 
   // ── TEAM ACTIONS ──
   const handleOpenAddTeam = () => {
@@ -171,22 +222,49 @@ export const AdminStaffTeams = ({
   // ── STAFF ACTIONS ──
   const handleOpenAddStaff = () => {
     setEditingStaff(null);
-    setStaffForm({ full_name: '', email: '', password: '', role: 'staff', is_active: true });
+    setStaffForm({
+      full_name: '',
+      email: '',
+      password: '',
+      role: 'staff',
+      is_active: true,
+      all_sites: true,
+      allowed_sites: []
+    });
     setStaffError(null);
     setIsAddStaffModalOpen(true);
   };
 
   const handleOpenEditStaff = (s) => {
+    const existingSites = Array.isArray(s.allowed_sites) && s.allowed_sites.length > 0
+      ? s.allowed_sites
+      : (s.assigned_site ? [s.assigned_site] : []);
     setEditingStaff(s);
     setStaffForm({
       full_name: s.full_name || '',
       email: s.email || '',
       password: '',
       role: s.role || 'staff',
-      is_active: s.is_active !== false
+      is_active: s.is_active !== false,
+      all_sites: existingSites.length === 0,
+      allowed_sites: existingSites
     });
     setStaffError(null);
     setIsAddStaffModalOpen(true);
+  };
+
+  const handleToggleSiteSelection = (site) => {
+    setStaffForm(prev => {
+      const exists = prev.allowed_sites.includes(site);
+      const next = exists
+        ? prev.allowed_sites.filter(item => item !== site)
+        : [...prev.allowed_sites, site];
+      return {
+        ...prev,
+        all_sites: next.length === 0,
+        allowed_sites: next
+      };
+    });
   };
 
   const handleSaveStaff = async (e) => {
@@ -198,6 +276,15 @@ export const AdminStaffTeams = ({
       setStaffError('Full name and email are required.');
       return;
     }
+    if (staffForm.role !== 'admin' && !staffForm.all_sites && staffForm.allowed_sites.length === 0) {
+      setStaffError('Please select at least one permitted site or choose All Sites.');
+      return;
+    }
+
+    const resolvedAllowedSites =
+      staffForm.role === 'admin' || staffForm.all_sites
+        ? null
+        : staffForm.allowed_sites;
 
     staffLockRef.current = true;
     setIsSavingStaff(true);
@@ -210,31 +297,33 @@ export const AdminStaffTeams = ({
           email: staffForm.email.trim(),
           role: staffForm.role,
           is_active: staffForm.is_active,
+          allowed_sites: resolvedAllowedSites,
           ...(staffForm.password ? { password: staffForm.password } : {})
         });
         if (res.success) {
           logAuditEvent({
             action: 'STAFF_ACCOUNT_UPDATED',
             target: staffForm.full_name,
-            details: `Staff member ${staffForm.full_name} (${staffForm.role}) updated.`
+            details: `Account ${staffForm.full_name} (${staffForm.role}) updated. Sites: ${resolvedAllowedSites ? resolvedAllowedSites.join(', ') : 'All Sites'}.`
           });
-          setActionSuccessMsg(`Staff account ${staffForm.full_name.trim()} updated.`);
+          setActionSuccessMsg(`Account ${staffForm.full_name.trim()} updated.`);
         }
       } else {
         res = await addStaff({
           full_name: staffForm.full_name.trim(),
           email: staffForm.email.trim(),
-          password: staffForm.password || 'password123',
+          password: staffForm.password || 'Staff@12',
           role: staffForm.role,
-          is_active: staffForm.is_active
+          is_active: staffForm.is_active,
+          allowed_sites: resolvedAllowedSites
         });
         if (res.success) {
           logAuditEvent({
             action: 'STAFF_ACCOUNT_CREATED',
             target: staffForm.full_name,
-            details: `Staff member ${staffForm.full_name} (${staffForm.email}) created as ${staffForm.role}.`
+            details: `Account ${staffForm.full_name} (${staffForm.email}) created as ${staffForm.role}. Sites: ${resolvedAllowedSites ? resolvedAllowedSites.join(', ') : 'All Sites'}.`
           });
-          setActionSuccessMsg(`Staff account ${staffForm.full_name.trim()} added.`);
+          setActionSuccessMsg(`Account ${staffForm.full_name.trim()} added.`);
         }
       }
 
@@ -246,6 +335,47 @@ export const AdminStaffTeams = ({
     } finally {
       setIsSavingStaff(false);
       staffLockRef.current = false;
+    }
+  };
+
+  const handleCreateTempAdmin = async (e) => {
+    e.preventDefault();
+    if (isSavingTempAdmin) return;
+    setTempAdminError(null);
+    if (!tempAdminForm.email.trim()) {
+      setTempAdminError('Email address is required.');
+      return;
+    }
+    setIsSavingTempAdmin(true);
+    try {
+      const res = await createTempAdmin({
+        full_name: tempAdminForm.full_name.trim() || 'Temporary Admin',
+        email: tempAdminForm.email.trim()
+      });
+      if (res.success) {
+        setIsTempAdminModalOpen(false);
+        setActionSuccessMsg(`7-Day Temporary Admin (${tempAdminForm.email.trim()}) created with initial password admin@123.`);
+      } else {
+        setTempAdminError(res.error || 'Failed to create Temporary Admin.');
+      }
+    } finally {
+      setIsSavingTempAdmin(false);
+    }
+  };
+
+  const handleDeactivateTempAdmin = async (s) => {
+    if (deactivatingTempId) return;
+    if (!confirm(`Deactivate Temporary Admin ${s.full_name} (${s.email}) immediately?`)) return;
+    setDeactivatingTempId(s.id);
+    try {
+      const res = await deactivateTempAdmin(s.id);
+      if (res.success) {
+        setActionSuccessMsg(`Temporary Admin ${s.email} deactivated.`);
+      } else if (res.error) {
+        alert(res.error);
+      }
+    } finally {
+      setDeactivatingTempId(null);
     }
   };
 
@@ -320,13 +450,29 @@ export const AdminStaffTeams = ({
               <span>Add Team</span>
             </button>
           ) : (
-            <button
-              onClick={handleOpenAddStaff}
-              className="flex items-center space-x-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-black text-xs shadow-md transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-              <span>Add Staff</span>
-            </button>
+            <div className="flex items-center space-x-2">
+              {isPermanentAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTempAdminError(null);
+                    setIsTempAdminModalOpen(true);
+                  }}
+                  className="flex items-center space-x-1.5 px-3 py-2 bg-[#6555D9] hover:bg-[#5243C2] text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer"
+                  title="Create 7-day (168h) Temporary Admin with initial password admin@123"
+                >
+                  <Clock className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>7-Day Temp Admin</span>
+                </button>
+              )}
+              <button
+                onClick={handleOpenAddStaff}
+                className="flex items-center space-x-1.5 px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl font-black text-xs shadow-md transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                <span>Add Account</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -455,15 +601,43 @@ export const AdminStaffTeams = ({
                     <th className="py-3 px-4">Full Name</th>
                     <th className="py-3 px-4">Email</th>
                     <th className="py-3 px-4">System Role</th>
+                    <th className="py-3 px-4">Permitted Sites</th>
                     <th className="py-3 px-4">Account Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                  {(allStaff || []).map(s => (
+                  {(allStaff || []).map(s => {
+                    const isTemp = Boolean(s.is_temporary_admin);
+                    const isSelf = profile?.id && s.id === profile.id;
+                    const isProtectedForTempActor = isTemporaryAdmin && (s.role === 'admin' || isTemp || isSelf);
+                    const sitesLabel = s.role === 'admin'
+                      ? 'All Sites (Admin)'
+                      : (Array.isArray(s.allowed_sites) && s.allowed_sites.length > 0
+                          ? s.allowed_sites.join(', ')
+                          : (s.assigned_site || 'All Sites'));
+                    const isTempExpired = isTemp && s.expires_at && new Date(s.expires_at).getTime() <= Date.now();
+                    return (
                     <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
-                        {s.full_name}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{s.full_name}</span>
+                          {isTemp && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30">
+                              7-Day Temp
+                            </span>
+                          )}
+                          {isSelf && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700">
+                              You
+                            </span>
+                          )}
+                        </div>
+                        {isTemp && s.expires_at && (
+                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                            Expires: {formatTempExpiryIST(s.expires_at)} ({getTempRemainingLabel(s.expires_at)})
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-mono text-xs">
                         {s.email}
@@ -476,43 +650,72 @@ export const AdminStaffTeams = ({
                             ? 'bg-[#28A6C5]/15 text-[#1A849E] dark:text-[#63D2EE] border border-[#28A6C5]/35'
                             : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300'
                         }`}>
-                          {s.role}
+                          {s.role === 'user' ? 'USER (Read-Only)' : s.role}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-slate-700 dark:text-slate-300 font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
+                          <MapPin className="w-3 h-3 text-[#6555D9]" />
+                          <span>{sitesLabel}</span>
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          s.is_active !== false
+                          isTempExpired
+                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                            : s.is_active !== false
                             ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                         }`}>
-                          {s.is_active !== false ? 'Active' : 'Suspended'}
+                          {isTempExpired ? 'Expired (168h)' : s.is_active !== false ? 'Active' : 'Deactivated'}
                         </span>
+                        {isTemp && s.must_change_password && s.is_active !== false && !isTempExpired && (
+                          <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                            Pending 1st-login password change
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end space-x-1.5">
-                          <button
-                            onClick={() => handleOpenEditStaff(s)}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
-                            title="Edit Staff"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteStaff(s)}
-                            disabled={deletingStaffId === s.id}
-                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition cursor-pointer"
-                            title="Delete Account"
-                          >
-                            {deletingStaffId === s.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Trash2 className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                          {isTemp && isPermanentAdmin && s.is_active !== false && !isTempExpired && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivateTempAdmin(s)}
+                              disabled={deactivatingTempId === s.id}
+                              className="px-2 py-1 rounded-lg border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                              title="Deactivate Temporary Admin"
+                            >
+                              {deactivatingTempId === s.id ? 'Deactivating...' : 'Deactivate'}
+                            </button>
+                          )}
+                          {!isTemp && !isProtectedForTempActor && (
+                            <button
+                              onClick={() => handleOpenEditStaff(s)}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+                              title="Edit Account & Site Permissions"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {!isProtectedForTempActor && s.email !== 'admin@gmail.com' && (!isTemp || isPermanentAdmin) && (
+                            <button
+                              onClick={() => handleDeleteStaff(s)}
+                              disabled={deletingStaffId === s.id}
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 transition cursor-pointer"
+                              title="Delete Account"
+                            >
+                              {deletingStaffId === s.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -674,7 +877,7 @@ export const AdminStaffTeams = ({
                   >
                     <option value="user">Read-Only User</option>
                     <option value="staff">Gate Staff</option>
-                    <option value="admin">System Admin</option>
+                    {isPermanentAdmin && <option value="admin">System Admin</option>}
                   </CustomSelect>
                 </div>
 
@@ -686,10 +889,60 @@ export const AdminStaffTeams = ({
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
                   >
                     <option value="true">Active</option>
-                    <option value="false">Suspended</option>
+                    <option value="false">Deactivated</option>
                   </CustomSelect>
                 </div>
               </div>
+
+              {staffForm.role !== 'admin' && (
+                <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                      Permitted Site Access
+                    </label>
+                    <label className="inline-flex items-center space-x-1.5 text-[11px] font-bold text-[#6555D9] dark:text-[#A599FF] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={staffForm.all_sites}
+                        onChange={(e) =>
+                          setStaffForm(prev => ({
+                            ...prev,
+                            all_sites: e.target.checked,
+                            allowed_sites: e.target.checked ? [] : (prev.allowed_sites.length > 0 ? prev.allowed_sites : [siteLocations[0] || 'Site A'])
+                          }))
+                        }
+                        className="w-3.5 h-3.5 rounded accent-[#6555D9]"
+                      />
+                      <span>All Sites</span>
+                    </label>
+                  </div>
+                  {!staffForm.all_sites && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {siteLocations.map(site => {
+                        const checked = staffForm.allowed_sites.includes(site);
+                        return (
+                          <label
+                            key={site}
+                            className={`inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                              checked
+                                ? 'bg-[#6555D9]/15 border-[#6555D9] text-[#6555D9] dark:text-[#A599FF]'
+                                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => handleToggleSiteSelection(site)}
+                              className="w-3.5 h-3.5 rounded accent-[#6555D9]"
+                            />
+                            <span>{site}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
@@ -711,7 +964,88 @@ export const AdminStaffTeams = ({
                       <span>Saving...</span>
                     </>
                   ) : (
-                    <span>Save Staff Member</span>
+                    <span>Save Account</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── CREATE 7-DAY (168-HOUR) TEMPORARY ADMIN MODAL (Permanent Admin Only) ── */}
+      {isTempAdminModalOpen && isPermanentAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <h3 className="text-base font-black flex items-center space-x-2">
+                <Clock className="w-4 h-4 text-[#6555D9]" />
+                <span>Create 7-Day Temporary Admin</span>
+              </h3>
+              <button onClick={() => setIsTempAdminModalOpen(false)} className="p-1 rounded-lg text-slate-400 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 p-3 rounded-2xl bg-[#6555D9]/10 border border-[#6555D9]/30 text-xs space-y-1">
+              <p className="font-bold text-[#5243C2] dark:text-[#A599FF]">
+                Full Admin permissions for exactly 168 hours from creation
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                Initial password: <code className="font-mono font-black px-1.5 py-0.5 rounded bg-white dark:bg-slate-800">admin@123</code> (forced password change on first login). Cannot self-extend or modify permanent Admin.
+              </p>
+            </div>
+
+            {tempAdminError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 text-xs font-bold text-rose-700">
+                {tempAdminError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateTempAdmin} className="mt-4 space-y-3.5 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Display Name</label>
+                <input
+                  type="text"
+                  value={tempAdminForm.full_name}
+                  onChange={(e) => setTempAdminForm({ ...tempAdminForm, full_name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Login Email</label>
+                <input
+                  type="email"
+                  value={tempAdminForm.email}
+                  onChange={(e) => setTempAdminForm({ ...tempAdminForm, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+                  required
+                />
+              </div>
+
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsTempAdminModalOpen(false)}
+                  disabled={isSavingTempAdmin}
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 font-bold hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTempAdmin}
+                  className="px-4 py-2 bg-[#6555D9] hover:bg-[#5243C2] disabled:opacity-50 text-white font-black rounded-xl cursor-pointer inline-flex items-center space-x-1.5"
+                >
+                  {isSavingTempAdmin ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Creating...</span>
+                    </>
+                  ) : (
+                    <span>Create Temporary Admin</span>
                   )}
                 </button>
               </div>

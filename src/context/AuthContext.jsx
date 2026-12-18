@@ -41,22 +41,71 @@ export const AuthProvider = ({ children }) => {
   });
 
   const [isLoading, setIsLoading] = useState(false);
+  const [authNotice, setAuthNotice] = useState(null);
   const [allStaff, setAllStaff] = useState(INITIAL_PROFILES);
   const { isConfigured } = getSupabaseConfig();
 
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+
+  const expireSession = useCallback((noticeMsg = null) => {
+    try {
+      localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
+      localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
+    } catch (_) {}
+    clearSessionDataCaches();
+    setAuthToken('');
+    setProfile(null);
+    if (noticeMsg) setAuthNotice(noticeMsg);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onExpired = (e) => {
+      const msg = e?.detail?.message || 'Your session has expired or been deactivated. Please sign in again.';
+      expireSession(msg);
+    };
+    window.addEventListener('fleetgate_auth_expired', onExpired);
+    return () => window.removeEventListener('fleetgate_auth_expired', onExpired);
+  }, [expireSession]);
+
+  // Verify active session with backend on load (enforces 168h Temp Admin expiration & live role/site permissions)
+  useEffect(() => {
+    if (!authToken || !profile?.id) return;
+    let cancelled = false;
+    apiFetch('/api/auth/verify')
+      .then(async (res) => {
+        if (cancelled) return;
+        const data = await res.json().catch(() => null);
+        if (res.status === 401) {
+          expireSession(data?.error || 'Session expired or invalid. Please sign in again.');
+          return;
+        }
+        if (res.ok && data?.success && data?.user) {
+          setProfile(prev => {
+            if (!prev) return data.user;
+            const merged = {
+              ...prev,
+              ...data.user,
+              full_name: data.user.full_name || data.user.name || prev.full_name
+            };
+            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, profile?.id, expireSession]);
+
   // Fetch staff list from shared backend API (authenticated sessions only)
   const refreshStaffList = useCallback(async () => {
-    if (!authToken || !profile?.id) return;
+    if (!authToken || !profile?.id || profile?.role !== 'admin') return;
     try {
       const res = await apiFetch('/api/staff');
       if (res.status === 401) {
-        try {
-          localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
-          localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
-        } catch (_) {}
-        clearSessionDataCaches();
-        setAuthToken('');
-        setProfile(null);
+        const data = await res.json().catch(() => null);
+        expireSession(data?.error || 'Session expired. Please sign in again.');
         return;
       }
       if (res.ok) {
@@ -78,7 +127,7 @@ export const AuthProvider = ({ children }) => {
         }
       } catch (_) {}
     }
-  }, [authToken, profile?.id, isConfigured]);
+  }, [authToken, profile?.id, profile?.role, isConfigured, expireSession]);
 
   useEffect(() => {
     if (!authToken || !profile?.id || profile?.role !== 'admin') return;
@@ -174,19 +223,15 @@ export const AuthProvider = ({ children }) => {
           ...data.user,
           full_name: data.user.full_name || data.user.name || (data.user.role === 'admin' ? 'System Admin' : data.user.role === 'user' ? 'Read-Only User' : 'Gate Staff'),
           role: data.user.role || 'staff',
-          is_active: data.user.is_active !== false
+          is_active: data.user.is_active !== false,
+          must_change_password: Boolean(data.mustChangePassword || data.user.must_change_password)
         };
         const issuedToken = data.token || `fg_auth_${Date.now()}`;
+        setAuthNotice(null);
         commitAuthSession(safeUser, issuedToken);
         return { success: true, user: safeUser };
       } else if (data && data.error) {
-        if (cleanEmail === 'admin@gmail.com' && cleanPass === 'Admin@143') {
-          // allow master admin
-        } else if ((cleanEmail === 'staff@gmail.com' || cleanEmail === 'staff@fleetgate.com' || cleanEmail === 'staff1@gmail.com') && cleanPass === 'Staff@12') {
-          // allow master staff
-        } else {
-          return { success: false, error: data.error };
-        }
+        return { success: false, error: data.error, code: data.code };
       }
     } catch (apiErr) {
       console.warn('API login error, trying fallback:', apiErr);
@@ -333,15 +378,19 @@ export const AuthProvider = ({ children }) => {
     clearSessionDataCaches();
   };
 
-  // Staff Account Management (Admin only — update state directly from authoritative API response)
-  const addStaff = async ({ full_name, email, password, role = 'staff', is_active = true }) => {
+  // Staff / User Account Management (Admin only — update state directly from authoritative API response)
+  const addStaff = async ({ full_name, email, password, role = 'staff', is_active = true, allowed_sites = null }) => {
     try {
       const res = await apiFetch('/api/staff', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName: full_name, email, password, role, isActive: is_active })
+        body: JSON.stringify({ fullName: full_name, email, password, role, isActive: is_active, allowed_sites })
       });
       const data = await res.json();
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
+      }
       if (res.ok && data.success) {
         if (data.member) {
           setAllStaff(prev => [data.member, ...(prev || []).filter(s => s.id !== data.member.id)]);
@@ -356,6 +405,85 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const createTempAdmin = async ({ full_name = 'Temporary Admin', email = 'temp.admin@fleetgate.com' } = {}) => {
+    try {
+      const res = await apiFetch('/api/staff/temp-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName: full_name, email })
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
+      }
+      if (res.ok && data.success) {
+        if (data.member) {
+          setAllStaff(prev => [data.member, ...(prev || []).filter(s => s.id !== data.member.id)]);
+        } else {
+          await refreshStaffList();
+        }
+        return { success: true, member: data.member };
+      }
+      return { success: false, error: data.error || 'Failed to create Temporary Admin' };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  };
+
+  const deactivateTempAdmin = async (id) => {
+    try {
+      const res = await apiFetch(`/api/staff/${encodeURIComponent(id)}/deactivate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
+      }
+      if (res.ok && data.success) {
+        if (data.member) {
+          setAllStaff(prev => (prev || []).map(s => (s.id === id ? data.member : s)));
+        } else {
+          await refreshStaffList();
+        }
+        return { success: true, member: data.member };
+      }
+      return { success: false, error: data.error || 'Failed to deactivate Temporary Admin' };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  };
+
+  const changePassword = async (currentPassword, newPassword) => {
+    try {
+      const res = await apiFetch('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      const data = await res.json();
+      if (res.status === 401 && data?.code === 'TEMP_ADMIN_EXPIRED') {
+        expireSession(data.error);
+        return { success: false, error: data.error };
+      }
+      if (res.ok && data.success && data.user) {
+        const updatedUser = {
+          ...data.user,
+          full_name: data.user.full_name || data.user.name || profile?.full_name || 'Admin',
+          must_change_password: false
+        };
+        commitAuthSession(updatedUser, data.token || authToken);
+        return { success: true, user: updatedUser };
+      }
+      return { success: false, error: data.error || 'Failed to update password' };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  };
+
   const updateStaff = async (id, updates) => {
     try {
       const res = await apiFetch(`/api/staff/${id}`, {
@@ -364,6 +492,10 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify(updates)
       });
       const data = await res.json();
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
+      }
       if (res.ok && data.success) {
         if (data.member) {
           setAllStaff(prev => (prev || []).map(s => (s.id === id ? data.member : s)));
@@ -382,6 +514,10 @@ export const AuthProvider = ({ children }) => {
     try {
       const res = await apiFetch(`/api/staff/${id}`, { method: 'DELETE' });
       const data = await res.json();
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
+      }
       if (res.ok && data.success) {
         setAllStaff(prev => (prev || []).filter(s => s.id !== id));
         return { success: true };
@@ -394,6 +530,9 @@ export const AuthProvider = ({ children }) => {
 
   const isAuthenticated = Boolean(profile && profile.id);
   const isAdmin = Boolean(profile && profile.role === 'admin');
+  const isTemporaryAdmin = Boolean(isAdmin && profile?.is_temporary_admin);
+  const isPermanentAdmin = Boolean(isAdmin && !profile?.is_temporary_admin);
+  const mustChangePassword = Boolean(profile?.must_change_password);
   const isStaff = Boolean(profile && profile.role === 'staff');
   const isUser = Boolean(profile && profile.role === 'user');
   const userRole = profile?.role || null;
@@ -406,15 +545,23 @@ export const AuthProvider = ({ children }) => {
         isLoading,
         isAuthenticated,
         isAdmin,
+        isPermanentAdmin,
+        isTemporaryAdmin,
+        mustChangePassword,
         isStaff,
         isUser,
         userRole,
+        authNotice,
+        clearAuthNotice,
         allStaff,
         login,
         loginAsDemoUser,
         logout,
         refreshStaffList,
         addStaff,
+        createTempAdmin,
+        deactivateTempAdmin,
+        changePassword,
         updateStaff,
         deleteStaff
       }}

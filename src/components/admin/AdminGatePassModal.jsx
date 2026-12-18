@@ -2,7 +2,8 @@
 import React from 'react';
 import { format } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { Printer, X, CheckCircle2, Clock, ShieldCheck, QrCode } from 'lucide-react';
+import { Printer, X, CheckCircle2, Clock, ShieldCheck } from 'lucide-react';
+import { QRCodeView } from '../common/QRCodeView';
 
 export const AdminGatePassModal = ({ movement, onClose }) => {
   if (!movement) return null;
@@ -25,7 +26,8 @@ export const AdminGatePassModal = ({ movement, onClose }) => {
     durationStr = `${hours} hr ${mins} min`;
   }
 
-  const passId = `GP-${(movement.plate_number || 'TRK').replace(/\s+/g, '')}-${new Date(movement.entry_time || Date.now()).getTime().toString().slice(-6)}`;
+  const passId = movement.ticket_number || `GP-${(movement.plate_number || 'TRK').replace(/\s+/g, '')}-${new Date(movement.entry_time || Date.now()).getTime().toString().slice(-6)}`;
+  const qrPayload = movement.ticket_number || movement.id || passId;
   const tripNum = movement.trip_number || movement.visit_number || 1;
   const isCompleted = movement.status === 'OUT' || Boolean(movement.exit_time);
 
@@ -149,13 +151,18 @@ export const AdminGatePassModal = ({ movement, onClose }) => {
             </span>
           </div>
 
-          {/* Signatures & Barcode simulation */}
+          {/* Signatures & Scannable Ticket QR Code */}
           <div className="pt-3 border-t-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-between text-[10px] text-slate-400">
-            <div>
-              <div className="font-mono tracking-widest text-[9px] uppercase">
-                |||| | ||||| || |||||| | |||| ||
+            <div className="flex items-center space-x-3">
+              <div className="p-1 bg-white rounded-lg border border-slate-200 shrink-0">
+                <QRCodeView value={qrPayload} size={64} />
               </div>
-              <div className="mt-0.5">Security Checkpoint Auth</div>
+              <div>
+                <div className="font-mono font-bold text-slate-600 dark:text-slate-300 text-[10px]">
+                  {passId}
+                </div>
+                <div className="mt-0.5">Scan QR at Gate Exit</div>
+              </div>
             </div>
             <div className="text-right">
               <div className="h-6 border-b border-slate-400 w-28 mb-1" />

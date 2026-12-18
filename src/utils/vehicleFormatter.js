@@ -406,7 +406,7 @@ export function getTripBadgeStyle(tripNumber) {
  */
 export function extractTrailingDigits(plate) {
   if (!plate) return null;
-  const clean = plate.toUpperCase().replace(/\s+/g, '');
+  const clean = String(plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
   const m = clean.match(/(\d{4})$/);
   return m ? m[1] : null;
 }
@@ -444,7 +444,7 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
       ? rawCompact
       : (rawCompact || plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
     const digits = extractTrailingDigits(compact);
-    if (!compact || !digits) continue;
+    if (!compact || compact.length < 4) continue;
 
     const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0
       ? m._entryMs
@@ -459,13 +459,14 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
     const isTodayMov = Boolean(todayIST && entryDate === todayIST);
     const prefix = compact.slice(0, 2);
     const state = /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN';
+    const displayPlate = plate;
 
     let existing = map.get(compact);
     if (!existing) {
       existing = {
-        plate,
+        plate: displayPlate,
         compact,
-        digits,
+        digits: digits || '',
         state,
         isToday: false,
         totalTripsToday: 0,
@@ -480,7 +481,7 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
     } else if (!isNaN(entryMs) && entryMs > existing._lastSeenMs) {
       existing._lastSeenMs = entryMs;
       existing.lastSeen = entryTime;
-      existing.plate = plate;
+      existing.plate = displayPlate;
     }
 
     if (!existing._visitKeys.has(visitKey)) {
@@ -510,41 +511,58 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
 }
 
 /**
- * Returns deduplicated last-4-digit vehicle suggestions for returning vehicles (>= minVisits IN entries),
- * optionally filtered by typed trailing digits (0..4 digits), excluding permanently removed plates.
- * Each group exposes `digits` (for 4-digit display), `bestMatch` (to auto-fill full plate), and `allMatches`.
+ * Returns deduplicated vehicle suggestions for vehicles recorded at least once (>= minVisits, default 1),
+ * supporting full, partial, and last-4-digit searches while ignoring spaces, hyphens, and letter case.
  */
 export function getLast4VehicleSuggestions(input = '', knownVehicles = [], preferredState = 'TN', options = {}) {
-  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 2;
+  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 1;
   const maxItems = typeof options?.limit === 'number' ? options.limit : 16;
   const dismissedSet = options?.dismissedPlates instanceof Set
     ? options.dismissedPlates
     : (Array.isArray(options?.dismissedPlates) ? new Set(options.dismissedPlates) : null);
 
   const rawInput = String(input || '').trim().toUpperCase();
-  const withoutState = rawInput.replace(/^[A-Z]{2}\s*/, '').trim();
-
-  // Once series letters are typed (full manual plate entry), do not show trailing-digit suggestions
-  if (/[A-Z]/.test(withoutState)) {
-    return { isDigitContext: false, digitsQuery: '', groups: [], flatMatches: [] };
-  }
-
-  const digitsQuery = withoutState.replace(/[^0-9]/g, '');
+  const compactQuery = rawInput.replace(/[^A-Z0-9]/g, '');
+  const withoutState = rawInput.replace(/^[A-Z]{2}[\s-]*/, '').trim();
+  const withoutStateCompact = withoutState.replace(/[^A-Z0-9]/g, '');
+  const isOnlyStatePrefix = /^[A-Z]{0,2}$/.test(compactQuery);
+  const isDigitOnlyAfterState = !/[A-Z]/.test(withoutState);
+  const digitsQuery = isDigitOnlyAfterState ? withoutState.replace(/[^0-9]/g, '') : '';
 
   const isEligible = (v) => {
-    if (!v || !v.digits || v.digits.length !== 4) return false;
+    if (!v || !v.compact) return false;
     const visits = typeof v.totalVisits === 'number' ? v.totalVisits : 0;
     if (visits < minVisits) return false;
     if (dismissedSet) {
       const compactKey = (v.compact || v.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (dismissedSet.has(compactKey)) return false;
     }
-    if (digitsQuery.length === 4) return v.digits === digitsQuery;
-    if (digitsQuery.length > 0) return v.digits.includes(digitsQuery);
-    return true;
+    if (isOnlyStatePrefix) return true;
+    if (isDigitOnlyAfterState) {
+      if (!digitsQuery) return true;
+      if (digitsQuery.length === 4) {
+        return v.digits === digitsQuery || v.compact.endsWith(digitsQuery) || v.compact.includes(digitsQuery);
+      }
+      return (v.digits && v.digits.includes(digitsQuery)) || v.compact.includes(digitsQuery);
+    }
+    // Partial or full alphanumeric plate search (ignoring spaces, hyphens, and letter-case)
+    if (v.compact.includes(compactQuery)) return true;
+    if (withoutStateCompact.length >= 2 && v.compact.includes(withoutStateCompact)) return true;
+    return false;
   };
 
   const sortMatches = (list) => [...list].sort((a, b) => {
+    // Prioritize exact full plate or exact 4-digit match first
+    if (!isOnlyStatePrefix && compactQuery) {
+      const aExact = a.compact === compactQuery || (digitsQuery.length === 4 && a.digits === digitsQuery) ? 1 : 0;
+      const bExact = b.compact === compactQuery || (digitsQuery.length === 4 && b.digits === digitsQuery) ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+
+      const aFullHit = a.compact.includes(compactQuery) ? 1 : 0;
+      const bFullHit = b.compact.includes(compactQuery) ? 1 : 0;
+      if (aFullHit !== bFullHit) return bFullHit - aFullHit;
+    }
+
     const aToday = a.isToday ? 1 : 0;
     const bToday = b.isToday ? 1 : 0;
     if (aToday !== bToday) return bToday - aToday;
@@ -563,13 +581,24 @@ export function getLast4VehicleSuggestions(input = '', knownVehicles = [], prefe
   });
 
   const sorted = sortMatches((knownVehicles || []).filter(isEligible));
-  const byDigits = new Map();
+  const seenCompact = new Set();
+  const deduped = [];
   for (let i = 0; i < sorted.length; i++) {
     const item = sorted[i];
-    let group = byDigits.get(item.digits);
+    if (!item?.compact || seenCompact.has(item.compact)) continue;
+    seenCompact.add(item.compact);
+    deduped.push(item);
+  }
+
+  const limitedItems = deduped.slice(0, maxItems);
+  const byDigits = new Map();
+  for (let i = 0; i < deduped.length; i++) {
+    const item = deduped[i];
+    const key = item.digits || item.compact;
+    let group = byDigits.get(key);
     if (!group) {
-      group = { digits: item.digits, bestMatch: item, allMatches: [item] };
-      byDigits.set(item.digits, group);
+      group = { digits: item.digits || key, bestMatch: item, allMatches: [item] };
+      byDigits.set(key, group);
     } else {
       group.allMatches.push(item);
     }
@@ -577,30 +606,33 @@ export function getLast4VehicleSuggestions(input = '', knownVehicles = [], prefe
 
   const groups = Array.from(byDigits.values()).slice(0, maxItems);
   return {
-    isDigitContext: true,
+    isDigitContext: isDigitOnlyAfterState || isOnlyStatePrefix,
+    isSuggestionContext: true,
     digitsQuery,
+    compactQuery,
+    items: limitedItems,
     groups,
-    flatMatches: sorted
+    flatMatches: deduped
   };
 }
 
 /**
- * Checks if the user is typing the trailing 4 digits of a vehicle number
+ * Checks if the user is typing the trailing digits of a vehicle number
  * (e.g. typing "4231" or "TN 4231" without series letters).
- * Filters to vehicles with >= minVisits distinct IN records (default 2) and excludes dismissedPlates.
+ * Filters to vehicles with >= minVisits distinct IN records (default 1) and excludes dismissedPlates.
  */
 export function findMatchingVehicleByLastDigits(input, knownVehicles = [], preferredState = 'TN', options = {}) {
   if (!input) return { is4DigitQuery: false, matches: [] };
 
-  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 2;
+  const minVisits = typeof options?.minVisits === 'number' ? options.minVisits : 1;
   const dismissedSet = options?.dismissedPlates instanceof Set
     ? options.dismissedPlates
     : (Array.isArray(options?.dismissedPlates) ? new Set(options.dismissedPlates) : null);
 
-  // Strip optional 2-letter state prefix and whitespace
-  const withoutState = input.toUpperCase().replace(/^[A-Z]{2}\s*/, '').trim();
+  // Strip optional 2-letter state prefix, spaces, and hyphens
+  const withoutState = String(input).toUpperCase().replace(/^[A-Z]{2}[\s-]*/, '').trim();
 
-  // If the user has typed letters after the state, they are typing a full plate manually
+  // If the user has typed letters after the state, they are typing a partial/full plate manually
   if (/[A-Z]/.test(withoutState)) {
     return { is4DigitQuery: false, matches: [] };
   }
@@ -650,18 +682,18 @@ export function findMatchingVehicleByLastDigits(input, knownVehicles = [], prefe
     };
   }
 
-  // If 3 digits entered, provide partial suggestions for eligible vehicles
-  if (digits.length === 3) {
+  // If 1..3 digits entered, provide partial suggestions for eligible vehicles
+  if (digits.length >= 1 && digits.length <= 3) {
     const partials = sortMatches(
       (knownVehicles || []).filter(v =>
-        isEligibleVehicle(v) && v.digits && (v.digits.endsWith(digits) || v.digits.startsWith(digits))
+        isEligibleVehicle(v) && v.digits && (v.digits.includes(digits) || (v.compact && v.compact.includes(digits)))
       )
     );
     return {
       is4DigitQuery: false,
       isPartialQuery: true,
       digits,
-      matches: partials.slice(0, 6)
+      matches: partials.slice(0, 8)
     };
   }
 

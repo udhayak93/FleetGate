@@ -89,7 +89,7 @@ export function formatISTDisplayDate(dateInput) {
  * Normalizes vehicle registration number for grouping
  */
 export function normalizePlate(plate) {
-  return String(plate || '').toUpperCase().replace(/\s+/g, '').trim();
+  return String(plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
 }
 
 /**
@@ -100,11 +100,20 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     selectedDateStr = getISTDateString(new Date());
   }
 
-  // 1. Filter movements strictly for the selected date in IST
-  const dayMovements = (movements || []).filter(m => {
+  // 1. Filter movements strictly for the selected date in IST (deduplicated against live/archive overlap)
+  const seenDayIds = new Set();
+  const dayMovements = [];
+  for (const m of (movements || [])) {
+    if (!m || m.is_deleted) continue;
+    if (m.id) {
+      if (seenDayIds.has(m.id)) continue;
+      seenDayIds.add(m.id);
+    }
     const entryDate = getISTDateString(m.entry_time || m.in_time || m.created_at);
-    return entryDate === selectedDateStr;
-  });
+    if (entryDate === selectedDateStr) {
+      dayMovements.push(m);
+    }
+  }
 
   // 2. Group records by unique normalized vehicle registration number
   const vehicleMap = {}; // compactPlate -> { plate_number, records: [] }

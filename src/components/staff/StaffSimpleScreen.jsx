@@ -18,7 +18,7 @@ import {
   getLast4VehicleSuggestions
 } from '../../utils/vehicleFormatter';
 import { 
-  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, 
+  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, QrCode,
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
   Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2, RotateCcw
 } from 'lucide-react';
@@ -27,6 +27,7 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
+const QrScannerModal = lazy(() => import('../gate/QrScannerModal').then(m => ({ default: m.QrScannerModal })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
@@ -401,7 +402,9 @@ export const StaffSimpleScreen = () => {
     tripTiers = [],
     checkLorryInsideStatus, 
     verifyLorryInsideStatusInDB,
+    lookupMovementByTicket,
     getLorryTripInfo, 
+    getMovementTripNumber: getGlobalMovementTripNumber,
     recordEntry, 
     recordExit,
     isSyncing,
@@ -552,9 +555,43 @@ export const StaffSimpleScreen = () => {
     return orderedTeams.find(t => t.id === selectedTeamId) || resolveDefaultTeamForSite(orderedTeams, activeLocation);
   }, [orderedTeams, selectedTeamId, activeLocation]);
 
-  // Quick OUT Picker Modal State
+  // Quick OUT Picker & Lazy QR Scanner Modal State
   const [isQuickOutPickerOpen, setIsQuickOutPickerOpen] = useState(false);
   const [quickOutSearch, setQuickOutSearch] = useState('');
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+
+  const handleQrPopulateVehicle = useCallback((plate) => {
+    const formatted = formatStrictLorryNumber(plate) || String(plate || '').toUpperCase().trim();
+    const stateCode = extractStateFromPlate(formatted);
+    if (stateCode && activeStates.some(s => s.code === stateCode)) {
+      setSelectedState(stateCode);
+    }
+    setAutoMatchedNotice(null);
+    setErrorMsg(null);
+    setLorryNumber(formatted);
+  }, [activeStates]);
+
+  const handleQrRecordOut = useCallback(async (mov, targetLocation) => {
+    if (!mov?.id || !recordExit) {
+      return { success: false, error: 'Missing movement details for exit.' };
+    }
+    const nowExit = new Date();
+    const outSite = targetLocation || (locationScope === 'ALL' ? (mov.location || activeLocation) : activeLocation);
+    const res = await recordExit({
+      movementId: mov.id,
+      plateNumber: mov.plate_number,
+      location: outSite,
+      exitGate: outSite,
+      exitTime: nowExit.toISOString(),
+    });
+    if (res?.success) {
+      const tripNum = getMovementTripNumber ? getMovementTripNumber(mov) : (mov.trip_number || 1);
+      setLastSavedOutTime(`${mov.plate_number} • ${getTripLabel(tripNum)} EXITED at ${format(nowExit, 'hh:mm a')} IST`);
+      setLastSavedInTime(null);
+      setErrorMsg(null);
+    }
+    return res;
+  }, [recordExit, locationScope, activeLocation, getMovementTripNumber]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [exitingMovementId, setExitingMovementId] = useState(null);
@@ -942,7 +979,7 @@ export const StaffSimpleScreen = () => {
     } catch (_) {}
   }, []);
 
-  // Comprehensive vehicle history for smart lookup (>= 2 distinct IN visits required, counting live + archived history)
+  // Comprehensive vehicle history for smart lookup (>= 1 distinct IN visit, counting live + archived history across Site A & B)
   const knownVehicles = useMemo(() => {
     let regList = [];
     try {
@@ -957,7 +994,7 @@ export const StaffSimpleScreen = () => {
   const last4SuggestionState = useMemo(
     () =>
       getLast4VehicleSuggestions(lorryNumber, knownVehicles, selectedState, {
-        minVisits: 2,
+        minVisits: 1,
         dismissedPlates: removedSuggestions,
         limit: 16
       }),
@@ -1039,9 +1076,9 @@ export const StaffSimpleScreen = () => {
       return;
     }
 
-    // Check if user is typing trailing digits (1..4) without series letters for a returning lorry (>= 2 IN visits)
+    // Check if user is typing trailing digits (1..4) without series letters for any known vehicle (>= 1 IN visit)
     const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState, {
-      minVisits: 2,
+      minVisits: 1,
       dismissedPlates: removedSuggestions
     });
 
@@ -1400,12 +1437,12 @@ export const StaffSimpleScreen = () => {
     }
 
     if (debouncedSearchQuery && debouncedSearchQuery.trim()) {
-      const cleanSearch = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
+      const cleanSearch = debouncedSearchQuery.toUpperCase().replace(/[^A-Z0-9]/g, '');
       const upperTrimmed = debouncedSearchQuery.toUpperCase().trim();
       list = list.filter(m => {
-        const plateCompact = m.compact_plate || (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
+        const plateCompact = m.compact_plate || (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         const plateFormatted = (m.plate_number || m.vehicle_number || '').toUpperCase();
-        return plateCompact.includes(cleanSearch) || plateFormatted.includes(upperTrimmed);
+        return (cleanSearch && plateCompact.includes(cleanSearch)) || plateFormatted.includes(upperTrimmed);
       });
     }
 
@@ -1437,24 +1474,26 @@ export const StaffSimpleScreen = () => {
     }
   }, [visibleRowsLimit, displayedMovements.length]);
 
-  // Precompute trip numbers in O(N log N) instead of O(N^2) per rendered row
+  // Precompute trip numbers in O(N log N) grouped by vehicle + IST day as fallback
   const movementTripNumberMap = useMemo(() => {
     const map = new Map();
     const pool = (staffDayMovements && staffDayMovements.length > 0) ? staffDayMovements : (siteMovements || []);
-    const byPlate = new Map();
+    const byPlateDay = new Map();
     for (let i = 0; i < pool.length; i++) {
       const m = pool[i];
-      if (!m || m.trip_number || m.visit_number) continue;
+      if (!m || m.is_deleted || m.trip_number || m.visit_number) continue;
       const compact = (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) continue;
-      let arr = byPlate.get(compact);
+      const day = m._istDate || toISTDateStr(m.entry_time || m.in_time || m.created_at) || 'day';
+      const key = `${compact}:${day}`;
+      let arr = byPlateDay.get(key);
       if (!arr) {
         arr = [];
-        byPlate.set(compact, arr);
+        byPlateDay.set(key, arr);
       }
       arr.push(m);
     }
-    byPlate.forEach((arr) => {
+    byPlateDay.forEach((arr) => {
       if (arr.length <= 1) {
         if (arr[0]?.id) map.set(arr[0].id, 1);
         return;
@@ -1467,13 +1506,16 @@ export const StaffSimpleScreen = () => {
     return map;
   }, [staffDayMovements, siteMovements]);
 
-  // Helper to determine exact trip number for any row in O(1)
+  // Helper to determine exact cross-site trip number for any row in O(1)
   const getMovementTripNumber = useCallback((mov) => {
     if (!mov) return 1;
+    if (getGlobalMovementTripNumber) {
+      return getGlobalMovementTripNumber(mov);
+    }
     if (mov.trip_number) return mov.trip_number;
     if (mov.visit_number) return mov.visit_number;
     return movementTripNumberMap.get(mov.id) || 1;
-  }, [movementTripNumberMap]);
+  }, [getGlobalMovementTripNumber, movementTripNumberMap]);
 
   // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
   const scrollToLorryRecords = useCallback(() => {
@@ -1507,7 +1549,6 @@ export const StaffSimpleScreen = () => {
       setDailyReportDate(yesterdayIST);
     } else if (preset === 'ALL') {
       setSelectedRecordsDate('ALL');
-      setDailyReportDate('ALL');
     } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
       setSelectedRecordsDate(particularDateVal);
       setDailyReportDate(particularDateVal);
@@ -2011,7 +2052,7 @@ export const StaffSimpleScreen = () => {
                       Lorry Number
                     </label>
                     <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F07835]/12 text-[#C95516] dark:text-[#FF9B62] border border-[#F07835]/25">
-                      ⚡ 2nd Trip+: Type last 4 digits
+                      ⚡ Type plate or last 4 digits
                     </span>
                   </div>
 
@@ -2070,6 +2111,18 @@ export const StaffSimpleScreen = () => {
                     onChange={(e) => handleLorryNumberChange(e.target.value)}
                     className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
                   />
+
+                  {/* Fast QR Scanner Trigger Button inside Vehicle Number Section */}
+                  <button
+                    type="button"
+                    onClick={() => setIsQrScannerOpen(true)}
+                    className="shrink-0 flex items-center space-x-1.5 px-3 sm:px-3.5 bg-slate-100 hover:bg-[#6555D9]/15 dark:bg-[#1B2640] dark:hover:bg-[#24324D] border-l border-slate-200 dark:border-[#24324D] text-[#6555D9] dark:text-[#A599FF] font-black text-xs uppercase tracking-wider transition cursor-pointer"
+                    title="Scan Receipt QR Code"
+                    aria-label="Scan QR"
+                  >
+                    <QrCode className="w-4 h-4 shrink-0" />
+                    <span className="text-[11px] sm:text-xs whitespace-nowrap">Scan QR</span>
+                  </button>
                 </div>
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
@@ -2173,38 +2226,38 @@ export const StaffSimpleScreen = () => {
                   </div>
                 )}
 
-                {/* AUTOMATIC LAST-4-DIGIT VEHICLE SUGGESTIONS (>= 2 IN ENTRIES, UI-ONLY DELETE) */}
-                {!autoMatchedNotice && !isValidPlate && last4SuggestionState.isDigitContext && (last4SuggestionState.groups.length > 0 || removedSuggestions.size > 0) && (
+                {/* VEHICLE SUGGESTIONS (>= 1 IN ENTRY ACROSS SITES, FULL/PARTIAL/LAST-4, UI-ONLY DELETE) */}
+                {!autoMatchedNotice && !isValidPlate && last4SuggestionState.isSuggestionContext && ((last4SuggestionState.items || []).length > 0 || removedSuggestions.size > 0) && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center space-x-1">
                       <Truck className="w-3 h-3 text-emerald-500" />
-                      <span>Suggestions (Last 4 Digits):</span>
+                      <span>Suggestions:</span>
                     </span>
-                    {last4SuggestionState.groups.map(group => {
-                      const primary = group.bestMatch;
+                    {(last4SuggestionState.items || []).map(item => {
+                      const sameDigitMatches = (last4SuggestionState.flatMatches || []).filter(v => v.digits === item.digits);
                       return (
                         <div
-                          key={group.digits}
+                          key={item.compact}
                           className="inline-flex items-center rounded-lg border bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-emerald-500 transition shadow-2xs"
                         >
                           <button
                             type="button"
-                            onClick={() => handleSelectSuggestedVehicle(primary, group.allMatches)}
+                            onClick={() => handleSelectSuggestedVehicle(item, sameDigitMatches)}
                             className="px-2.5 py-1 font-mono text-xs font-black tracking-wider cursor-pointer hover:text-emerald-600 dark:hover:text-emerald-400"
-                            title={`Select vehicle ending in ${group.digits} (${primary.plate})`}
-                            aria-label={`Select vehicle suggestion ${group.digits}`}
+                            title={`Select ${item.plate}`}
+                            aria-label={`Select vehicle suggestion ${item.plate}`}
                           >
-                            {group.digits}
+                            {item.plate}
                           </button>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleRemoveSuggestionGroup(group);
+                              handleRemoveSuggestionGroup(item);
                             }}
                             className="pr-1.5 pl-1 py-1 rounded-r-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                            title={`Remove suggestion ${group.digits} (keeps database records intact)`}
-                            aria-label={`Remove vehicle suggestion ${group.digits}`}
+                            title={`Remove suggestion ${item.plate} (keeps database records intact)`}
+                            aria-label={`Remove vehicle suggestion ${item.plate}`}
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -3781,6 +3834,23 @@ export const StaffSimpleScreen = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ================= LAZY MODAL: FAST QR RECEIPT SCANNER ================= */}
+      {isQrScannerOpen && (
+        <Suspense fallback={null}>
+          <QrScannerModal
+            isOpen={isQrScannerOpen}
+            onClose={() => setIsQrScannerOpen(false)}
+            onScanPopulateVehicle={handleQrPopulateVehicle}
+            lookupMovementByTicket={lookupMovementByTicket}
+            onRecordOut={handleQrRecordOut}
+            activeLocation={activeLocation}
+            locationScope={locationScope}
+            allowedSites={allowedSites}
+            isReadOnlyUser={profile?.role === 'user'}
+          />
+        </Suspense>
       )}
 
     </div>

@@ -16,6 +16,7 @@ import {
   isMovementPendingOut
 } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
+const AdminVehicleHistoryDrawer = lazy(() => import('../admin/AdminVehicleHistoryDrawer').then(m => ({ default: m.AdminVehicleHistoryDrawer })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { exportMovementsToCSV } from '../../utils/csvExport';
@@ -72,6 +73,7 @@ export const UserReadOnlyScreen = () => {
     activeLocation = 'Site A',
     setActiveLocation,
     siteLocations = ['Site A', 'Site B', 'Site C'],
+    getMovementTripNumber: getGlobalMovementTripNumber,
     teams = [],
     tripTiers = [],
     isSyncing,
@@ -166,6 +168,7 @@ export const UserReadOnlyScreen = () => {
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(40);
+  const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
 
   useEffect(() => {
     setVisibleLimit(40);
@@ -224,10 +227,13 @@ export const UserReadOnlyScreen = () => {
 
   const getMovementTripNumber = useCallback((mov) => {
     if (!mov) return 1;
+    if (getGlobalMovementTripNumber) {
+      return getGlobalMovementTripNumber(mov);
+    }
     if (mov.trip_number) return mov.trip_number;
     if (mov.visit_number) return mov.visit_number;
     return movementTripNumberMap.get(mov.id) || 1;
-  }, [movementTripNumberMap]);
+  }, [getGlobalMovementTripNumber, movementTripNumberMap]);
 
   const vehicleTripBreakdown = useMemo(() => {
     const buckets = {};
@@ -343,7 +349,6 @@ export const UserReadOnlyScreen = () => {
       setDailyReportDate(yesterdayIST);
     } else if (preset === 'ALL') {
       setSelectedRecordsDate('ALL');
-      setDailyReportDate('ALL');
     } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
       setSelectedRecordsDate(particularDateVal);
       setDailyReportDate(particularDateVal);
@@ -726,7 +731,14 @@ export const UserReadOnlyScreen = () => {
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] font-mono text-slate-400">#{idx + 1}</span>
-                            <span className="font-mono font-black text-sm text-slate-900 dark:text-white">{mov.plate_number}</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedVehicleHistoryPlate(mov.plate_number)}
+                              className="font-mono font-black text-sm text-slate-900 dark:text-white hover:text-[#6555D9] dark:hover:text-[#A599FF] hover:underline cursor-pointer text-left"
+                              title="Click to view vehicle visit history"
+                            >
+                              {mov.plate_number}
+                            </button>
                             <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
                           </div>
                           <div className="mt-1 flex items-center gap-1.5">
@@ -807,7 +819,14 @@ export const UserReadOnlyScreen = () => {
                           <td className="py-3 px-2.5 text-center font-mono text-xs font-bold text-slate-500">{idx + 1}</td>
                           <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
                             <div className="flex items-center space-x-2">
-                              <span>{mov.plate_number}</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedVehicleHistoryPlate(mov.plate_number)}
+                                className="hover:text-[#6555D9] dark:hover:text-[#A599FF] hover:underline cursor-pointer text-left"
+                                title="Click to view vehicle visit history"
+                              >
+                                {mov.plate_number}
+                              </button>
                               <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
                             </div>
                             <span className={`inline-block mt-0.5 text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
@@ -994,15 +1013,31 @@ export const UserReadOnlyScreen = () => {
                   {typeof selectedTripFilter === 'number' ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip` : 'Filtered'} Vehicles:
                 </span>
                 {selectedTierVehicles.map((v, idx) => (
-                  <span key={v.plate_number} className="px-2 py-0.5 rounded-lg text-xs font-mono font-bold bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D]">
+                  <button
+                    key={v.plate_number}
+                    type="button"
+                    onClick={() => setSelectedVehicleHistoryPlate(v.plate_number)}
+                    className="px-2 py-0.5 rounded-lg text-xs font-mono font-bold bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] hover:border-[#6555D9] hover:text-[#6555D9] dark:hover:text-[#A599FF] cursor-pointer transition"
+                    title="Click to view vehicle visit history"
+                  >
                     {idx + 1}. {v.plate_number}
-                  </span>
+                  </button>
                 ))}
               </div>
             )}
           </div>
         </div>
       </main>
+
+      {selectedVehicleHistoryPlate && (
+        <Suspense fallback={null}>
+          <AdminVehicleHistoryDrawer
+            plateNumber={selectedVehicleHistoryPlate}
+            movements={siteAllHistoricalMovements}
+            onClose={() => setSelectedVehicleHistoryPlate(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

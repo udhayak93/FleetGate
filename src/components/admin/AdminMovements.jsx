@@ -117,6 +117,7 @@ const getMovementTimeMs = (m, isExit = false) => {
 const MovementTableRow = React.memo(({
   mov,
   serialNumber,
+  tripNumber,
   isRowSelected,
   teams,
   assignMovementTeam,
@@ -139,7 +140,7 @@ const MovementTableRow = React.memo(({
   const inTimeFormatted = formatMovementISTDisplay(mov.entry_time);
   const outTimeFormatted = mov.exit_time ? formatMovementISTDisplay(mov.exit_time) : 'Pending';
   const isInside = mov.status === 'IN' && mov.is_active_inside;
-  const tripNum = mov.trip_number || mov.visit_number || 1;
+  const tripNum = tripNumber || mov.trip_number || mov.visit_number || 1;
 
   let dwell = '-';
   let isLongStay = false;
@@ -513,7 +514,7 @@ export const AdminMovements = ({
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
   // Reactive IST Date String & configured site list
-  const { todayIST, siteLocations = ['Site A', 'Site B', 'Site C'] } = useLorryData();
+  const { todayIST, siteLocations = ['Site A', 'Site B', 'Site C'], getMovementTripNumber } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -636,12 +637,12 @@ export const AdminMovements = ({
 
     // Debounced Search Query
     if (debouncedSearchQuery.trim()) {
-      const q = debouncedSearchQuery.toUpperCase().replace(/\s+/g, '');
+      const q = debouncedSearchQuery.toUpperCase().replace(/[^A-Z0-9]/g, '');
       const rawUpper = debouncedSearchQuery.toUpperCase();
       list = list.filter(m => {
-        const p = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+        const p = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         const r = (m.remarks || m.entry_notes || '').toUpperCase();
-        return p.includes(q) || r.includes(rawUpper);
+        return (q && p.includes(q)) || r.includes(rawUpper);
       });
     }
 
@@ -1659,6 +1660,7 @@ export const AdminMovements = ({
                     key={mov.id}
                     mov={mov}
                     serialNumber={(currentPage - 1) * pageSize + idx + 1}
+                    tripNumber={getMovementTripNumber ? getMovementTripNumber(mov) : undefined}
                     isRowSelected={selectedRowIds.has(mov.id)}
                     teams={orderedTeams}
                     assignMovementTeam={assignMovementTeam}

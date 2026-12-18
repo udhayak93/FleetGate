@@ -843,12 +843,16 @@ export const LorryDataProvider = ({ children }) => {
         if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
 
         if (resRecent && resRecent.status === 401) {
+          const errJson = await resRecent.json().catch(() => null);
           try {
             localStorage.removeItem('fleetgate_active_user');
             localStorage.removeItem('fleetgate_auth_token');
             localStorage.removeItem(LOCAL_CACHE_KEY);
             localStorage.removeItem(LOCAL_CACHE_META_KEY);
           } catch (_) {}
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('fleetgate_auth_expired', { detail: { message: errJson?.error } }));
+          }
           return;
         }
 
@@ -969,12 +973,16 @@ export const LorryDataProvider = ({ children }) => {
         if (seq !== syncRequestSeqRef.current || controller?.signal?.aborted) return;
 
         if (resMovements && resMovements.status === 401) {
+          const errJson = await resMovements.json().catch(() => null);
           try {
             localStorage.removeItem('fleetgate_active_user');
             localStorage.removeItem('fleetgate_auth_token');
             localStorage.removeItem(LOCAL_CACHE_KEY);
             localStorage.removeItem(LOCAL_CACHE_META_KEY);
           } catch (_) {}
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('fleetgate_auth_expired', { detail: { message: errJson?.error } }));
+          }
           return;
         }
 
@@ -1327,22 +1335,39 @@ export const LorryDataProvider = ({ children }) => {
   // ============================================================================
   // DERIVED STATE & METRICS (Single-pass O(N) index + O(1) lookups)
   // ============================================================================
-  const { activeLorries, activeByLocPlate, activeByGlobalPlate, todayTripsByLocPlate, stats } = useMemo(() => {
+  const { activeLorries, activeByLocPlate, activeByGlobalPlate, todayTripsByLocPlate, todayTripsByGlobalPlate, globalTripNumberById, stats } = useMemo(() => {
     const active = [];
     const activeMap = new Map();
     const activeGlobalMap = new Map();
     const todayMap = new Map();
+    const todayGlobalMap = new Map();
+    const globalByPlateDay = new Map();
+    const seenIds = new Set();
     let today_in = 0;
     let today_out = 0;
     const todayPlates = new Map();
 
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
-      if (!m) continue;
+      if (!m || m.is_deleted) continue;
+      if (m.id) {
+        if (seenIds.has(m.id)) continue;
+        seenIds.add(m.id);
+      }
       const loc = normalizeSiteLocation(m.location);
       const compact = m.compact_plate || normalizeCompactPlate(m.plate_number || m.vehicle_number);
 
       const entryDate = m._istDate || toISTDateStrFast(m.in_time || m.entry_time || m.created_at);
+
+      if (compact && entryDate) {
+        const plateDayKey = `${compact}:${entryDate}`;
+        let dayArr = globalByPlateDay.get(plateDayKey);
+        if (!dayArr) {
+          dayArr = [];
+          globalByPlateDay.set(plateDayKey, dayArr);
+        }
+        dayArr.push(m);
+      }
 
       if (isMovementActiveInside(m) && entryDate === todayIST) {
         active.push(m);
@@ -1364,6 +1389,13 @@ export const LorryDataProvider = ({ children }) => {
             todayMap.set(key, arr);
           }
           arr.push(m);
+
+          let gArr = todayGlobalMap.get(compact);
+          if (!gArr) {
+            gArr = [];
+            todayGlobalMap.set(compact, gArr);
+          }
+          gArr.push(m);
         }
       }
 
@@ -1374,6 +1406,22 @@ export const LorryDataProvider = ({ children }) => {
         }
       }
     }
+
+    const tripNumById = new Map();
+    globalByPlateDay.forEach((arr) => {
+      if (arr.length <= 1) {
+        if (arr[0]?.id) tripNumById.set(arr[0].id, 1);
+        return;
+      }
+      arr.sort((a, b) => {
+        const tA = a._entryMs || new Date(a.entry_time || a.in_time || a.created_at || 0).getTime();
+        const tB = b._entryMs || new Date(b.entry_time || b.in_time || b.created_at || 0).getTime();
+        return tA - tB;
+      });
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i]?.id) tripNumById.set(arr[i].id, i + 1);
+      }
+    });
 
     let multi_trip_vehicles_today = 0;
     todayPlates.forEach((cnt) => {
@@ -1387,6 +1435,8 @@ export const LorryDataProvider = ({ children }) => {
       activeByLocPlate: activeMap,
       activeByGlobalPlate: activeGlobalMap,
       todayTripsByLocPlate: todayMap,
+      todayTripsByGlobalPlate: todayGlobalMap,
+      globalTripNumberById: tripNumById,
       stats: {
         inside_now: active.length,
         today_in,
@@ -1602,23 +1652,70 @@ export const LorryDataProvider = ({ children }) => {
     return { ...fallback, verifiedFromDB: false };
   }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus, todayIST]);
 
-  // Calculate trip count today at target location in O(1) for intimating 2nd trip, 3rd trip
+  // Single-ticket fast lookup for QR scanner (no collection download)
+  const lookupMovementByTicket = useCallback(async (rawTicket, signal = null) => {
+    const cleanTicket = String(rawTicket || '').trim();
+    if (!cleanTicket) {
+      return { success: false, error: 'Ticket Number is required.' };
+    }
+    try {
+      const res = await apiFetch(`/api/movements/lookup?ticket=${encodeURIComponent(cleanTicket)}`, {
+        signal: signal || undefined
+      });
+      if (res.status === 401) {
+        let code = 'UNAUTHORIZED';
+        let message = 'Session expired. Please sign in again.';
+        try {
+          const errJson = await res.json();
+          code = errJson?.code || code;
+          message = errJson?.error || message;
+        } catch {}
+        dispatchAuthExpired(code, message);
+        return { success: false, error: message };
+      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'Ticket lookup failed.' };
+      }
+      const normMov = data.movement ? normalizeMovementRecord(data.movement) : null;
+      return {
+        ...data,
+        movement: normMov
+      };
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      return { success: false, error: err?.message || 'Network error verifying ticket.' };
+    }
+  }, []);
+
+  // Calculate cross-site trip count today in O(1) for intimating 2nd trip, 3rd trip
   const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
     if (!compact || compact === 'TN') {
-      return { totalTrips: 0, nextTripNumber: 1, isReturning: false, previousMovements: [] };
+      return { totalTrips: 0, siteTrips: 0, nextTripNumber: 1, isReturning: false, previousMovements: [] };
     }
     const targetLoc = normalizeSiteLocation(location);
-    const matched = todayTripsByLocPlate.get(`${targetLoc}:${compact}`) || [];
-    const totalTrips = matched.length;
+    const matchedGlobal = todayTripsByGlobalPlate.get(compact) || [];
+    const matchedSite = todayTripsByLocPlate.get(`${targetLoc}:${compact}`) || [];
+    const totalTrips = matchedGlobal.length;
 
     return {
       totalTrips,
+      siteTrips: matchedSite.length,
       nextTripNumber: totalTrips + 1,
       isReturning: totalTrips > 0,
-      previousMovements: matched
+      previousMovements: matchedGlobal
     };
-  }, [todayTripsByLocPlate, activeLocation]);
+  }, [todayTripsByGlobalPlate, todayTripsByLocPlate, activeLocation]);
+
+  // Resolve chronological cross-site trip number per operational IST day
+  const getMovementTripNumber = useCallback((mov) => {
+    if (!mov) return 1;
+    if (mov.id && globalTripNumberById.has(mov.id)) {
+      return globalTripNumberById.get(mov.id);
+    }
+    return mov.trip_number || mov.visit_number || 1;
+  }, [globalTripNumberById]);
 
   // ============================================================================
   // RECORD ARRIVAL (IN)
@@ -2643,7 +2740,9 @@ export const LorryDataProvider = ({ children }) => {
     recordExit,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,
+    lookupMovementByTicket,
     getLorryTripInfo,
+    getMovementTripNumber,
     updateMovement,
     staffEditMovement,
     revertMovementOut,
@@ -2707,7 +2806,9 @@ export const LorryDataProvider = ({ children }) => {
     fetchDeletedMovements,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,
+    lookupMovementByTicket,
     getLorryTripInfo,
+    getMovementTripNumber,
     undoSnapshot,
     tripTiers,
     authToken,

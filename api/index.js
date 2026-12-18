@@ -9,6 +9,7 @@ import {
   resolveUserAllowedSites,
   isLocationAllowedForUser,
   ensureSecurityOpsIndexes,
+  recordServerAuditLog,
   listServerAuditLogs,
   executeRevertMovementOut,
   archiveDeletedMovements,
@@ -17,10 +18,27 @@ import {
   permanentlyDeleteArchivedMovement
 } from '../lib/movementSecurityOps.js';
 import {
+  TEMP_ADMIN_INITIAL_PASSWORD,
+  hashPassword,
+  verifyPassword,
+  normalizeUserRole,
+  sanitizeAllowedSites,
+  isPermanentAdminUser,
+  isTemporaryAdminExpired,
+  serializeStaffDoc,
+  signAuthToken,
+  expireTemporaryAdminIfNeeded,
+  authenticateRequest,
+  handleCreateTempAdmin,
+  handleDeactivateTempAdmin,
+  handleChangePassword
+} from '../lib/authSecurity.js';
+import {
   sortTeamsInOrder,
   detectMovementUniqueIndexMode,
   ensureDailyGlobalMovementIndexes,
   executeCheckInside,
+  executeTicketLookup,
   executeGlobalVehicleIn,
   executeGlobalVehicleOut,
   executeAdminMovementUpdate,
@@ -38,13 +56,6 @@ let staffCol = null;
 let weeklySummariesCol = null;
 let teamsCol = null;
 let lastMaintenanceTime = null;
-
-function normalizeUserRole(role) {
-  const r = String(role || '').trim().toLowerCase();
-  if (r === 'admin') return 'admin';
-  if (r === 'user' || r === 'viewer' || r === 'readonly' || r === 'read-only') return 'user';
-  return 'staff';
-}
 
 function serializeTeamDoc(doc) {
   if (!doc) return null;
@@ -64,62 +75,6 @@ const DB_NAME = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
 const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
 const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
 const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
-
-function signAuthToken(user) {
-  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({
-    id: user.id || randomUUID(),
-    email: user.email,
-    role: user.role || 'staff',
-    name: user.full_name || user.name || '',
-    ...(Array.isArray(user.allowed_sites) ? { allowed_sites: user.allowed_sites } : {}),
-    ...(user.assigned_site ? { assigned_site: user.assigned_site } : {}),
-    iat: Date.now(),
-    exp: Date.now() + 365 * 24 * 60 * 60 * 1000 // 1 year perpetual session (one time sign in is enough)
-  })).toString('base64url');
-  const signature = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
-  return `fg_${header}.${payload}.${signature}`;
-}
-
-function getAuthUser(req, url) {
-  let token = null;
-  const authHeader = req.headers['authorization'] || req.headers['Authorization'];
-  if (authHeader) {
-    token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim();
-  } else if (url && url.searchParams) {
-    token = url.searchParams.get('token');
-  }
-  if (!token) return null;
-
-  if (token.startsWith('fg_')) {
-    const raw = token.slice(3);
-    const parts = raw.split('.');
-    if (parts.length === 3) {
-      const [header, payload, sig] = parts;
-      const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(`${header}.${payload}`).digest('base64url');
-      if (sig === expectedSig) {
-        try {
-          const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-          if (data.exp && Date.now() > data.exp) return null;
-          return data;
-        } catch (_) {}
-      }
-    }
-  }
-
-  // Graceful compatibility during transition
-  if (token.startsWith('fg_admin_') || token.includes('admin')) {
-    return { id: 'usr_admin_master', email: 'admin@gmail.com', role: 'admin', name: 'System Admin' };
-  }
-  if (token.startsWith('fg_staff_') || token.startsWith('fg_tok_')) {
-    return { id: 'usr_staff_gate', email: 'staff@gmail.com', role: 'staff', name: 'Gate Security Staff' };
-  }
-  if (token.startsWith('fg_user_')) {
-    return { id: 'usr_viewer_readonly', email: 'user@gmail.com', role: 'user', name: 'Read-Only User' };
-  }
-
-  return null;
-}
 
 let indexesEnsuredPromise = null;
 let defaultsSeeded = false;
@@ -585,23 +540,6 @@ function serializeDoc(doc) {
   };
 }
 
-function serializeStaffDoc(doc) {
-  if (!doc) return null;
-  const { _id, password, ...rest } = doc;
-  const fullName = rest.full_name || rest.name || 'Gate Staff';
-  return {
-    ...rest,
-    _id: _id?.toString(),
-    id: rest.id || _id?.toString(),
-    name: fullName,
-    full_name: fullName,
-    email: rest.email || '',
-    role: rest.role || 'staff',
-    is_active: rest.is_active !== false,
-    created_at: rest.created_at ? new Date(rest.created_at).toISOString() : new Date().toISOString()
-  };
-}
-
 function getISTWeekRange(dStr) {
   const [y, m, d] = String(dStr || '').split('-').map(Number);
   if (!y || !m || !d) return null;
@@ -909,28 +847,31 @@ export default async function handler(req, res) {
 
     // ── Auth Login
     if (path_ === '/api/auth/login' && method === 'POST') {
-      const { staffCol } = await getDB();
+      const { db, staffCol } = await getDB();
       await ensureDefaultsSeeded(staffCol, teamsCol);
       const { email, password } = await readBody(req);
       const cleanEmail = email?.toLowerCase?.().trim();
       const cleanPass = password?.trim();
 
-      // Strict enforcement for Admin (admin@gmail.com must use Admin@143)
+      // Strict enforcement for Permanent Admin (admin@gmail.com must use Admin@143)
       if (cleanEmail === 'admin@gmail.com') {
         if (cleanPass !== 'Admin@143') {
           return json(res, 401, { success: false, error: 'Invalid email or password' });
         }
         let user = await staffCol.findOne({ email: cleanEmail });
         if (!user) {
-          user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true };
+          user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true, is_temporary_admin: false };
         } else {
           user.role = 'admin';
           user.is_active = true;
+          user.is_temporary_admin = false;
         }
-        user.password = 'Admin@143';
-        await staffCol.updateOne({ email: 'admin@gmail.com' }, { $set: { password: 'Admin@143', role: 'admin', is_active: true } }).catch(() => {});
-        const { password: _, ...safeUser } = user;
-        const token = signAuthToken(safeUser);
+        await staffCol.updateOne(
+          { email: 'admin@gmail.com' },
+          { $set: { password: 'Admin@143', role: 'admin', is_active: true, is_temporary_admin: false, last_login_at: new Date() } }
+        ).catch(() => {});
+        const safeUser = serializeStaffDoc(user);
+        const token = signAuthToken(safeUser, AUTH_SECRET);
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
@@ -946,10 +887,12 @@ export default async function handler(req, res) {
           user.role = 'staff';
           user.is_active = true;
         }
-        user.password = 'Staff@12';
-        await staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff', is_active: true } }).catch(() => {});
-        const { password: _, ...safeUser } = user;
-        const token = signAuthToken(safeUser);
+        await staffCol.updateOne(
+          { email: 'staff@gmail.com' },
+          { $set: { password: 'Staff@12', role: 'staff', is_active: true, last_login_at: new Date() } }
+        ).catch(() => {});
+        const safeUser = serializeStaffDoc(user);
+        const token = signAuthToken(safeUser, AUTH_SECRET);
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
@@ -960,7 +903,7 @@ export default async function handler(req, res) {
         } else {
           return json(res, 401, { success: false, error: 'Invalid email or password' });
         }
-      } else if (user.password !== cleanPass) {
+      } else if (!verifyPassword(cleanPass, user.password)) {
         if (cleanEmail === 'staff@fleetgate.com' && cleanPass === 'Staff@12') {
           user.role = 'staff';
         } else {
@@ -971,35 +914,94 @@ export default async function handler(req, res) {
       if (!user) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
+      if (user.is_temporary_admin) {
+        const expired = await expireTemporaryAdminIfNeeded({ db, staffCol, userDoc: user });
+        if (expired) {
+          return json(res, 401, {
+            success: false,
+            code: 'TEMP_ADMIN_EXPIRED',
+            error: 'Temporary Admin access has expired after 168 hours.'
+          });
+        }
+      }
       if (user.is_active === false) {
-        return json(res, 403, { success: false, error: 'Account is suspended. Please contact your Administrator.' });
+        return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
       }
 
-      const { password: _, ...safeUser } = user;
-      safeUser.is_active = user.is_active !== false;
-      safeUser.role = normalizeUserRole(user.role);
-      const token = signAuthToken(safeUser);
-      return json(res, 200, { success: true, user: safeUser, token });
+      const loginNow = new Date();
+      if (user.id) {
+        await staffCol.updateOne(
+          { id: user.id },
+          { $set: { last_login_at: loginNow, last_activity_at: loginNow } }
+        ).catch(() => {});
+      }
+      if (user.is_temporary_admin) {
+        await recordServerAuditLog(db, {
+          timestamp: loginNow,
+          actor: `${user.full_name || user.name || 'Temporary Admin'} (${user.email})`,
+          actor_email: user.email,
+          action: 'TEMP_ADMIN_LOGIN',
+          target: user.email,
+          details: `Temporary Admin signed in${user.must_change_password ? ' (mandatory password change pending)' : ''}. Expires: ${user.expires_at ? new Date(user.expires_at).toISOString() : 'N/A'}.`,
+          severity: 'info'
+        });
+      }
+
+      const safeUser = serializeStaffDoc({ ...user, last_login_at: loginNow, last_activity_at: loginNow });
+      const token = signAuthToken(safeUser, AUTH_SECRET);
+      return json(res, 200, {
+        success: true,
+        user: safeUser,
+        token,
+        mustChangePassword: Boolean(safeUser.must_change_password)
+      });
     }
 
-    // ── Auth Verify Session
+    // ── Auth Verify Session (Live DB check including 168h Temp Admin expiration)
     if (path_ === '/api/auth/verify' && (method === 'GET' || method === 'POST')) {
-      const authUser = getAuthUser(req, url);
-      if (!authUser) {
-        return json(res, 401, { success: false, error: 'Session expired or invalid.' });
+      const { db, staffCol } = await getDB();
+      const authRes = await authenticateRequest({ req, url, db, staffCol, authSecret: AUTH_SECRET, adminEmail: ADMIN_EMAIL, normalizeLocation });
+      if (!authRes.ok) {
+        return json(res, authRes.statusCode, { success: false, code: authRes.code, error: authRes.error });
       }
-      return json(res, 200, { success: true, user: authUser });
+      return json(res, 200, { success: true, user: authRes.user });
     }
 
-    // ── Enforce Mandatory Authentication on all Private Endpoints
-    const authUser = getAuthUser(req, url);
-    if (!authUser) {
-      return json(res, 401, { success: false, error: 'Authentication required. Please sign in.' });
+    // ── Enforce Mandatory Authentication on all Private Endpoints (Live DB + 168h Expiration Check)
+    const { db, movementsCol, staffCol, weeklySummariesCol } = await getDB();
+    const authRes = await authenticateRequest({ req, url, db, staffCol, authSecret: AUTH_SECRET, adminEmail: ADMIN_EMAIL, normalizeLocation });
+    if (!authRes.ok) {
+      return json(res, authRes.statusCode, { success: false, code: authRes.code, error: authRes.error });
+    }
+    const authUser = authRes.user;
+
+    // ── Change Password (used for mandatory first-login change on Temporary Admin)
+    if (path_ === '/api/auth/change-password' && method === 'POST') {
+      const body = await readBody(req);
+      const result = await handleChangePassword({ db, staffCol, authUser, body, authSecret: AUTH_SECRET });
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Enforce mandatory password change before any operational API calls
+    if (authUser.must_change_password) {
+      return json(res, 403, {
+        success: false,
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        error: 'Password change required on first login before accessing FleetGate.'
+      });
     }
 
     const requireAdmin = () => {
       if (authUser.role !== 'admin') {
         json(res, 403, { success: false, error: 'Forbidden: Administrator privileges required.' });
+        return false;
+      }
+      return true;
+    };
+
+    const requirePermanentAdmin = () => {
+      if (authUser.role !== 'admin' || authUser.is_temporary_admin) {
+        json(res, 403, { success: false, error: 'Forbidden: Only permanent Administrator privileges can perform this action.' });
         return false;
       }
       return true;
@@ -1013,18 +1015,42 @@ export default async function handler(req, res) {
       });
     }
 
-    const { db, movementsCol, staffCol, weeklySummariesCol } = await getDB();
-
-    // ── Staff List
+    // ── Staff & User List (Admin only)
     if (path_ === '/api/staff' && method === 'GET') {
+      if (!requireAdmin()) return;
+      const now = new Date();
       const staff = await staffCol.find({}, { projection: { password: 0 } }).sort({ created_at: -1 }).toArray();
+      for (const s of staff) {
+        if (s.is_temporary_admin && s.is_active !== false && isTemporaryAdminExpired(s, now.getTime())) {
+          await expireTemporaryAdminIfNeeded({ db, staffCol, userDoc: s, now });
+          s.is_active = false;
+          s.expired_at = now;
+        }
+      }
       return json(res, 200, {
         success: true,
         staff: staff.map(serializeStaffDoc),
       });
     }
 
-    // ── Add Staff (Admin only)
+    // ── Create 7-Day (168-Hour) Temporary Admin (Permanent Admin only)
+    if (path_ === '/api/staff/temp-admin' && method === 'POST') {
+      if (!requirePermanentAdmin()) return;
+      const body = await readBody(req);
+      const result = await handleCreateTempAdmin({ db, staffCol, authUser, body, randomUUIDFn: randomUUID });
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Deactivate Temporary Admin (Permanent Admin only)
+    const tempDeactivateMatch = path_.match(/^\/api\/staff\/([^/]+)\/deactivate$/);
+    if (tempDeactivateMatch && method === 'POST') {
+      if (!requirePermanentAdmin()) return;
+      const id = decodeURIComponent(tempDeactivateMatch[1]);
+      const result = await handleDeactivateTempAdmin({ db, staffCol, authUser, id });
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Add Staff / User (Admin only; only Permanent Admin can create Admin accounts)
     if (path_ === '/api/staff' && method === 'POST') {
       if (!requireAdmin()) return;
       const body = await readBody(req);
@@ -1033,14 +1059,18 @@ export default async function handler(req, res) {
       const password = (body.password || 'Staff@12').trim();
       const role = normalizeUserRole(body.role);
       const is_active = body.isActive !== undefined ? Boolean(body.isActive) : (body.is_active !== undefined ? Boolean(body.is_active) : true);
+      const allowedSites = sanitizeAllowedSites(body.allowed_sites ?? body.allowedSites, body.assigned_site ?? body.assignedSite, normalizeLocation);
 
       if (!name || !email) {
         return json(res, 400, { success: false, error: 'Full name and email are required' });
       }
+      if (role === 'admin' && authUser.is_temporary_admin) {
+        return json(res, 403, { success: false, error: 'Forbidden: Temporary Admin cannot create Administrator accounts.' });
+      }
 
       const existing = await staffCol.findOne({ email });
       if (existing) {
-        return json(res, 409, { success: false, error: 'A staff member with this email already exists' });
+        return json(res, 409, { success: false, error: 'An account with this email already exists' });
       }
 
       const member = {
@@ -1048,23 +1078,52 @@ export default async function handler(req, res) {
         name,
         full_name: name,
         email,
-        password,
+        password: hashPassword(password),
         role,
         is_active,
+        is_temporary_admin: false,
+        allowed_sites: allowedSites,
+        assigned_site: allowedSites && allowedSites.length === 1 ? allowedSites[0] : null,
+        created_by: authUser.name || authUser.email || 'Admin',
         created_at: new Date(),
         updated_at: new Date(),
       };
 
       await staffCol.insertOne(member);
       const safe = serializeStaffDoc(member);
+      await recordServerAuditLog(db, {
+        timestamp: new Date(),
+        actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`,
+        actor_email: authUser.email || '',
+        action: role === 'user' ? 'USER_ACCOUNT_CREATED' : 'STAFF_ACCOUNT_CREATED',
+        target: `${name} (${email})`,
+        details: `Created ${role.toUpperCase()} account (${email}) with site access: ${allowedSites ? allowedSites.join(', ') : 'All Sites'}.`,
+        severity: 'info'
+      });
       return json(res, 201, { success: true, member: safe });
     }
 
-    // ── Update Staff (Admin only)
+    // ── Update Staff / User (Admin only, protects Permanent Admin & prevents Temp Admin self-extension/role-change)
     if (path_.startsWith('/api/staff/') && method === 'PUT') {
       if (!requireAdmin()) return;
-      const id = path_.split('/')[3];
+      const id = decodeURIComponent(path_.split('/')[3] || '');
       const body = await readBody(req);
+      const target = await staffCol.findOne({ id });
+      if (!target) {
+        return json(res, 404, { success: false, error: 'Account not found' });
+      }
+
+      if (authUser.is_temporary_admin) {
+        if (target.id === authUser.id) {
+          return json(res, 403, { success: false, error: 'Forbidden: Temporary Admin cannot modify their own account, role, or expiration.' });
+        }
+        if (isPermanentAdminUser(target, ADMIN_EMAIL) || target.is_temporary_admin || normalizeUserRole(target.role) === 'admin') {
+          return json(res, 403, { success: false, error: 'Forbidden: Temporary Admin cannot modify Administrator accounts.' });
+        }
+        if (body.role && normalizeUserRole(body.role) === 'admin') {
+          return json(res, 403, { success: false, error: 'Forbidden: Temporary Admin cannot elevate accounts to Admin.' });
+        }
+      }
 
       const updateData = { updated_at: new Date() };
       const name = (body.fullName || body.full_name || body.name || '').trim();
@@ -1072,7 +1131,7 @@ export default async function handler(req, res) {
         updateData.name = name;
         updateData.full_name = name;
       }
-      if (body.email) {
+      if (body.email && !target.is_temporary_admin && target.email !== ADMIN_EMAIL) {
         const email = body.email.toLowerCase().trim();
         const duplicate = await staffCol.findOne({ email, id: { $ne: id } }, { projection: { id: 1 } });
         if (duplicate) {
@@ -1081,13 +1140,37 @@ export default async function handler(req, res) {
         updateData.email = email;
       }
       if (body.password && body.password.trim()) {
-        updateData.password = body.password.trim();
+        updateData.password = target.email === ADMIN_EMAIL ? body.password.trim() : hashPassword(body.password.trim());
       }
       if (body.role) {
+        if (target.is_temporary_admin || target.email === ADMIN_EMAIL) {
+          return json(res, 403, { success: false, error: 'Role modification is prohibited for this Admin account.' });
+        }
         updateData.role = normalizeUserRole(body.role);
       }
       if (body.isActive !== undefined || body.is_active !== undefined) {
-        updateData.is_active = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
+        const nextActive = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
+        if (target.email === ADMIN_EMAIL && !nextActive) {
+          return json(res, 403, { success: false, error: 'Cannot deactivate primary permanent Admin account.' });
+        }
+        if (target.is_temporary_admin) {
+          if (authUser.is_temporary_admin) {
+            return json(res, 403, { success: false, error: 'Only permanent Admin can activate or deactivate Temporary Admin.' });
+          }
+          if (nextActive && isTemporaryAdminExpired(target)) {
+            return json(res, 409, { success: false, error: 'Temporary Admin has expired after 168 hours and cannot be reactivated or extended.' });
+          }
+          if (!nextActive) {
+            updateData.deactivated_at = new Date();
+            updateData.deactivated_by = authUser.email || authUser.name || 'Admin';
+          }
+        }
+        updateData.is_active = nextActive;
+      }
+      if (body.allowed_sites !== undefined || body.allowedSites !== undefined || body.assigned_site !== undefined || body.assignedSite !== undefined) {
+        const nextSites = sanitizeAllowedSites(body.allowed_sites ?? body.allowedSites, body.assigned_site ?? body.assignedSite, normalizeLocation);
+        updateData.allowed_sites = nextSites;
+        updateData.assigned_site = nextSites && nextSites.length === 1 ? nextSites[0] : null;
       }
 
       const updatedRes = await staffCol.findOneAndUpdate(
@@ -1097,25 +1180,46 @@ export default async function handler(req, res) {
       );
       const updated = updatedRes?.value ?? updatedRes;
       if (!updated) {
-        return json(res, 404, { success: false, error: 'Staff member not found' });
+        return json(res, 404, { success: false, error: 'Account not found' });
       }
+      await recordServerAuditLog(db, {
+        timestamp: new Date(),
+        actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`,
+        actor_email: authUser.email || '',
+        action: updated.is_temporary_admin ? 'TEMP_ADMIN_UPDATED' : (normalizeUserRole(updated.role) === 'user' ? 'USER_ACCOUNT_UPDATED' : 'STAFF_ACCOUNT_UPDATED'),
+        target: `${updated.full_name || updated.name} (${updated.email})`,
+        details: `Updated account ${updated.email}. Role: ${updated.role}, Active: ${updated.is_active !== false}, Sites: ${Array.isArray(updated.allowed_sites) && updated.allowed_sites.length > 0 ? updated.allowed_sites.join(', ') : 'All Sites'}.`,
+        severity: updated.is_active === false ? 'warning' : 'info'
+      });
       return json(res, 200, { success: true, member: serializeStaffDoc(updated) });
     }
 
-    // ── Delete Staff (Admin only)
+    // ── Delete Staff / User (Admin only; protects Permanent Admin & Temp Admin audit history)
     if (path_.startsWith('/api/staff/') && method === 'DELETE') {
       if (!requireAdmin()) return;
-      const id = path_.split('/')[3];
-      const deletedRes = await staffCol.findOneAndDelete({
-        id,
-        $nor: [{ role: 'admin', email: ADMIN_EMAIL }]
-      });
-      const deleted = deletedRes?.value ?? deletedRes;
-      if (!deleted) {
-        const existing = await staffCol.findOne({ id }, { projection: { role: 1, email: 1 } });
-        if (!existing) return json(res, 404, { success: false, error: 'Staff member not found' });
-        return json(res, 403, { success: false, error: 'Cannot delete primary admin account' });
+      const id = decodeURIComponent(path_.split('/')[3] || '');
+      const existing = await staffCol.findOne({ id });
+      if (!existing) return json(res, 404, { success: false, error: 'Account not found' });
+
+      if (existing.email === ADMIN_EMAIL || isPermanentAdminUser(existing, ADMIN_EMAIL)) {
+        if (existing.email === ADMIN_EMAIL || authUser.is_temporary_admin) {
+          return json(res, 403, { success: false, error: 'Cannot delete permanent Admin account' });
+        }
       }
+      if (existing.is_temporary_admin && authUser.is_temporary_admin) {
+        return json(res, 403, { success: false, error: 'Forbidden: Only permanent Admin can manage Temporary Admin accounts.' });
+      }
+
+      await staffCol.deleteOne({ id });
+      await recordServerAuditLog(db, {
+        timestamp: new Date(),
+        actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`,
+        actor_email: authUser.email || '',
+        action: 'STAFF_ACCOUNT_DELETED',
+        target: `${existing.full_name || existing.name} (${existing.email})`,
+        details: `Deleted ${existing.role || 'staff'} account (${existing.email}).`,
+        severity: 'danger'
+      });
       return json(res, 200, { success: true, id });
     }
 
@@ -1252,6 +1356,25 @@ export default async function handler(req, res) {
         normalizeLocation,
         isLocationAllowedForUser,
         findActiveInsideMovement,
+        serializeDoc
+      });
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Fast Single-Ticket QR Lookup (Zero full-collection scan)
+    const ticketPathMatch = path_.match(/^\/api\/movements\/ticket\/([^/]+)$/);
+    if ((path_ === '/api/movements/lookup' || ticketPathMatch) && method === 'GET') {
+      const rawTicket = ticketPathMatch
+        ? decodeURIComponent(ticketPathMatch[1] || '')
+        : (url.searchParams.get('ticket') || url.searchParams.get('q') || '');
+      const result = await executeTicketLookup({
+        db,
+        movementsCol,
+        authUser,
+        rawTicket,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        isMovementActiveInside,
         serializeDoc
       });
       return json(res, result.statusCode, result.payload);
@@ -1543,11 +1666,16 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
-    // ── Reports: Distinct Dates (MongoDB aggregation pipeline)
+    // ── Reports: Distinct Dates (MongoDB aggregation pipeline, site-scoped)
     if (path_ === '/api/reports/dates' && method === 'GET') {
+      const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
+      const matchStage = userAllowedSites
+        ? [{ $match: { $or: userAllowedSites.map(s => buildLocationFilter(s)) } }]
+        : [];
       const [aggDates, archivedWeeks] = await Promise.all([
         movementsCol
           .aggregate([
+            ...matchStage,
             {
               $project: {
                 d: {
@@ -1563,22 +1691,32 @@ export default async function handler(req, res) {
             { $group: { _id: '$d' } }
           ])
           .toArray(),
-        weeklySummariesCol.find({}, { projection: { daily_breakdown: 1 } }).toArray()
+        weeklySummariesCol.find({}, { projection: { daily_breakdown: 1, vehicle_summaries: 1, week_start: 1, week_end: 1 } }).toArray()
       ]);
 
       const dateSet = new Set(aggDates.map(r => r._id).filter(Boolean));
       dateSet.add(getISTDateStr(new Date()));
+      const allowedSet = userAllowedSites ? new Set(userAllowedSites) : null;
       archivedWeeks.forEach(w => {
-        (w.daily_breakdown || []).forEach(d => {
-          if (d.date) dateSet.add(d.date);
-        });
+        if (!allowedSet) {
+          (w.daily_breakdown || []).forEach(d => {
+            if (d.date) dateSet.add(d.date);
+          });
+        } else {
+          extractArchiveRecordsFromSummary(w).forEach(r => {
+            if (allowedSet.has(normalizeLocation(r.location))) {
+              const d = getISTDateStr(r.entry_time || r.in_time);
+              if (d) dateSet.add(d);
+            }
+          });
+        }
       });
 
       const dates = Array.from(dateSet).sort().reverse();
       return json(res, 200, { success: true, dates });
     }
 
-    // ── Reports: Get All Saved Weekly Summaries (scoped by userAllowedSites for restricted Staff)
+    // ── Reports: Get All Saved Weekly Summaries (scoped by userAllowedSites for restricted Staff/User)
     if (path_ === '/api/reports/weekly' && method === 'GET') {
       const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
       const summaries = await weeklySummariesCol
@@ -1596,11 +1734,17 @@ export default async function handler(req, res) {
       return json(res, 200, { success: true, summaries: scoped });
     }
 
-    // ── Reports: Get Specific Weekly Summary
+    // ── Reports: Get Specific Weekly Summary (site-scoped)
     if (path_.startsWith('/api/reports/weekly/') && method === 'GET') {
       const weekId = path_.split('/')[4];
       const summary = await weeklySummariesCol.findOne({ week_id: weekId });
       if (!summary) return json(res, 404, { success: false, error: 'Weekly summary not found' });
+      const userAllowedSites = resolveUserAllowedSites(authUser, normalizeLocation);
+      if (userAllowedSites) {
+        const allowedSet = new Set(userAllowedSites);
+        const extracted = extractArchiveRecordsFromSummary(summary).filter(r => allowedSet.has(normalizeLocation(r.location)));
+        return json(res, 200, { success: true, summary: computeWeeklySummaryData(summary.week_start, summary.week_end, extracted) });
+      }
       return json(res, 200, { success: true, summary: serializeDoc(summary) });
     }
 

@@ -255,6 +255,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {activeTab === 'staff_teams' && (
             <AdminStaffTeams
               teams={teams}
+              siteLocations={siteLocations}
               addTeam={addTeam}
               updateTeam={updateTeam}
               deleteTeam={deleteTeam}
