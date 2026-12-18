@@ -560,39 +560,6 @@ export const StaffSimpleScreen = () => {
   const [quickOutSearch, setQuickOutSearch] = useState('');
   const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
 
-  const handleQrPopulateVehicle = useCallback((plate) => {
-    const formatted = formatStrictLorryNumber(plate) || String(plate || '').toUpperCase().trim();
-    const stateCode = extractStateFromPlate(formatted);
-    if (stateCode && activeStates.some(s => s.code === stateCode)) {
-      setSelectedState(stateCode);
-    }
-    setAutoMatchedNotice(null);
-    setErrorMsg(null);
-    setLorryNumber(formatted);
-  }, [activeStates]);
-
-  const handleQrRecordOut = useCallback(async (mov, targetLocation) => {
-    if (!mov?.id || !recordExit) {
-      return { success: false, error: 'Missing movement details for exit.' };
-    }
-    const nowExit = new Date();
-    const outSite = targetLocation || (locationScope === 'ALL' ? (mov.location || activeLocation) : activeLocation);
-    const res = await recordExit({
-      movementId: mov.id,
-      plateNumber: mov.plate_number,
-      location: outSite,
-      exitGate: outSite,
-      exitTime: nowExit.toISOString(),
-    });
-    if (res?.success) {
-      const tripNum = getMovementTripNumber ? getMovementTripNumber(mov) : (mov.trip_number || 1);
-      setLastSavedOutTime(`${mov.plate_number} • ${getTripLabel(tripNum)} EXITED at ${format(nowExit, 'hh:mm a')} IST`);
-      setLastSavedInTime(null);
-      setErrorMsg(null);
-    }
-    return res;
-  }, [recordExit, locationScope, activeLocation, getMovementTripNumber]);
-
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [exitingMovementId, setExitingMovementId] = useState(null);
   const submittingInRef = useRef(false);
@@ -1516,6 +1483,39 @@ export const StaffSimpleScreen = () => {
     if (mov.visit_number) return mov.visit_number;
     return movementTripNumberMap.get(mov.id) || 1;
   }, [getGlobalMovementTripNumber, movementTripNumberMap]);
+
+  const handleQrPopulateVehicle = useCallback((plate) => {
+    const formatted = formatStrictLorryNumber(plate) || String(plate || '').toUpperCase().trim();
+    const stateCode = extractStateFromPlate(formatted);
+    if (stateCode && activeStates.some(s => s.code === stateCode)) {
+      setSelectedState(stateCode);
+    }
+    setAutoMatchedNotice(null);
+    setErrorMsg(null);
+    setLorryNumber(formatted);
+  }, [activeStates]);
+
+  const handleQrRecordOut = useCallback(async (mov, targetLocation) => {
+    if (!mov?.id || !recordExit) {
+      return { success: false, error: 'Missing movement details for exit.' };
+    }
+    const nowExit = new Date();
+    const outSite = targetLocation || (locationScope === 'ALL' ? (mov.location || activeLocation) : activeLocation);
+    const res = await recordExit({
+      movementId: mov.id,
+      plateNumber: mov.plate_number,
+      location: outSite,
+      exitGate: outSite,
+      exitTime: nowExit.toISOString(),
+    });
+    if (res?.success) {
+      const tripNum = getMovementTripNumber ? getMovementTripNumber(mov) : (mov.trip_number || 1);
+      setLastSavedOutTime(`${mov.plate_number} • ${getTripLabel(tripNum)} EXITED at ${format(nowExit, 'hh:mm a')} IST`);
+      setLastSavedInTime(null);
+      setErrorMsg(null);
+    }
+    return res;
+  }, [recordExit, locationScope, activeLocation, getMovementTripNumber]);
 
   // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
   const scrollToLorryRecords = useCallback(() => {
