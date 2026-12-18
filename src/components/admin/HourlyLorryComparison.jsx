@@ -165,30 +165,30 @@ export function computeHourlyComparisonData(movements = [], dateA, dateB) {
 
 export const HourlyLorryComparison = memo(({ movements = [], className = '' }) => {
   const { todayIST, yesterdayIST } = useLorryData();
-  const defaultDateA = useMemo(
+  const defaultLastWorking = useMemo(
     () => getLastWorkingDayIST(todayIST, movements) || yesterdayIST,
     [todayIST, yesterdayIST, movements]
   );
-  const prevDefaultsRef = useRef({ lastWorking: defaultDateA, today: todayIST });
+  const prevDefaultsRef = useRef({ today: todayIST, lastWorking: defaultLastWorking });
   const userEditedARef = useRef(false);
   const userEditedBRef = useRef(false);
 
-  const [dateA, setDateA] = useState(defaultDateA);
-  const [dateB, setDateB] = useState(todayIST);
+  const [dateA, setDateA] = useState(todayIST);
+  const [dateB, setDateB] = useState(defaultLastWorking);
   const [hoveredHour, setHoveredHour] = useState(null);
 
   useEffect(() => {
     const prev = prevDefaultsRef.current;
-    if (prev.lastWorking !== defaultDateA || prev.today !== todayIST) {
+    if (prev.today !== todayIST || prev.lastWorking !== defaultLastWorking) {
       if (!userEditedARef.current) {
-        setDateA(cur => (cur === prev.lastWorking ? defaultDateA : cur));
+        setDateA(cur => (cur === prev.today ? todayIST : cur));
       }
       if (!userEditedBRef.current) {
-        setDateB(cur => (cur === prev.today ? todayIST : cur));
+        setDateB(cur => (cur === prev.lastWorking ? defaultLastWorking : cur));
       }
-      prevDefaultsRef.current = { lastWorking: defaultDateA, today: todayIST };
+      prevDefaultsRef.current = { today: todayIST, lastWorking: defaultLastWorking };
     }
-  }, [defaultDateA, todayIST]);
+  }, [defaultLastWorking, todayIST]);
 
   const dateARef = useRef(null);
   const dateBRef = useRef(null);
