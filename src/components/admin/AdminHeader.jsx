@@ -83,6 +83,7 @@ export const AdminSidebar = React.memo(({
                 <button
                   key={item.id}
                   type="button"
+                  data-gsap-btn
                   onClick={() => {
                     setActiveTab(item.id);
                     onCloseMobile?.();

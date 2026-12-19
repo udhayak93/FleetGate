@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { Lock, KeyRound, Eye, EyeOff, AlertCircle, ShieldAlert, ArrowRight, LogOut } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { useModalMotion } from '../../utils/gsapMotion';
 
 export const ForcePasswordChangeModal = () => {
   const { profile, changePassword, logout } = useAuth();
+  const backdropRef = useRef(null);
+  const panelRef = useRef(null);
+  useModalMotion(backdropRef, panelRef, true);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -54,8 +58,8 @@ export const ForcePasswordChangeModal = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col items-center justify-center p-4 font-sans">
-      <div className="w-full max-w-md bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 relative overflow-hidden">
+    <div ref={backdropRef} className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col items-center justify-center p-4 font-sans">
+      <div ref={panelRef} className="w-full max-w-md bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5 relative overflow-hidden">
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#D7A52E] via-[#F07835] to-[#6555D9]" />
 
         <div className="flex items-center justify-between">

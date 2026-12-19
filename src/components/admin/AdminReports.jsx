@@ -4,7 +4,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { generateAdminCustomReportPDF } from '../../utils/adminPdfExport';
 import { logAuditEvent } from '../../utils/auditLogger';
-import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { AnimatedNumber, useDashboardMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { 
   FileSpreadsheet, 
   Download, 
@@ -200,8 +200,10 @@ export const AdminReports = ({
 
   const reportsRootRef = useRef(null);
   const previewTableRef = useRef(null);
+  const previewTbodyRef = useRef(null);
   useDashboardMotion(reportsRootRef, []);
   useViewTransition(previewTableRef, `${rangePreset}_${teamFilter}_${customStartDate}_${customEndDate}`);
+  useTableRowReveal(previewTbodyRef, `${rangePreset}_${teamFilter}_${customStartDate}_${customEndDate}_${currentPage}`);
 
   return (
     <div ref={reportsRootRef} className="space-y-6">
@@ -355,7 +357,7 @@ export const AdminReports = ({
                 <th className="py-3 px-4">Remarks</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
+            <tbody ref={previewTbodyRef} className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
               {paginatedMovements.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">

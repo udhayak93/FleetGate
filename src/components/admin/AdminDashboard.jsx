@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
 import { AdminHeader, AdminSidebar } from './AdminHeader';
 import { AdminOverview } from './AdminOverview';
-import { useViewTransition } from '../../utils/gsapMotion';
+import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 
 // Code-split tabs and heavy drawers for lightning-fast initial load
 const AdminMovements = lazy(() => import('./AdminMovements').then(m => ({ default: m.AdminMovements })));
@@ -114,10 +114,12 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   const [selectedGatePassMovement, setSelectedGatePassMovement] = useState(null);
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
   const tabContentRef = useRef(null);
+  const dashboardRootRef = useRef(null);
+  useDashboardMotion(dashboardRootRef, []);
   useViewTransition(tabContentRef, `${activeTab}_${locationFilter}`);
 
   return (
-    <div className={`min-h-screen flex font-sans transition-colors ${
+    <div ref={dashboardRootRef} className={`min-h-screen flex font-sans transition-colors ${
       locationFilter === 'Site A'
         ? 'bg-[#FFF1F5] dark:bg-[#200811]'
         : locationFilter === 'Site B'

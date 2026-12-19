@@ -8,6 +8,8 @@ const boundKpiEls = new WeakSet();
 const boundRevealEls = new WeakSet();
 const boundHoverEls = new WeakSet();
 
+const CORPORATE_EASE = 'power3.out';
+
 function ensureGsapReady() {
   if (!isPluginRegistered && typeof window !== 'undefined') {
     gsap.registerPlugin(ScrollTrigger);
@@ -37,7 +39,7 @@ export function canFineHover() {
  * Lightweight, DOM-direct numeric counter using GSAP.
  * Never triggers React re-renders during animation frames and preserves tabular layout.
  */
-export const AnimatedNumber = memo(({ value = 0, duration = 0.45, decimals = 0, suffix = '' }) => {
+export const AnimatedNumber = memo(({ value = 0, duration = 0.48, decimals = 0, suffix = '' }) => {
   const numRef = useRef(null);
   const numericValue = Number.isFinite(Number(value)) ? Number(value) : 0;
   const prevRef = useRef(0);
@@ -71,7 +73,7 @@ export const AnimatedNumber = memo(({ value = 0, duration = 0.45, decimals = 0, 
     const tween = gsap.to(counter, {
       val: numericValue,
       duration,
-      ease: 'power2.out',
+      ease: CORPORATE_EASE,
       overwrite: 'auto',
       onUpdate: () => {
         if (numRef.current) {
@@ -97,12 +99,8 @@ export const AnimatedNumber = memo(({ value = 0, duration = 0.45, decimals = 0, 
 });
 
 /**
- * Smooth, GPU-only page entrance & scroll-triggered section reveal orchestrator.
- * - [data-gsap-enter]: immediate staggered fade + subtle slide-up on mount
- * - [data-gsap-kpi]: crisp KPI card stagger on mount
- * - [data-gsap-reveal]: single-shot ScrollTrigger batch reveal for below-the-fold sections
- * - [data-gsap-card] / [data-gsap-btn]: lightweight pointer hover micro-elevation on desktop pointers
- * Automatically cleans up all GSAP timelines, listeners & ScrollTriggers on unmount.
+ * Smooth, GPU-only page entrance, scroll reveal, and interactive card/button feedback orchestrator.
+ * Automatically deduplicates nested calls via WeakSets and cleans up on unmount.
  */
 export function useDashboardMotion(containerRef, deps = []) {
   useLayoutEffect(() => {
@@ -130,9 +128,9 @@ export function useDashboardMotion(containerRef, deps = []) {
           {
             y: 0,
             opacity: 1,
-            duration: 0.34,
+            duration: 0.36,
             stagger: 0.045,
-            ease: 'power2.out',
+            ease: CORPORATE_EASE,
             clearProps: 'transform,opacity',
             overwrite: 'auto'
           }
@@ -152,9 +150,9 @@ export function useDashboardMotion(containerRef, deps = []) {
             y: 0,
             opacity: 1,
             scale: 1,
-            duration: 0.32,
+            duration: 0.34,
             stagger: 0.04,
-            ease: 'power2.out',
+            ease: CORPORATE_EASE,
             clearProps: 'transform,opacity',
             overwrite: 'auto'
           }
@@ -186,9 +184,9 @@ export function useDashboardMotion(containerRef, deps = []) {
             {
               y: 0,
               opacity: 1,
-              duration: 0.34,
+              duration: 0.36,
               stagger: 0.045,
-              ease: 'power2.out',
+              ease: CORPORATE_EASE,
               clearProps: 'transform,opacity',
               overwrite: 'auto'
             }
@@ -204,9 +202,9 @@ export function useDashboardMotion(containerRef, deps = []) {
               gsap.to(batch, {
                 y: 0,
                 opacity: 1,
-                duration: 0.36,
+                duration: 0.38,
                 stagger: 0.05,
-                ease: 'power2.out',
+                ease: CORPORATE_EASE,
                 clearProps: 'transform,opacity',
                 overwrite: 'auto'
               });
@@ -215,17 +213,18 @@ export function useDashboardMotion(containerRef, deps = []) {
         }
       }
 
-      if (canFineHover()) {
-        const cardEls = gsap.utils.toArray('[data-gsap-card]').filter(el => !boundHoverEls.has(el));
+      const fineHover = canFineHover();
+      const cardEls = gsap.utils.toArray('[data-gsap-card]').filter(el => !boundHoverEls.has(el));
+      if (fineHover) {
         for (let i = 0; i < cardEls.length; i++) {
           const card = cardEls[i];
           boundHoverEls.add(card);
           addedHover.push(card);
           const onEnter = () => {
-            gsap.to(card, { y: -2, duration: 0.16, ease: 'power2.out', overwrite: 'auto' });
+            gsap.to(card, { y: -2, duration: 0.16, ease: CORPORATE_EASE, overwrite: 'auto' });
           };
           const onLeave = () => {
-            gsap.to(card, { y: 0, duration: 0.16, ease: 'power2.out', clearProps: 'transform', overwrite: 'auto' });
+            gsap.to(card, { y: 0, duration: 0.16, ease: CORPORATE_EASE, clearProps: 'transform', overwrite: 'auto' });
           };
           card.addEventListener('pointerenter', onEnter, { passive: true });
           card.addEventListener('pointerleave', onLeave, { passive: true });
@@ -234,18 +233,45 @@ export function useDashboardMotion(containerRef, deps = []) {
             card.removeEventListener('pointerleave', onLeave);
           });
         }
+      }
 
-        const btnEls = gsap.utils.toArray('[data-gsap-btn]').filter(el => !boundHoverEls.has(el));
-        for (let i = 0; i < btnEls.length; i++) {
-          const btn = btnEls[i];
-          boundHoverEls.add(btn);
-          addedHover.push(btn);
+      const btnEls = gsap.utils.toArray('[data-gsap-btn]').filter(el => !boundHoverEls.has(el));
+      for (let i = 0; i < btnEls.length; i++) {
+        const btn = btnEls[i];
+        boundHoverEls.add(btn);
+        addedHover.push(btn);
+
+        const onDown = () => {
+          if (btn.disabled) return;
+          gsap.to(btn, { scale: 0.985, duration: 0.08, ease: 'power2.out', overwrite: 'auto' });
+        };
+        const onUp = () => {
+          gsap.to(btn, {
+            scale: fineHover && btn.matches(':hover') && !btn.disabled ? 1.01 : 1,
+            y: fineHover && btn.matches(':hover') && !btn.disabled ? -1 : 0,
+            duration: 0.12,
+            ease: CORPORATE_EASE,
+            clearProps: fineHover ? undefined : 'transform',
+            overwrite: 'auto'
+          });
+        };
+
+        btn.addEventListener('pointerdown', onDown, { passive: true });
+        btn.addEventListener('pointerup', onUp, { passive: true });
+        btn.addEventListener('pointercancel', onUp, { passive: true });
+        cleanupListeners.push(() => {
+          btn.removeEventListener('pointerdown', onDown);
+          btn.removeEventListener('pointerup', onUp);
+          btn.removeEventListener('pointercancel', onUp);
+        });
+
+        if (fineHover) {
           const onEnter = () => {
             if (btn.disabled) return;
-            gsap.to(btn, { y: -1, scale: 1.01, duration: 0.14, ease: 'power2.out', overwrite: 'auto' });
+            gsap.to(btn, { y: -1, scale: 1.01, duration: 0.14, ease: CORPORATE_EASE, overwrite: 'auto' });
           };
           const onLeave = () => {
-            gsap.to(btn, { y: 0, scale: 1, duration: 0.14, ease: 'power2.out', clearProps: 'transform', overwrite: 'auto' });
+            gsap.to(btn, { y: 0, scale: 1, duration: 0.14, ease: CORPORATE_EASE, clearProps: 'transform', overwrite: 'auto' });
           };
           btn.addEventListener('pointerenter', onEnter, { passive: true });
           btn.addEventListener('pointerleave', onLeave, { passive: true });
@@ -272,6 +298,164 @@ export function useDashboardMotion(containerRef, deps = []) {
 }
 
 /**
+ * Progressive GPU chart bar entrance:
+ * - [data-gsap-bar]: vertical bars growing upward (scaleY: 0 -> 1)
+ * - [data-gsap-bar-x]: horizontal bars growing rightward (scaleX: 0 -> 1)
+ * Uses a single ScrollTrigger when below the fold or runs immediately on chart updates.
+ */
+export function useChartReveal(chartRef, deps = []) {
+  useLayoutEffect(() => {
+    const root = chartRef?.current;
+    if (!root || prefersReducedMotion()) return;
+
+    ensureGsapReady();
+
+    const ctx = gsap.context(() => {
+      const barsY = gsap.utils.toArray('[data-gsap-bar]');
+      const barsX = gsap.utils.toArray('[data-gsap-bar-x]');
+      if (barsY.length === 0 && barsX.length === 0) return;
+
+      const animateBars = () => {
+        if (barsY.length > 0) {
+          gsap.fromTo(
+            barsY,
+            { scaleY: 0, opacity: 0.35, transformOrigin: 'bottom center' },
+            {
+              scaleY: 1,
+              opacity: 1,
+              duration: 0.4,
+              stagger: 0.015,
+              ease: CORPORATE_EASE,
+              clearProps: 'transform,opacity',
+              overwrite: 'auto'
+            }
+          );
+        }
+        if (barsX.length > 0) {
+          gsap.fromTo(
+            barsX,
+            { scaleX: 0, opacity: 0.5, transformOrigin: 'left center' },
+            {
+              scaleX: 1,
+              opacity: 1,
+              duration: 0.44,
+              stagger: 0.04,
+              ease: CORPORATE_EASE,
+              clearProps: 'transform,opacity',
+              overwrite: 'auto'
+            }
+          );
+        }
+      };
+
+      const rect = root.getBoundingClientRect();
+      if (rect.top < (window.innerHeight || 800) * 0.96) {
+        animateBars();
+      } else {
+        if (barsY.length > 0) gsap.set(barsY, { scaleY: 0, opacity: 0.35, transformOrigin: 'bottom center' });
+        if (barsX.length > 0) gsap.set(barsX, { scaleX: 0, opacity: 0.5, transformOrigin: 'left center' });
+        ScrollTrigger.create({
+          trigger: root,
+          start: 'top 94%',
+          once: true,
+          onEnter: animateBars
+        });
+      }
+    }, root);
+
+    return () => {
+      ctx.revert();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+/**
+ * Subtle row reveal strictly capped at the first `maxRows` visible rows
+ * so data rendering is never delayed even for large movement tables.
+ */
+export function useTableRowReveal(tbodyRef, triggerKey, maxRows = 16) {
+  const isFirstRef = useRef(true);
+
+  useLayoutEffect(() => {
+    const tbody = tbodyRef?.current;
+    if (!tbody || prefersReducedMotion()) return;
+
+    const allRows = Array.from(tbody.querySelectorAll('tr'));
+    if (allRows.length === 0) return;
+
+    const cappedRows = allRows.slice(0, maxRows);
+    const initialFrom = isFirstRef.current ? { opacity: 0.55, y: 5 } : { opacity: 0.72, y: 3 };
+    isFirstRef.current = false;
+
+    const tween = gsap.fromTo(
+      cappedRows,
+      initialFrom,
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.2,
+        stagger: 0.012,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity',
+        overwrite: 'auto'
+      }
+    );
+
+    return () => {
+      tween.kill();
+    };
+  }, [tbodyRef, triggerKey, maxRows]);
+}
+
+/**
+ * Smooth modal/drawer backdrop fade and panel scale/slide reveal.
+ */
+export function useModalMotion(backdropRef, panelRef, isOpen = true) {
+  useLayoutEffect(() => {
+    if (!isOpen || prefersReducedMotion()) return;
+
+    const backdrop = backdropRef?.current;
+    const panel = panelRef?.current;
+    if (!backdrop && !panel) return;
+
+    const tweens = [];
+    if (backdrop) {
+      tweens.push(
+        gsap.fromTo(
+          backdrop,
+          { opacity: 0 },
+          { opacity: 1, duration: 0.18, ease: 'power2.out', clearProps: 'opacity', overwrite: 'auto' }
+        )
+      );
+    }
+    if (panel) {
+      tweens.push(
+        gsap.fromTo(
+          panel,
+          { opacity: 0, scale: 0.96, y: 8 },
+          {
+            opacity: 1,
+            scale: 1,
+            y: 0,
+            duration: 0.24,
+            ease: CORPORATE_EASE,
+            clearProps: 'transform,opacity',
+            overwrite: 'auto'
+          }
+        )
+      );
+    }
+
+    return () => {
+      for (let i = 0; i < tweens.length; i++) {
+        tweens[i].kill();
+      }
+    };
+  }, [backdropRef, panelRef, isOpen]);
+}
+
+/**
  * Subtle, non-blocking transition when switching tabs, date ranges, or filters.
  * Skips the very first render to avoid double-animating initial mount.
  */
@@ -288,12 +472,12 @@ export function useViewTransition(targetRef, key) {
 
     const tween = gsap.fromTo(
       el,
-      { opacity: 0.65, y: 5 },
+      { opacity: 0.68, y: 5 },
       {
         opacity: 1,
         y: 0,
         duration: 0.22,
-        ease: 'power2.out',
+        ease: CORPORATE_EASE,
         clearProps: 'transform,opacity',
         overwrite: 'auto'
       }

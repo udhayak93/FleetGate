@@ -18,7 +18,7 @@ import {
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 const AdminVehicleHistoryDrawer = lazy(() => import('../admin/AdminVehicleHistoryDrawer').then(m => ({ default: m.AdminVehicleHistoryDrawer })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
-import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { useDashboardMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import {
@@ -177,8 +177,10 @@ export const UserReadOnlyScreen = () => {
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
   const userMainRef = useRef(null);
   const userRecordsCardRef = useRef(null);
+  const userTbodyRef = useRef(null);
   useDashboardMotion(userMainRef, []);
   useViewTransition(userRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}`);
+  useTableRowReveal(userTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}_${searchQuery}`);
 
   useEffect(() => {
     setVisibleLimit(40);
@@ -799,7 +801,7 @@ export const UserReadOnlyScreen = () => {
                     <th className="py-3 px-4">Remarks</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
+                <tbody ref={userTbodyRef} className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
                   {displayedMovements.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">

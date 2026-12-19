@@ -1,7 +1,8 @@
 // src/components/admin/AdminVehicleHistoryDrawer.jsx
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { format } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { useModalMotion } from '../../utils/gsapMotion';
 import { 
   X, 
   Clock, 
@@ -16,6 +17,10 @@ import {
 } from 'lucide-react';
 
 export const AdminVehicleHistoryDrawer = ({ plateNumber, movements = [], onClose, onOpenGatePass }) => {
+  const backdropRef = useRef(null);
+  const panelRef = useRef(null);
+  useModalMotion(backdropRef, panelRef, Boolean(plateNumber));
+
   if (!plateNumber) return null;
 
   const cleanTarget = plateNumber.toUpperCase().replace(/\s+/g, '');
@@ -61,8 +66,8 @@ export const AdminVehicleHistoryDrawer = ({ plateNumber, movements = [], onClose
   }, [vehicleVisits]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative max-h-[90vh] flex flex-col">
+    <div ref={backdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto">
+      <div ref={panelRef} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative max-h-[90vh] flex flex-col">
         
         {/* Drawer Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800 shrink-0">

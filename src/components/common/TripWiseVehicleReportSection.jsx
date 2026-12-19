@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Download, Calendar, MapPin, Search, Truck, TrendingUp, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { calculateTripWiseVehicleReport, formatISTDisplayDate, getISTDateString } from '../../utils/reportCalculator';
 import { generateTripWiseVehiclePDF } from '../../utils/pdfGenerator';
-import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { AnimatedNumber, useDashboardMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 
 /**
  * Reusable Trip-Wise Vehicle Count Report & PDF Download section.
@@ -54,6 +54,7 @@ export const TripWiseVehicleReportSection = ({
   const [isExportingPDF, setIsExportingPDF] = useState(false);
   const sectionRef = useRef(null);
   const tableWrapRef = useRef(null);
+  const tbodyRef = useRef(null);
 
   const pageSize = 20;
 
@@ -140,6 +141,7 @@ export const TripWiseVehicleReportSection = ({
 
   useDashboardMotion(sectionRef, []);
   useViewTransition(tableWrapRef, `${siteFilter}_${rangePreset}_${customStartDate}_${customEndDate}`);
+  useTableRowReveal(tbodyRef, `${siteFilter}_${rangePreset}_${customStartDate}_${customEndDate}_${safePage}_${searchQuery}`);
 
   const handleDownloadPDF = async () => {
     if (isExportingPDF) return;
@@ -369,7 +371,7 @@ export const TripWiseVehicleReportSection = ({
                 <th className="py-3 px-4 text-right">Total Trip Count</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
+            <tbody ref={tbodyRef} className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
               {paginatedRows.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-10 text-center text-slate-400 text-xs">

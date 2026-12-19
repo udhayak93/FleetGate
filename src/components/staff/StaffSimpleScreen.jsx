@@ -29,7 +29,7 @@ import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSec
 import { AdminOverview, ThroughputTrend7Days, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
-import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
@@ -570,6 +570,9 @@ export const StaffSimpleScreen = () => {
   const submittingOutRef = useRef(false);
   const staffMainRef = useRef(null);
   const staffRecordsCardRef = useRef(null);
+  const staffTbodyRef = useRef(null);
+  const quickOutBackdropRef = useRef(null);
+  const quickOutPanelRef = useRef(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
   const [lastSavedOutTime, setLastSavedOutTime] = useState(null);
@@ -583,6 +586,8 @@ export const StaffSimpleScreen = () => {
   }, [searchQuery]);
   useDashboardMotion(staffMainRef, []);
   useViewTransition(staffRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}`);
+  useTableRowReveal(staffTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${debouncedSearchQuery}`);
+  useModalMotion(quickOutBackdropRef, quickOutPanelRef, isQuickOutPickerOpen);
 
   // Inline Duty Team Editor State in Lorry Records
   const [editingTeamMovId, setEditingTeamMovId] = useState(null);
@@ -2829,7 +2834,7 @@ export const StaffSimpleScreen = () => {
                   <th className="py-3 px-3 sm:px-4">Remarks</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
+              <tbody ref={staffTbodyRef} className="divide-y divide-slate-100 dark:divide-[#24324D]/70 font-medium">
                 {displayedMovements.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-10 text-center text-slate-400 dark:text-slate-500 text-xs sm:text-sm font-normal">
@@ -3243,8 +3248,8 @@ export const StaffSimpleScreen = () => {
 
             {/* ================= MODAL: QUICK OUT PICKER ================= */}
 {isQuickOutPickerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
+        <div ref={quickOutBackdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm">
+          <div ref={quickOutPanelRef} className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
               <div className="flex items-center space-x-2">
                 <span className="p-2 rounded-xl bg-[#3478E5]/15 text-[#3478E5] dark:text-[#7AB0FF]">

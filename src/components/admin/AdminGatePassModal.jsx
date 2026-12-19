@@ -1,10 +1,15 @@
 // src/components/admin/AdminGatePassModal.jsx
-import React from 'react';
+import React, { useRef } from 'react';
 import { format } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { Printer, X, CheckCircle2, Clock, ShieldCheck, QrCode } from 'lucide-react';
+import { useModalMotion } from '../../utils/gsapMotion';
 
 export const AdminGatePassModal = ({ movement, onClose }) => {
+  const backdropRef = useRef(null);
+  const panelRef = useRef(null);
+  useModalMotion(backdropRef, panelRef, Boolean(movement));
+
   if (!movement) return null;
 
   const inTimeFormatted = movement.entry_time 
@@ -34,8 +39,8 @@ export const AdminGatePassModal = ({ movement, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-fadeIn">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 dark:text-white print:p-0 print:border-none print:shadow-none">
+    <div ref={backdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto">
+      <div ref={panelRef} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 dark:text-white print:p-0 print:border-none print:shadow-none">
         
         {/* Top Control Bar (Hidden on print) */}
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-slate-200 dark:border-slate-800 print:hidden">

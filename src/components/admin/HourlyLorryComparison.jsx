@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect, memo } from 'react';
 import { BarChart3, Calendar, ArrowLeftRight } from 'lucide-react';
 import { formatISTDisplayDate, getISTDateString, getISTHour } from '../../utils/reportCalculator';
 import { useLorryData } from '../../context/LorryDataContext';
+import { AnimatedNumber, useChartReveal } from '../../utils/gsapMotion';
 
 const START_HOUR = 5;  // 5 AM
 const END_HOUR = 19;   // 7 PM
@@ -220,6 +221,8 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
   const peakSlotB = data.peakHourB >= 0 ? HOUR_SLOT_BY_HOUR.get(data.peakHourB) : null;
   const displayDateA = formatISTDisplayDate(dateA);
   const displayDateB = formatISTDisplayDate(dateB);
+  const chartPlotRef = useRef(null);
+  useChartReveal(chartPlotRef, [dateA, dateB, data.totalA, data.totalB]);
 
   return (
     <div className={`bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
@@ -271,6 +274,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
 
           <button
             type="button"
+            data-gsap-btn
             onClick={handleSwapDates}
             className="p-1.5 rounded-lg border border-slate-200 dark:border-[#24324D] bg-slate-50 dark:bg-[#1B2640] text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-[#6555D9] transition cursor-pointer"
             title="Swap Comparison Dates"
@@ -320,7 +324,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
           <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#F07835]/10 border border-[#F07835]/25">
             <span className="w-2.5 h-2.5 rounded-xs bg-[#F07835]" />
             <span className="font-bold text-[#C95516] dark:text-[#FF9B62]">{displayDateA}:</span>
-            <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalA} IN</span>
+            <span className="font-mono font-black text-slate-900 dark:text-white"><AnimatedNumber value={data.totalA} /> IN</span>
             {data.allDayTotalA > data.totalA && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
                 (24h: {data.allDayTotalA})
@@ -336,7 +340,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
           <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-[#3478E5]/10 border border-[#3478E5]/25">
             <span className="w-2.5 h-2.5 rounded-xs bg-[#3478E5]" />
             <span className="font-bold text-[#235FC2] dark:text-[#7AB0FF]">{displayDateB}:</span>
-            <span className="font-mono font-black text-slate-900 dark:text-white">{data.totalB} IN</span>
+            <span className="font-mono font-black text-slate-900 dark:text-white"><AnimatedNumber value={data.totalB} /> IN</span>
             {data.allDayTotalB > data.totalB && (
               <span className="text-[10px] text-slate-500 dark:text-slate-400">
                 (24h: {data.allDayTotalB})
@@ -373,7 +377,7 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
       </div>
 
       {/* Grouped Bar Chart Canvas (X: 5 AM – 7 PM, Y: 0 – scaleMax) */}
-      <div className="mt-4 overflow-x-auto pb-1">
+      <div ref={chartPlotRef} className="mt-4 overflow-x-auto pb-1">
         <div className="min-w-[660px] pt-4">
           <div className="flex items-stretch">
             {/* Y-Axis Scale Column */}
@@ -432,7 +436,8 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                           </span>
                         )}
                         <div
-                          className={`w-full rounded-t-sm transition-all duration-300 ${
+                          data-gsap-bar
+                          className={`w-full rounded-t-sm transition-colors duration-300 ${
                             slot.countA > 0 ? 'bg-[#F07835]' : 'bg-slate-200/70 dark:bg-[#24324D]/70'
                           }`}
                           style={{ height: slot.countA > 0 ? `${Math.max(pctA, 1.5)}%` : '2px' }}
@@ -447,7 +452,8 @@ export const HourlyLorryComparison = memo(({ movements = [], className = '' }) =
                           </span>
                         )}
                         <div
-                          className={`w-full rounded-t-sm transition-all duration-300 ${
+                          data-gsap-bar
+                          className={`w-full rounded-t-sm transition-colors duration-300 ${
                             slot.countB > 0 ? 'bg-[#3478E5]' : 'bg-slate-200/70 dark:bg-[#24324D]/70'
                           }`}
                           style={{ height: slot.countB > 0 ? `${Math.max(pctB, 1.5)}%` : '2px' }}

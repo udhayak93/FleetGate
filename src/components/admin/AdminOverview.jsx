@@ -19,7 +19,7 @@ import {
 import { formatISTDisplayDate, getISTDateString, normalizeSiteName, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { compareTeamEntries } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
-import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { AnimatedNumber, useChartReveal, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 
 const HourlyLorryComparison = lazy(() => import('./HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 
@@ -1032,8 +1032,11 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
     return { trips, completed, pending };
   }, [trend7Days]);
 
+  const trendChartRef = useRef(null);
+  useChartReveal(trendChartRef, [locationFilter, weeklyTotals.trips]);
+
   return (
-    <div className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
+    <div ref={trendChartRef} className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
       <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100 dark:border-[#24324D]">
         <div>
           <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
@@ -1046,11 +1049,11 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
         </div>
         <div className="text-right shrink-0">
           <span className="text-xs font-mono font-bold text-[#6555D9] dark:text-[#A599FF] block">
-            Total: {weeklyTotals.trips} trips
+            Total: <AnimatedNumber value={weeklyTotals.trips} /> trips
           </span>
           <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
-            <span className="text-[#35A66F] dark:text-[#5CE09E] font-semibold">{weeklyTotals.completed}</span> done ·{' '}
-            <span className="text-[#D7A52E] dark:text-[#F4CE6A] font-semibold">{weeklyTotals.pending}</span> pending
+            <span className="text-[#35A66F] dark:text-[#5CE09E] font-semibold"><AnimatedNumber value={weeklyTotals.completed} /></span> done ·{' '}
+            <span className="text-[#D7A52E] dark:text-[#F4CE6A] font-semibold"><AnimatedNumber value={weeklyTotals.pending} /></span> pending
           </span>
         </div>
       </div>
@@ -1101,7 +1104,8 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
               <div className="w-full bg-slate-200/70 dark:bg-[#24324D] h-2.5 rounded-full overflow-hidden flex">
                 {d.totalBarPct > 0 && (
                   <div
-                    className="h-full rounded-full overflow-hidden flex transition-all duration-500 ease-out"
+                    data-gsap-bar-x
+                    className="h-full rounded-full overflow-hidden flex"
                     style={{ width: `${d.totalBarPct}%`, backgroundColor: dayColor }}
                   />
                 )}
