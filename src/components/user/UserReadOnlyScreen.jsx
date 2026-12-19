@@ -8,6 +8,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 import {
   AdminOverview,
   ThroughputTrend7Days,
@@ -119,6 +120,11 @@ export const UserReadOnlyScreen = () => {
     const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
     return (movements || []).filter(m => (m.location || 'Site A') === targetLoc);
   }, [movements, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
+
+  const allowedHistoricalMovements = useMemo(() => {
+    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
+    return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
+  }, [historicalMovements, movements, allowedSitesSet]);
 
   const siteAllHistoricalMovements = useMemo(() => {
     const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
@@ -1027,6 +1033,17 @@ export const UserReadOnlyScreen = () => {
             )}
           </div>
         </div>
+
+        {/* Trip-Wise Vehicle Count Report & PDF Download (Read-Only) */}
+        <TripWiseVehicleReportSection
+          movements={allowedHistoricalMovements}
+          todayIST={todayIST}
+          yesterdayIST={yesterdayIST}
+          siteLocations={siteLocations}
+          allowedSites={allowedSites}
+          canAccessAllSites={canAccessAllSites}
+          initialSiteFilter={locationScope}
+        />
       </main>
 
       {selectedVehicleHistoryPlate && (

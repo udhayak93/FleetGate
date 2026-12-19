@@ -574,3 +574,162 @@ export async function generateWeeklyReportPDF(weeklyReport) {
   const filename = `FLEET_GATE_Weekly_Report_${weekStart}_to_${weekEnd}.pdf`;
   doc.save(filename);
 }
+
+/**
+ * Generate and download a corporate-style A4 Trip-Wise Vehicle Count PDF report.
+ * Includes date range, site filter, executive summary, detailed S.No / Vehicle / Site / Trips table,
+ * and Grand Total footer.
+ */
+export async function generateTripWiseVehiclePDF({
+  rows = [],
+  totalUniqueVehicles = 0,
+  grandTotalTrips = 0,
+  siteTotals = {},
+  siteLabel = 'All Sites',
+  dateRangeLabel = 'All Dates',
+  startDate = '',
+  endDate = ''
+}) {
+  const { jsPDF, autoTable } = await loadPdfModules();
+
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  });
+
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  // ── Corporate Header Banner ──
+  doc.setFillColor(15, 23, 42); // slate-900
+  doc.rect(0, 0, pageWidth, 30, 'F');
+
+  doc.setFillColor(37, 99, 235); // royal blue accent
+  doc.rect(0, 30, pageWidth, 2, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.text('FLEET GATE', 14, 13);
+
+  doc.setFontSize(8);
+  doc.setTextColor(96, 165, 250);
+  doc.text('TRIP-WISE VEHICLE COUNT AUDIT REPORT', 14, 20.5);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(10);
+  doc.text(`SITE: ${siteLabel.toUpperCase()}`, pageWidth - 14, 12.5, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(203, 213, 225);
+  doc.text(`Period: ${dateRangeLabel}`, pageWidth - 14, 18.5, { align: 'right' });
+  doc.text(`Generated (IST): ${formatISTDateTime(new Date())}`, pageWidth - 14, 24, { align: 'right' });
+
+  // ── Executive Summary Cards ──
+  const summaryY = 37;
+  const cardGap = 4;
+  const cardW = (pageWidth - 28 - cardGap * 2) / 3;
+  const cardH = 16;
+
+  const siteEntries = Object.entries(siteTotals || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  const siteSummaryStr = siteEntries.length > 0
+    ? siteEntries.map(([loc, cnt]) => `${loc}: ${cnt}`).join(' | ')
+    : `${siteLabel}: ${grandTotalTrips}`;
+
+  const summaryCards = [
+    { label: 'UNIQUE VEHICLES', value: String(totalUniqueVehicles), col: [15, 23, 42], accent: [101, 85, 217] },
+    { label: 'GRAND TOTAL TRIPS', value: String(grandTotalTrips), col: [37, 99, 235], accent: [37, 99, 235] },
+    { label: 'SITE TRIP BREAKDOWN', value: siteSummaryStr, col: [4, 120, 87], accent: [16, 185, 129], isSmall: siteSummaryStr.length > 20 }
+  ];
+
+  summaryCards.forEach((card, idx) => {
+    const x = 14 + idx * (cardW + cardGap);
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(x, summaryY, cardW, cardH, 2, 2, 'FD');
+
+    doc.setFillColor(card.accent[0], card.accent[1], card.accent[2]);
+    doc.rect(x + 2, summaryY, cardW - 4, 1, 'F');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(card.label, x + cardW / 2, summaryY + 5.5, { align: 'center' });
+
+    doc.setFontSize(card.isSmall ? 8.5 : 12);
+    doc.setTextColor(card.col[0], card.col[1], card.col[2]);
+    doc.text(card.value, x + cardW / 2, summaryY + 12.2, { align: 'center' });
+  });
+
+  // ── Vehicle-Wise Trip Count Table ──
+  const tableRows = (rows || []).map((r, i) => [
+    String(r.sNo || i + 1),
+    r.plateNumber || '-',
+    r.siteDisplay || '-',
+    String(r.totalTrips || 0)
+  ]);
+
+  if (tableRows.length === 0) {
+    tableRows.push(['-', 'No vehicle IN records found for selected filters', '-', '0']);
+  }
+
+  autoTable(doc, {
+    startY: summaryY + cardH + 6,
+    head: [['S.No', 'Vehicle Number', 'Site', 'Total Trip Count']],
+    body: tableRows,
+    foot: [['', 'GRAND TOTAL', `${totalUniqueVehicles} Unique Vehicle${totalUniqueVehicles === 1 ? '' : 's'}`, String(grandTotalTrips)]],
+    showFoot: 'lastPage',
+    theme: 'grid',
+    margin: { left: 14, right: 14, bottom: 16 },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8.5,
+      halign: 'center',
+      cellPadding: 3
+    },
+    bodyStyles: {
+      fontSize: 8.5,
+      textColor: [30, 41, 59],
+      cellPadding: 2.5
+    },
+    footStyles: {
+      fillColor: [239, 246, 255],
+      textColor: [15, 23, 42],
+      fontStyle: 'bold',
+      fontSize: 9,
+      cellPadding: 3
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252]
+    },
+    columnStyles: {
+      0: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+      1: { cellWidth: 64, halign: 'left', fontStyle: 'bold' },
+      2: { cellWidth: 64, halign: 'center' },
+      3: { cellWidth: 36, halign: 'center', fontStyle: 'bold', textColor: [37, 99, 235] }
+    },
+    didDrawPage: () => {
+      const current = doc.internal.getCurrentPageInfo().pageNumber;
+      const totalPages = doc.internal.getNumberOfPages();
+      doc.setFontSize(7.5);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(148, 163, 184);
+      doc.text(
+        `FleetGate · Trip-Wise Vehicle Count Report · ${siteLabel} · Page ${current} of ${totalPages}`,
+        14,
+        pageHeight - 7
+      );
+      doc.text('Every IN entry counted once per visit', pageWidth - 14, pageHeight - 7, { align: 'right' });
+    }
+  });
+
+  const safeSite = String(siteLabel || 'All_Sites').replace(/[^A-Za-z0-9_-]+/g, '_');
+  const dateTag = startDate && endDate
+    ? (startDate === endDate ? startDate : `${startDate}_to_${endDate}`)
+    : (startDate || endDate || getISTDateString(new Date()));
+  doc.save(`FleetGate_TripWise_Vehicle_Count_${safeSite}_${dateTag}.pdf`);
+}

@@ -232,7 +232,10 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
           {!isDeleteOnlyTempAdmin && activeTab === 'reports' && (
             <AdminReports
               movements={filteredHistoricalMovements}
+              allHistoricalMovements={historicalMovements.length > 0 ? historicalMovements : movements}
               teams={teams}
+              locationFilter={locationFilter}
+              siteLocations={siteLocations}
               siteLabel={locationFilter === 'ALL' ? 'All Sites' : locationFilter}
             />
           )}

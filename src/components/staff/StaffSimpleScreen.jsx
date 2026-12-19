@@ -25,6 +25,7 @@ import {
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
+import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
@@ -466,6 +467,11 @@ export const StaffSimpleScreen = () => {
   }, [activeLorries, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
 
   // Reuse deduplicated live + archived movements from LorryDataContext, scoped to authorized site(s)
+  const allowedHistoricalMovements = useMemo(() => {
+    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
+    return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
+  }, [historicalMovements, movements, allowedSitesSet]);
+
   const siteAllHistoricalMovements = useMemo(() => {
     const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
     if (locationScope === 'ALL' && canAccessAllSites) {
@@ -3301,6 +3307,19 @@ export const StaffSimpleScreen = () => {
             )}
           </div>
         </div>
+
+        {/* =========================================================================
+            TRIP-WISE VEHICLE COUNT REPORT & PDF DOWNLOAD
+            ========================================================================= */}
+        <TripWiseVehicleReportSection
+          movements={allowedHistoricalMovements}
+          todayIST={todayIST}
+          yesterdayIST={yesterdayIST}
+          siteLocations={siteLocations}
+          allowedSites={allowedSites}
+          canAccessAllSites={canAccessAllSites}
+          initialSiteFilter={locationScope}
+        />
 
       </main>
 

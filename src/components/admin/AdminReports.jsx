@@ -21,6 +21,7 @@ import {
 
 import { getISTDateString } from '../../utils/reportCalculator';
 import { useLorryData } from '../../context/LorryDataContext';
+import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 
 function getReportMovementISTDate(m) {
   if (m?._istDate) return m._istDate;
@@ -28,7 +29,14 @@ function getReportMovementISTDate(m) {
   return time ? getISTDateString(time) : '';
 }
 
-export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Sites' }) => {
+export const AdminReports = ({
+  movements = [],
+  allHistoricalMovements = null,
+  teams = [],
+  locationFilter = 'ALL',
+  siteLocations: siteLocationsProp = null,
+  siteLabel = 'All Sites'
+}) => {
   const [rangePreset, setRangePreset] = useState('TODAY');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -38,7 +46,11 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
   const pageSize = 20;
 
   // Reactive IST Date Strings synced across midnight rollover
-  const { todayIST, yesterdayIST } = useLorryData();
+  const { todayIST, yesterdayIST, siteLocations: ctxSiteLocations = ['Site A', 'Site B', 'Site C'] } = useLorryData();
+  const effectiveSiteLocations = siteLocationsProp || ctxSiteLocations;
+  const tripWiseSourceMovements = allHistoricalMovements && allHistoricalMovements.length > 0
+    ? allHistoricalMovements
+    : movements;
 
   const getMovementISTDate = getReportMovementISTDate;
 
@@ -430,6 +442,16 @@ export const AdminReports = ({ movements = [], teams = [], siteLabel = 'All Site
         </div>
 
       </div>
+
+      {/* ── TRIP-WISE VEHICLE COUNT REPORT & PDF EXPORT ── */}
+      <TripWiseVehicleReportSection
+        movements={tripWiseSourceMovements}
+        todayIST={todayIST}
+        yesterdayIST={yesterdayIST}
+        siteLocations={effectiveSiteLocations}
+        canAccessAllSites={true}
+        initialSiteFilter={locationFilter || 'ALL'}
+      />
 
     </div>
   );

@@ -622,3 +622,135 @@ export function reconstructArchivedMovements(
 
   return archivedRows.length > 0 ? [...baseLive, ...archivedRows] : baseLive;
 }
+
+/**
+ * Compute deduplicated Trip-Wise Vehicle Count across selected date range & sites.
+ * - Counts every valid IN entry once (including multiple trips on the same day or across sites).
+ * - Deduplicates by movement ID (and fallback composite key) so live/archive/Site A+B never double count.
+ * - Never counts OUT as an extra trip.
+ */
+export function calculateTripWiseVehicleReport(movements = [], options = {}) {
+  const {
+    startDate = '',
+    endDate = '',
+    siteFilter = 'ALL',
+    allowedSites = null,
+    searchQuery = ''
+  } = options || {};
+
+  const allowedSet = Array.isArray(allowedSites) && allowedSites.length > 0
+    ? new Set(allowedSites.map(s => normalizeSiteName(s)))
+    : null;
+  const targetSite = siteFilter && String(siteFilter).toUpperCase() !== 'ALL'
+    ? normalizeSiteName(siteFilter)
+    : 'ALL';
+  const cleanSearch = String(searchQuery || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const seenIds = new Set();
+  const seenFallbackKeys = new Set();
+  const byVehicle = new Map();
+  const siteTotals = {};
+  let grandTotalTrips = 0;
+
+  for (let i = 0; i < (movements || []).length; i++) {
+    const m = movements[i];
+    if (!m || m.is_deleted) continue;
+
+    // Require valid IN/entry timestamp; never count standalone OUT-only rows
+    const rawIn = m.entry_time || m.in_time || (!m.exit_time && !m.out_time ? m.created_at : null);
+    if (!rawIn) continue;
+
+    const rawPlate = (m.plate_number || m.vehicle_number || '').trim();
+    const compact = m.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate)
+      ? m.compact_plate
+      : normalizePlate(rawPlate);
+    if (!compact) continue;
+
+    const site = normalizeSiteName(m.location);
+    if (allowedSet && !allowedSet.has(site)) continue;
+    if (targetSite !== 'ALL' && site !== targetSite) continue;
+
+    const istDate = m._istDate || getISTDateString(rawIn);
+    if (!istDate) continue;
+    if (startDate && istDate < startDate) continue;
+    if (endDate && istDate > endDate) continue;
+
+    if (m.id) {
+      if (seenIds.has(m.id)) continue;
+      seenIds.add(m.id);
+    } else {
+      const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0
+        ? m._entryMs
+        : Date.parse(rawIn);
+      const fbKey = `${compact}:${site}:${!isNaN(entryMs) ? entryMs : i}`;
+      if (seenFallbackKeys.has(fbKey)) continue;
+      seenFallbackKeys.add(fbKey);
+    }
+
+    grandTotalTrips += 1;
+    siteTotals[site] = (siteTotals[site] || 0) + 1;
+
+    let entry = byVehicle.get(compact);
+    const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0 ? m._entryMs : (Date.parse(rawIn) || 0);
+    if (!entry) {
+      entry = {
+        compact,
+        plateNumber: rawPlate || compact,
+        totalTrips: 0,
+        siteCounts: {},
+        sitesVisited: new Set(),
+        lastSeenMs: entryMs
+      };
+      byVehicle.set(compact, entry);
+    } else if (entryMs >= entry.lastSeenMs && rawPlate) {
+      entry.lastSeenMs = entryMs;
+      entry.plateNumber = rawPlate;
+    }
+
+    entry.totalTrips += 1;
+    entry.sitesVisited.add(site);
+    entry.siteCounts[site] = (entry.siteCounts[site] || 0) + 1;
+  }
+
+  let rows = Array.from(byVehicle.values()).map((item) => {
+    const orderedSites = Array.from(item.sitesVisited).sort();
+    return {
+      compact: item.compact,
+      plateNumber: item.plateNumber,
+      sites: orderedSites,
+      siteDisplay: orderedSites.join(', '),
+      siteCounts: item.siteCounts,
+      totalTrips: item.totalTrips
+    };
+  });
+
+  if (cleanSearch) {
+    rows = rows.filter(r => r.compact.includes(cleanSearch));
+  }
+
+  rows.sort((a, b) => {
+    if (b.totalTrips !== a.totalTrips) return b.totalTrips - a.totalTrips;
+    return a.plateNumber.localeCompare(b.plateNumber);
+  });
+
+  const indexedRows = rows.map((r, idx) => ({
+    sNo: idx + 1,
+    ...r
+  }));
+
+  const filteredTotalTrips = cleanSearch
+    ? indexedRows.reduce((acc, r) => acc + r.totalTrips, 0)
+    : grandTotalTrips;
+
+  return {
+    rows: indexedRows,
+    totalUniqueVehicles: indexedRows.length,
+    grandTotalTrips: filteredTotalTrips,
+    unfilteredUniqueVehicles: byVehicle.size,
+    unfilteredGrandTotalTrips: grandTotalTrips,
+    siteTotals,
+    siteFilter: targetSite,
+    startDate,
+    endDate
+  };
+}
