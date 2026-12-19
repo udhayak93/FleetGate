@@ -10,7 +10,6 @@ import {
   CheckCircle2, 
   AlertTriangle, 
   TrendingUp, 
-  BarChart3, 
   Users, 
   ShieldAlert,
   ChevronRight,
@@ -244,8 +243,8 @@ export const AdminOverview = memo(({
     };
   }, [activeStatsDate, locationFilter, movementsTriggerCount, fetchDateInsideStats]);
 
-  // Single-pass computation for KPI stats, trip distribution, and team performance
-  const { stats, tripDistribution, teamPerformance, overstayVehicles } = useMemo(() => {
+  // Single-pass computation for KPI stats and team performance
+  const { stats, teamPerformance, overstayVehicles } = useMemo(() => {
     let inEntries = 0;
     let outEntries = 0;
     let todayInsideNow = 0;
@@ -331,13 +330,8 @@ export const AdminOverview = memo(({
     const pendingOut = insideNow;
 
     let multiTripVehiclesCount = 0;
-    const dist = { 1: 0, 2: 0, 3: 0, '4+': 0 };
     vehicleTripsMap.forEach((c) => {
       if (c >= 2) multiTripVehiclesCount++;
-      if (c === 1) dist[1]++;
-      else if (c === 2) dist[2]++;
-      else if (c === 3) dist[3]++;
-      else if (c >= 4) dist['4+']++;
     });
 
     const dailyVehiclesCount = vehicleTripsMap.size;
@@ -362,7 +356,6 @@ export const AdminOverview = memo(({
         siteBCount,
         siteCCount
       },
-      tripDistribution: dist,
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
       overstayVehicles: overstay
     };
@@ -739,7 +732,7 @@ export const AdminOverview = memo(({
       </div>
 
       {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
-      {(!hideThroughputTrend || !hideTripFrequency || !hideShiftDuty) && (
+      {(!hideThroughputTrend || !hideShiftDuty) && (
         <div className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
           
           {/* Analytics 1: 7-Day Gate Movement Trend */}
@@ -771,64 +764,12 @@ export const AdminOverview = memo(({
             />
           )}
 
-          {/* Analytics 2: Multi-Trip & Peak Hours Distribution */}
-          {(!hideTripFrequency || !hideShiftDuty) && (
+          {/* Analytics 2: Shift Duty Team Performance */}
+          {!hideShiftDuty && (
             <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs flex flex-col justify-between">
               <div>
-                {!hideTripFrequency && (
-                  <div className="pb-4">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#24324D]">
-                      <div>
-                        <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
-                          <BarChart3 className="w-4 h-4 text-[#B44BC2]" />
-                          <span>Trip Frequency Breakdown</span>
-                        </h3>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          Categorization of vehicles by total trips completed in period.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4">
-                      {[
-                        { bucket: 1, label: '1st Trip', count: tripDistribution[1], color: '#F07835' },
-                        { bucket: 2, label: '2nd Trip', count: tripDistribution[2], color: '#3478E5' },
-                        { bucket: 3, label: '3rd Trip', count: tripDistribution[3], color: '#B44BC2' },
-                        { bucket: '4_PLUS', label: '4+ Trips', count: tripDistribution['4+'], color: '#E65372' }
-                      ].map(t => {
-                        const isSelected = selectedTripFilter === t.bucket;
-                        const pct = stats.dailyVehiclesCount > 0 ? Math.round((t.count / stats.dailyVehiclesCount) * 100) : 0;
-                        return (
-                          <div
-                            key={String(t.bucket)}
-                            onClick={() => {
-                              onSelectTripBucket?.(t.bucket);
-                              onNavigateToMovements?.();
-                            }}
-                            style={{
-                              backgroundColor: `${t.color}14`,
-                              borderColor: isSelected ? t.color : `${t.color}44`
-                            }}
-                            className={`p-3 rounded-xl border text-center transition ${
-                              isSelected ? 'ring-2 shadow-sm' : ''
-                            } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-                          >
-                            <div className="text-[10px] font-black uppercase" style={{ color: t.color }}>{t.label}</div>
-                            <div className="text-2xl font-black font-mono text-[#344054] dark:text-slate-100 mt-1">{t.count}</div>
-                            <div className="w-full h-1.5 rounded-full bg-white/70 dark:bg-[#24324D] mt-2 overflow-hidden">
-                              <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: t.color }} />
-                            </div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 font-mono">{pct}% share</div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
                 {/* Shift Duty Team Breakdown */}
-                {!hideShiftDuty && (
-                  <div className={!hideTripFrequency ? "pt-4 border-t border-slate-100 dark:border-[#24324D]" : ""}>
+                <div>
                     <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center space-x-1.5">
                       <Users className="w-3.5 h-3.5 text-[#6555D9]" />
                       <span>Shift Duty Performance ({filteredMovements.length} trips)</span>
@@ -863,7 +804,6 @@ export const AdminOverview = memo(({
                       })}
                     </div>
                   </div>
-                )}
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#24324D] flex items-center justify-between text-xs">
@@ -1158,88 +1098,6 @@ export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements 
                 </span>
               </div>
             </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-});
-
-export const TripFrequencyBreakdown = memo(({ 
-  movements = [], 
-  onSelectTripBucket, 
-  selectedTripFilter,
-  className = ''
-}) => {
-  const tripDistribution = useMemo(() => {
-    const counts = { 1: 0, 2: 0, 3: 0, '4+': 0 };
-    const plateCounts = {};
-    movements.forEach(m => {
-      const p = getFastCompactPlate(m);
-      if (p) plateCounts[p] = (plateCounts[p] || 0) + 1;
-    });
-
-    Object.values(plateCounts).forEach(c => {
-      if (c === 1) counts[1]++;
-      else if (c === 2) counts[2]++;
-      else if (c === 3) counts[3]++;
-      else if (c >= 4) counts['4+']++;
-    });
-
-    return counts;
-  }, [movements]);
-
-  const totalVehiclesDist = tripDistribution[1] + tripDistribution[2] + tripDistribution[3] + tripDistribution['4+'];
-
-  return (
-    <div className={`bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-5 shadow-xs ${className}`}>
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#24324D]">
-        <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100 flex items-center space-x-2">
-            <BarChart3 className="w-4 h-4 text-[#B44BC2]" />
-            <span>Trip Frequency Breakdown</span>
-          </h3>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Categorization of vehicles by total trips completed.
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
-        {[
-          { bucket: 1, label: '1st Trip', count: tripDistribution[1], color: '#F07835', grad: 'linear-gradient(135deg, rgba(240,120,53,0.22) 0%, rgba(240,120,53,0.06) 100%)' },
-          { bucket: 2, label: '2nd Trip', count: tripDistribution[2], color: '#3478E5', grad: 'linear-gradient(135deg, rgba(52,120,229,0.22) 0%, rgba(52,120,229,0.06) 100%)' },
-          { bucket: 3, label: '3rd Trip', count: tripDistribution[3], color: '#B44BC2', grad: 'linear-gradient(135deg, rgba(180,75,194,0.22) 0%, rgba(180,75,194,0.06) 100%)' },
-          { bucket: '4_PLUS', label: '4+ Trips', count: tripDistribution['4+'], color: '#E65372', grad: 'linear-gradient(135deg, rgba(230,83,114,0.22) 0%, rgba(230,83,114,0.06) 100%)' }
-        ].map(t => {
-          const isSelected = selectedTripFilter === t.bucket;
-          const pct = totalVehiclesDist > 0 ? Math.round((t.count / totalVehiclesDist) * 100) : 0;
-          return (
-            <div
-              key={String(t.bucket)}
-              onClick={() => onSelectTripBucket?.(isSelected ? 'ALL' : t.bucket)}
-              style={{
-                background: t.grad,
-                borderColor: isSelected ? t.color : `${t.color}66`,
-                boxShadow: isSelected ? `0 8px 20px -6px ${t.color}55` : undefined
-              }}
-              className={`relative overflow-hidden p-3.5 rounded-2xl border text-center transition-all ${
-                isSelected ? 'ring-2 scale-[1.02]' : ''
-              } ${onSelectTripBucket ? 'cursor-pointer hover:scale-[1.03] hover:shadow-md' : ''}`}
-            >
-              <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: t.color }} />
-              <div
-                className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-2xs"
-                style={{ backgroundColor: t.color }}
-              >
-                {t.label}
-              </div>
-              <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1.5">{t.count}</div>
-              <div className="w-full h-2 rounded-full bg-slate-200/80 dark:bg-[#0B1120]/70 mt-2 overflow-hidden">
-                <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(pct, t.count > 0 ? 6 : 0)}%`, backgroundColor: t.color }} />
-              </div>
-              <div className="text-[10px] font-bold font-mono mt-1" style={{ color: t.color }}>{pct}% share</div>
-            </div>
           );
         })}
       </div>

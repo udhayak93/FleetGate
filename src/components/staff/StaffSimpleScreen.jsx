@@ -26,7 +26,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
-import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
+import { AdminOverview, ThroughputTrend7Days, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
@@ -1515,11 +1515,6 @@ export const StaffSimpleScreen = () => {
     }
   }, [todayIST, yesterdayIST]);
 
-  const handleSideTripBucket = useCallback((bucket) => {
-    setSelectedTripFilter(bucket);
-    setActiveFilter('ALL');
-  }, []);
-
   const handleSideTeamSelect = useCallback((team) => {
     setTeamFilter(team);
     setActiveFilter('ALL');
@@ -2926,13 +2921,8 @@ export const StaffSimpleScreen = () => {
           )}
           </div>
 
-          {/* RIGHT: Trip Frequency Breakdown, 7-Day Throughput Trend & Shift Duty Performance */}
+          {/* RIGHT: 7-Day Throughput Trend & Shift Duty Performance */}
           <div className="min-w-0 lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
-            <TripFrequencyBreakdown 
-              movements={staffDayMovements} 
-              onSelectTripBucket={handleSideTripBucket}
-              selectedTripFilter={selectedTripFilter}
-            />
             <ThroughputTrend7Days
               movements={siteMovements}
               historicalMovements={siteAllHistoricalMovements}

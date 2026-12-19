@@ -12,7 +12,6 @@ import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSec
 import {
   AdminOverview,
   ThroughputTrend7Days,
-  TripFrequencyBreakdown,
   ShiftDutyPerformance,
   isMovementPendingOut
 } from '../admin/AdminOverview';
@@ -871,11 +870,6 @@ export const UserReadOnlyScreen = () => {
           </div>
 
           <div className="min-w-0 lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
-            <TripFrequencyBreakdown
-              movements={dayMovements}
-              onSelectTripBucket={(b) => { setSelectedTripFilter(b); setActiveFilter('ALL'); }}
-              selectedTripFilter={selectedTripFilter}
-            />
             <ThroughputTrend7Days
               movements={siteMovements}
               historicalMovements={siteAllHistoricalMovements}
