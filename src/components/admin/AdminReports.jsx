@@ -1,9 +1,10 @@
 // src/components/admin/AdminReports.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { generateAdminCustomReportPDF } from '../../utils/adminPdfExport';
 import { logAuditEvent } from '../../utils/auditLogger';
+import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 import { 
   FileSpreadsheet, 
   Download, 
@@ -197,11 +198,16 @@ export const AdminReports = ({
     return reportMovements.slice(start, start + pageSize);
   }, [reportMovements, currentPage, pageSize]);
 
+  const reportsRootRef = useRef(null);
+  const previewTableRef = useRef(null);
+  useDashboardMotion(reportsRootRef, []);
+  useViewTransition(previewTableRef, `${rangePreset}_${teamFilter}_${customStartDate}_${customEndDate}`);
+
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div ref={reportsRootRef} className="space-y-6">
       
       {/* ── TOP HEADER & ACTIONS ── */}
-      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div data-gsap-enter className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center space-x-2">
             <FileSpreadsheet className="w-5 h-5 text-[#6555D9]" />
@@ -215,6 +221,7 @@ export const AdminReports = ({
         <div className="flex items-center space-x-2 self-start lg:self-auto">
           <button
             type="button"
+            data-gsap-btn
             onClick={handleExportCSV}
             className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#3478E5] hover:bg-[#2968CC] text-white rounded-xl font-bold text-xs shadow-sm transition cursor-pointer"
           >
@@ -224,6 +231,7 @@ export const AdminReports = ({
 
           <button
             type="button"
+            data-gsap-btn
             onClick={handleExportPDF}
             className="flex items-center space-x-1.5 px-4 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl font-black text-xs shadow-md shadow-[#F07835]/20 transition cursor-pointer"
           >
@@ -291,41 +299,41 @@ export const AdminReports = ({
 
       {/* ── REPORT SUMMARY METRICS CARDS ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#6555D9]/10 via-white to-white dark:from-[#6555D9]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#6555D9]/25 dark:border-[#6555D9]/35 shadow-xs">
+        <div data-gsap-kpi data-gsap-card className="p-4 rounded-2xl bg-gradient-to-br from-[#6555D9]/10 via-white to-white dark:from-[#6555D9]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#6555D9]/25 dark:border-[#6555D9]/35 shadow-xs">
           <div className="text-[10px] uppercase font-black text-[#6555D9] dark:text-[#A599FF]">Unique Vehicles</div>
           <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            {reportStats.uniqueVehicles}
+            <AnimatedNumber value={reportStats.uniqueVehicles} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Distinct lorries in period</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#3478E5]/10 via-white to-white dark:from-[#3478E5]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#3478E5]/25 dark:border-[#3478E5]/35 shadow-xs">
+        <div data-gsap-kpi data-gsap-card className="p-4 rounded-2xl bg-gradient-to-br from-[#3478E5]/10 via-white to-white dark:from-[#3478E5]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#3478E5]/25 dark:border-[#3478E5]/35 shadow-xs">
           <div className="text-[10px] uppercase font-black text-[#235FC2] dark:text-[#7AB0FF]">Total Trips</div>
           <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            {reportStats.totalTrips}
+            <AnimatedNumber value={reportStats.totalTrips} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Total gate transits</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#B44BC2]/10 via-white to-white dark:from-[#B44BC2]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#B44BC2]/25 dark:border-[#B44BC2]/35 shadow-xs">
+        <div data-gsap-kpi data-gsap-card className="p-4 rounded-2xl bg-gradient-to-br from-[#B44BC2]/10 via-white to-white dark:from-[#B44BC2]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#B44BC2]/25 dark:border-[#B44BC2]/35 shadow-xs">
           <div className="text-[10px] uppercase font-black text-[#9636A3] dark:text-[#DC84E8]">2+ Trips Vehicles</div>
           <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            {reportStats.multiTripVehicles}
+            <AnimatedNumber value={reportStats.multiTripVehicles} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">High frequency carriers</div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-[#35A66F]/10 via-white to-white dark:from-[#35A66F]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#35A66F]/25 dark:border-[#35A66F]/35 shadow-xs">
+        <div data-gsap-kpi data-gsap-card className="p-4 rounded-2xl bg-gradient-to-br from-[#35A66F]/10 via-white to-white dark:from-[#35A66F]/18 dark:via-[#131C31] dark:to-[#131C31] border border-[#35A66F]/25 dark:border-[#35A66F]/35 shadow-xs">
           <div className="text-[10px] uppercase font-black text-[#227D51] dark:text-[#5EE0A0]">Completed Visits</div>
           <div className="text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">
-            {reportStats.completedVisits}
+            <AnimatedNumber value={reportStats.completedVisits} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">Full round-trip closures</div>
         </div>
       </div>
 
       {/* ── PREVIEW TABLE ── */}
-      <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
+      <div ref={previewTableRef} data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
         <div className="p-3.5 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] flex items-center justify-between">
           <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300">
             Report Data Preview ({reportMovements.length} Records) — {rangeDisplayStr}

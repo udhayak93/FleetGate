@@ -1,9 +1,10 @@
 // src/components/admin/AdminDashboard.jsx
-import React, { useState, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useRef, Suspense, lazy } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
 import { AdminHeader, AdminSidebar } from './AdminHeader';
 import { AdminOverview } from './AdminOverview';
+import { useViewTransition } from '../../utils/gsapMotion';
 
 // Code-split tabs and heavy drawers for lightning-fast initial load
 const AdminMovements = lazy(() => import('./AdminMovements').then(m => ({ default: m.AdminMovements })));
@@ -112,6 +113,8 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   // Modal / Drawer Selection States
   const [selectedGatePassMovement, setSelectedGatePassMovement] = useState(null);
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
+  const tabContentRef = useRef(null);
+  useViewTransition(tabContentRef, `${activeTab}_${locationFilter}`);
 
   return (
     <div className={`min-h-screen flex font-sans transition-colors ${
@@ -160,7 +163,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
         />
 
         {/* ── MAIN TABBED WORKSPACE ── */}
-        <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+        <main ref={tabContentRef} className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
         <Suspense fallback={<TabLoadingFallback />}>
           {/* TAB 1: EXECUTIVE OVERVIEW & ANALYTICS */}
           {!isDeleteOnlyTempAdmin && activeTab === 'overview' && (

@@ -1,6 +1,7 @@
 // src/components/auth/StaffLoginView.jsx
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useDashboardMotion } from '../../utils/gsapMotion';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { 
@@ -18,6 +19,8 @@ import {
 
 export const StaffLoginView = () => {
   const { login, authNotice, clearAuthNotice } = useAuth();
+  const pageRef = useRef(null);
+  useDashboardMotion(pageRef, []);
 
   const [emailOrId, setEmailOrId] = useState(() => {
     try {
@@ -63,13 +66,13 @@ export const StaffLoginView = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
+    <div ref={pageRef} className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
       
       {/* Ambient background glow */}
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-[#6555D9]/15 via-[#3478E5]/10 to-[#12A89A]/10 blur-3xl pointer-events-none rounded-full" />
 
       {/* Top Navbar */}
-      <div className="w-full max-w-5xl flex items-center justify-between pb-6 relative z-10">
+      <div data-gsap-enter className="w-full max-w-5xl flex items-center justify-between pb-6 relative z-10">
         <div className="flex items-center space-x-3.5">
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6555D9] to-[#3478E5] flex items-center justify-center text-white shadow-lg shadow-[#6555D9]/30 ring-2 ring-[#6555D9]/25">
             <TipperTruckIcon className="w-6 h-6" />
@@ -95,7 +98,7 @@ export const StaffLoginView = () => {
       </div>
 
       {/* Main Login Card */}
-      <div className="w-full max-w-md my-auto animate-fadeIn relative z-10">
+      <div data-gsap-enter className="w-full max-w-md my-auto relative z-10">
         <div className="relative overflow-hidden bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-xl border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6555D9] via-[#3478E5] to-[#12A89A]" />
           
@@ -201,6 +204,7 @@ export const StaffLoginView = () => {
             <button
               type="submit"
               disabled={isSubmitting}
+              data-gsap-btn
               className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#6555D9] to-[#3478E5] hover:opacity-95 active:scale-[0.99] text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-[#6555D9]/25 transition cursor-pointer flex items-center justify-center space-x-2 disabled:opacity-50"
             >
               <span>{isSubmitting ? 'Authenticating Staff...' : 'Sign In to Gate System'}</span>

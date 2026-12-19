@@ -155,3 +155,13 @@ html.dark input[type="date"]::-webkit-calendar-picker-indicator {
   background-size: 200% 100%;
   animation: prism-progress-sweep 4s linear infinite;
 }
+
+/* Respect accessibility reduced-motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

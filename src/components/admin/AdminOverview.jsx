@@ -19,6 +19,7 @@ import {
 import { formatISTDisplayDate, getISTDateString, normalizeSiteName, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { compareTeamEntries } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
+import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 
 const HourlyLorryComparison = lazy(() => import('./HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 
@@ -365,11 +366,16 @@ export const AdminOverview = memo(({
     isHistoryLoading &&
     dateRangePreset !== 'TODAY';
 
+  const overviewRootRef = useRef(null);
+  const kpiWrapRef = useRef(null);
+  useDashboardMotion(overviewRootRef, []);
+  useViewTransition(kpiWrapRef, `${dateRangePreset}_${particularDate}_${locationFilter}`);
+
   return (
-    <div className="space-y-6 animate-fadeIn">
+    <div ref={overviewRootRef} className="space-y-6">
       
       {/* ── TOP CONTROLS & FILTER BAR ── */}
-      <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div data-gsap-enter className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-black text-[#344054] dark:text-slate-100 flex items-center space-x-2 flex-wrap gap-y-1">
             <span>Executive Operations Dashboard</span>
@@ -487,10 +493,12 @@ export const AdminOverview = memo(({
       )}
 
       {/* ── 6 PRISM SPECTRUM EXECUTIVE KPI CARDS ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+      <div ref={kpiWrapRef} className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
 
         {/* KPI 1: TOTAL VEHICLES — Royal Violet (#6555D9) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
@@ -507,7 +515,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.dailyVehiclesCount}
+            <AnimatedNumber value={stats.dailyVehiclesCount} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Unique count</span>
@@ -533,6 +541,8 @@ export const AdminOverview = memo(({
 
         {/* KPI 2: INSIDE NOW — Teal (#12A89A) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
@@ -553,7 +563,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.insideNow}
+            <AnimatedNumber value={stats.insideNow} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Awaiting exit</span>
@@ -565,6 +575,8 @@ export const AdminOverview = memo(({
 
         {/* KPI 3: COMPLETED TRIPS — Emerald (#35A66F) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('COMPLETED');
             onNavigateToMovements?.();
@@ -585,7 +597,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.completedVisits}
+            <AnimatedNumber value={stats.completedVisits} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Cleared OUT</span>
@@ -595,6 +607,8 @@ export const AdminOverview = memo(({
 
         {/* KPI 4: PENDING OUT — Golden Yellow (#D7A52E) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('INSIDE');
             onNavigateToMovements?.();
@@ -611,7 +625,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.pendingOut}
+            <AnimatedNumber value={stats.pendingOut} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Open movements</span>
@@ -621,6 +635,8 @@ export const AdminOverview = memo(({
 
         {/* KPI 5: TOTAL TRIPS — Royal Blue (#3478E5) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('ALL');
             onNavigateToMovements?.();
@@ -637,7 +653,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.todayTrips}
+            <AnimatedNumber value={stats.todayTrips} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Gate arrivals (IN)</span>
@@ -647,6 +663,8 @@ export const AdminOverview = memo(({
 
         {/* KPI 6: SITE-WISE ACTIVITY — Rose Pink (#E65372) */}
         <div
+          data-gsap-kpi
+          data-gsap-card
           onClick={() => {
             onSelectFilter?.('MULTI_TRIP');
             onNavigateToMovements?.();
@@ -667,7 +685,7 @@ export const AdminOverview = memo(({
             </span>
           </div>
           <div className="text-xl sm:text-2xl font-black font-mono text-[#344054] dark:text-slate-100">
-            {stats.siteACount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteBCount} <span className="text-xs font-normal text-slate-400">/</span> {stats.siteCCount}
+            <AnimatedNumber value={stats.siteACount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteBCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteCCount} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Site A · Site B · Site C</span>
@@ -678,7 +696,7 @@ export const AdminOverview = memo(({
       </div>
 
       {/* ── RECONCILED TOTAL TRIP PROGRESS BAR (Completed + Pending = Total) ── */}
-      <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+      <div data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-[#344054] dark:text-slate-100">
@@ -733,7 +751,7 @@ export const AdminOverview = memo(({
 
       {/* ── DAILY, WEEKLY, MONTHLY ANALYTICS ── */}
       {(!hideThroughputTrend || !hideShiftDuty) && (
-        <div className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
+        <div data-gsap-reveal className={hideThroughputTrend ? "w-full" : "grid grid-cols-1 lg:grid-cols-2 gap-5"}>
           
           {/* Analytics 1: 7-Day Gate Movement Trend */}
           {!hideThroughputTrend && (
@@ -825,9 +843,11 @@ export const AdminOverview = memo(({
 
       {/* ── HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART) ── */}
       {!hideHourlyComparison && (
-        <Suspense fallback={null}>
-          <HourlyLorryComparison movements={overviewHistoricalMovements} />
-        </Suspense>
+        <div data-gsap-reveal>
+          <Suspense fallback={null}>
+            <HourlyLorryComparison movements={overviewHistoricalMovements} />
+          </Suspense>
+        </div>
       )}
 
     </div>

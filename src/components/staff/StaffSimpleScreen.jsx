@@ -29,6 +29,7 @@ import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSec
 import { AdminOverview, ThroughputTrend7Days, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
@@ -567,6 +568,8 @@ export const StaffSimpleScreen = () => {
   const [exitingMovementId, setExitingMovementId] = useState(null);
   const submittingInRef = useRef(false);
   const submittingOutRef = useRef(false);
+  const staffMainRef = useRef(null);
+  const staffRecordsCardRef = useRef(null);
   const [errorMsg, setErrorMsg] = useState(null);
   const [lastSavedInTime, setLastSavedInTime] = useState(null);
   const [lastSavedOutTime, setLastSavedOutTime] = useState(null);
@@ -578,6 +581,8 @@ export const StaffSimpleScreen = () => {
     const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
     return () => clearTimeout(t);
   }, [searchQuery]);
+  useDashboardMotion(staffMainRef, []);
+  useViewTransition(staffRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}`);
 
   // Inline Duty Team Editor State in Lorry Records
   const [editingTeamMovId, setEditingTeamMovId] = useState(null);
@@ -1818,10 +1823,10 @@ export const StaffSimpleScreen = () => {
       </header>
 
       {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
+      <main ref={staffMainRef} className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
 
         {/* Real-Time Shared Cloud Sync Status Bar */}
-        <div className="bg-white/95 dark:bg-[#131C31]/95 glass-surface border border-slate-200/80 dark:border-[#24324D] rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
+        <div data-gsap-enter className="bg-white/95 dark:bg-[#131C31]/95 glass-surface border border-slate-200/80 dark:border-[#24324D] rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between text-slate-700 dark:text-slate-300 shadow-xs">
           <div className="flex items-center space-x-2.5">
             <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-[#35A66F] animate-pulse ring-4 ring-[#35A66F]/20' : syncStatus === 'syncing' ? 'bg-[#D7A52E] animate-spin' : 'bg-[#E34B3F]'}`} />
             <span className="font-semibold text-xs">
@@ -1977,7 +1982,7 @@ export const StaffSimpleScreen = () => {
         </div>
 
         {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
-        <div id="lorry-entry-form" className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
+        <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
             ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
             : isSiteBEntry
@@ -2323,6 +2328,7 @@ export const StaffSimpleScreen = () => {
               {/* Left Button: RECORD IN */}
               <button
                 type="submit"
+                data-gsap-btn
                 disabled={isSubmitting || !isValidPlate || duplicateCheck.isBlocked}
                 className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 ${
                   !isValidPlate || duplicateCheck.isBlocked
@@ -2351,6 +2357,7 @@ export const StaffSimpleScreen = () => {
               {/* Right Button / Section: OUT Section */}
               <button
                 type="button"
+                data-gsap-btn
                 onClick={() => {
                   const activeMov = duplicateCheck.activeMovement || duplicateCheck.movement;
                   if (duplicateCheck.isInside && activeMov && duplicateCheck.canDirectOutHere) {
@@ -2427,7 +2434,7 @@ export const StaffSimpleScreen = () => {
         <div id="lorry-records-section" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           
           {/* LEFT: Today's Lorry Records Table */}
-          <div className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
+          <div ref={staffRecordsCardRef} data-gsap-reveal className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
           <div className="p-4 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] space-y-3">
@@ -2945,14 +2952,16 @@ export const StaffSimpleScreen = () => {
         {/* =========================================================================
             HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
             ========================================================================= */}
-        <Suspense fallback={null}>
-          <HourlyLorryComparison movements={siteAllHistoricalMovements} />
-        </Suspense>
+        <div data-gsap-reveal>
+          <Suspense fallback={null}>
+            <HourlyLorryComparison movements={siteAllHistoricalMovements} />
+          </Suspense>
+        </div>
 
         {/* =========================================================================
             DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
             ========================================================================= */}
-        <div id="staff-daily-reports" className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
+        <div id="staff-daily-reports" data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
           
           {/* Section Header: Title, Date Selector, Prev/Next, and PDF Download Button */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#24324D]">
@@ -3011,6 +3020,7 @@ export const StaffSimpleScreen = () => {
               {/* Download PDF Button */}
               <button
                 type="button"
+                data-gsap-btn
                 onClick={handleDownloadStaffDailyPDF}
                 disabled={isExportingDailyPDF}
                 className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl text-xs font-black shadow-md shadow-[#F07835]/20 hover:shadow-lg transition-all active:scale-95 disabled:opacity-50"

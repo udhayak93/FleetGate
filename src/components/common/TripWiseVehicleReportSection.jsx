@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Download, Calendar, MapPin, Search, Truck, TrendingUp, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { calculateTripWiseVehicleReport, formatISTDisplayDate, getISTDateString } from '../../utils/reportCalculator';
 import { generateTripWiseVehiclePDF } from '../../utils/pdfGenerator';
+import { AnimatedNumber, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 
 /**
  * Reusable Trip-Wise Vehicle Count Report & PDF Download section.
@@ -51,6 +52,8 @@ export const TripWiseVehicleReportSection = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [isExportingPDF, setIsExportingPDF] = useState(false);
+  const sectionRef = useRef(null);
+  const tableWrapRef = useRef(null);
 
   const pageSize = 20;
 
@@ -135,6 +138,9 @@ export const TripWiseVehicleReportSection = ({
     [report.siteTotals]
   );
 
+  useDashboardMotion(sectionRef, []);
+  useViewTransition(tableWrapRef, `${siteFilter}_${rangePreset}_${customStartDate}_${customEndDate}`);
+
   const handleDownloadPDF = async () => {
     if (isExportingPDF) return;
     setIsExportingPDF(true);
@@ -157,7 +163,7 @@ export const TripWiseVehicleReportSection = ({
   };
 
   return (
-    <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+    <div ref={sectionRef} data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
       {/* Header & Download PDF Action */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#24324D]">
         <div>
@@ -178,6 +184,7 @@ export const TripWiseVehicleReportSection = ({
 
         <button
           type="button"
+          data-gsap-btn
           onClick={handleDownloadPDF}
           disabled={isExportingPDF}
           className="inline-flex items-center justify-center space-x-2 px-4 py-2.5 bg-[#F07835] hover:bg-[#DC6624] disabled:opacity-60 text-white rounded-xl text-xs font-black shadow-md shadow-[#F07835]/20 transition cursor-pointer self-start md:self-auto"
@@ -311,25 +318,25 @@ export const TripWiseVehicleReportSection = ({
 
       {/* Grand Totals Summary Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
+        <div data-gsap-card className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
           <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Unique Vehicles
           </div>
           <div className="text-2xl font-black font-mono text-[#6555D9] dark:text-[#A599FF] mt-0.5">
-            {report.totalUniqueVehicles}
+            <AnimatedNumber value={report.totalUniqueVehicles} />
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
+        <div data-gsap-card className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
           <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Grand Total Trips (IN Entries)
           </div>
           <div className="text-2xl font-black font-mono text-[#235FC2] dark:text-[#7AB0FF] mt-0.5">
-            {report.grandTotalTrips}
+            <AnimatedNumber value={report.grandTotalTrips} />
           </div>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
+        <div data-gsap-card className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0F172A] border border-slate-200 dark:border-[#24324D]">
           <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Site Breakdown ({siteLabel})
           </div>
@@ -351,7 +358,7 @@ export const TripWiseVehicleReportSection = ({
       </div>
 
       {/* Vehicle-Wise Table */}
-      <div className="border border-slate-200 dark:border-[#24324D] rounded-xl overflow-hidden">
+      <div ref={tableWrapRef} className="border border-slate-200 dark:border-[#24324D] rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm border-collapse">
             <thead className="bg-slate-100 dark:bg-[#0F172A] text-slate-600 dark:text-slate-300 font-black uppercase text-[11px] tracking-wider border-b border-slate-200 dark:border-[#24324D]">

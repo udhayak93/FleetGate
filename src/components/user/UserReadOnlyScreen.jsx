@@ -18,6 +18,7 @@ import {
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 const AdminVehicleHistoryDrawer = lazy(() => import('../admin/AdminVehicleHistoryDrawer').then(m => ({ default: m.AdminVehicleHistoryDrawer })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
+import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import {
@@ -174,6 +175,10 @@ export const UserReadOnlyScreen = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(40);
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
+  const userMainRef = useRef(null);
+  const userRecordsCardRef = useRef(null);
+  useDashboardMotion(userMainRef, []);
+  useViewTransition(userRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}`);
 
   useEffect(() => {
     setVisibleLimit(40);
@@ -515,9 +520,9 @@ export const UserReadOnlyScreen = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
+      <main ref={userMainRef} className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-5">
         {/* Sync & Read-Only Mode Bar */}
-        <div className="bg-white/95 dark:bg-[#131C31]/95 border border-slate-200/80 dark:border-[#24324D] rounded-2xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs">
+        <div data-gsap-enter className="bg-white/95 dark:bg-[#131C31]/95 border border-slate-200/80 dark:border-[#24324D] rounded-2xl px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs">
           <div className="flex items-center space-x-2.5">
             <span className={`w-2.5 h-2.5 rounded-full ${syncStatus === 'live' ? 'bg-[#35A66F] animate-pulse ring-4 ring-[#35A66F]/20' : syncStatus === 'syncing' ? 'bg-[#D7A52E] animate-spin' : 'bg-[#E34B3F]'}`} />
             <span className="font-semibold text-xs">
@@ -587,7 +592,7 @@ export const UserReadOnlyScreen = () => {
 
         {/* Lorry Records & Side Analytics */}
         <div id="user-lorry-records" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
+          <div ref={userRecordsCardRef} data-gsap-reveal className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs">
             <div className="p-4 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center flex-wrap gap-2">
@@ -893,12 +898,14 @@ export const UserReadOnlyScreen = () => {
         </div>
 
         {/* Hourly Comparison */}
-        <Suspense fallback={null}>
-          <HourlyLorryComparison movements={siteAllHistoricalMovements} />
-        </Suspense>
+        <div data-gsap-reveal>
+          <Suspense fallback={null}>
+            <HourlyLorryComparison movements={siteAllHistoricalMovements} />
+          </Suspense>
+        </div>
 
         {/* Daily Reports & Trip-Wise Vehicle Count (Read-Only) */}
-        <div className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+        <div data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#24324D]">
             <div>
               <div className="flex items-center space-x-2">
@@ -915,6 +922,7 @@ export const UserReadOnlyScreen = () => {
             </div>
             <button
               type="button"
+              data-gsap-btn
               onClick={handleDownloadDailyPDF}
               disabled={isExportingDailyPDF}
               className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl text-xs font-black shadow-md transition-all cursor-pointer disabled:opacity-50 self-start md:self-auto"

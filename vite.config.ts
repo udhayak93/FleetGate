@@ -27,6 +27,9 @@ export default defineConfig({
             if (id.includes('lucide-react')) {
               return 'vendor-icons';
             }
+            if (id.includes('gsap')) {
+              return 'vendor-gsap';
+            }
             if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('dompurify') || id.includes('canvg')) {
               return undefined;
             }
