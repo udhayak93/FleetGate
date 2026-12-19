@@ -332,15 +332,6 @@ export const UserReadOnlyScreen = () => {
     [siteHistoricalMovements, dailyReportDate, tripTiers]
   );
 
-  const selectedTierVehicles = useMemo(() => {
-    if (selectedTripFilter === 'ALL' || !userDailyReport?.vehicleWiseRows) return [];
-    if (selectedTripFilter === 'OVERFLOW') {
-      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
-      return userDailyReport.vehicleWiseRows.filter(v => !configuredTierSet.has(v.total_trips));
-    }
-    return userDailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripFilter);
-  }, [selectedTripFilter, userDailyReport, tripTiers]);
-
   const scrollToLorryRecords = useCallback(() => {
     const el = document.getElementById('user-lorry-records');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1012,25 +1003,6 @@ export const UserReadOnlyScreen = () => {
                 );
               })}
             </div>
-
-            {selectedTripFilter !== 'ALL' && selectedTierVehicles.length > 0 && (
-              <div className="mt-3 p-3 rounded-xl bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">
-                  {typeof selectedTripFilter === 'number' ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip` : 'Filtered'} Vehicles:
-                </span>
-                {selectedTierVehicles.map((v, idx) => (
-                  <button
-                    key={v.plate_number}
-                    type="button"
-                    onClick={() => setSelectedVehicleHistoryPlate(v.plate_number)}
-                    className="px-2 py-0.5 rounded-lg text-xs font-mono font-bold bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] hover:border-[#6555D9] hover:text-[#6555D9] dark:hover:text-[#A599FF] cursor-pointer transition"
-                    title="Click to view vehicle visit history"
-                  >
-                    {idx + 1}. {v.plate_number}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 

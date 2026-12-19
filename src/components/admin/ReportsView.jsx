@@ -160,16 +160,6 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     return calculateDailyReport(combinedHistoricalMovements, selectedDate, tripTiers);
   }, [combinedHistoricalMovements, selectedDate, tripTiers]);
 
-  // Matching vehicles for clicked trip category in Date-Wise Report History
-  const selectedTierVehicles = useMemo(() => {
-    if (!selectedTripTier || !dailyReport?.vehicleWiseRows) return [];
-    if (selectedTripTier === 'OVERFLOW') {
-      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
-      return dailyReport.vehicleWiseRows.filter(v => !configuredTierSet.has(v.total_trips));
-    }
-    return dailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripTier);
-  }, [selectedTripTier, dailyReport]);
-
   // ── Weekly Report Calculations (Monday–Saturday operational week + historical archives) ────
   const activeWeeklyReport = useMemo(() => {
     if (selectedWeekId === 'current') {
@@ -622,62 +612,6 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
           </div>
             );
           })()}
-
-          {/* Inline Filter Banner & Quick Plate Badges */}
-          {selectedTripTier && (
-            <div className="mt-3.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5 animate-fadeIn">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center space-x-2.5">
-                  <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                    <Truck className="w-4 h-4" />
-                  </span>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center space-x-2">
-                      <span>
-                        {typeof selectedTripTier === 'number'
-                          ? `${selectedTripTier}${getTripOrdinal(selectedTripTier)} Trip Vehicles`
-                          : 'Extended Trips Vehicles'} ({selectedTierVehicles.length} {selectedTierVehicles.length === 1 ? 'vehicle' : 'vehicles'})
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
-                        {dailyReport.displayDate}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Audit ledger vehicles that completed this exact trip milestone on {dailyReport.displayDate}.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedTripTier(null)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition self-end sm:self-center"
-                >
-                  Clear Filter (✕)
-                </button>
-              </div>
-
-              {/* Quick Vehicle Plate Badges */}
-              {selectedTierVehicles.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Vehicles:</span>
-                  {selectedTierVehicles.map((v, idx) => (
-                    <span
-                      key={v.plate_number}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
-                    >
-                      <span className="text-[10px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
-                      <span>{v.plate_number}</span>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400 italic pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
-                  No vehicles recorded on this exact trip milestone on {dailyReport.displayDate}.
-                </p>
-              )}
-            </div>
-          )}
         </div>
       </section>
 

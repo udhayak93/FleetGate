@@ -1161,16 +1161,6 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Vehicles matching selected trip filter from staffDailyReport
-  const selectedTierVehicles = useMemo(() => {
-    if (selectedTripFilter === 'ALL' || !staffDailyReport?.vehicleWiseRows) return [];
-    if (selectedTripFilter === 'OVERFLOW') {
-      const configuredTierSet = new Set(tripTiers.map(t => t.tier));
-      return staffDailyReport.vehicleWiseRows.filter(v => !configuredTierSet.has(v.total_trips));
-    }
-    return staffDailyReport.vehicleWiseRows.filter(v => v.total_trips === selectedTripFilter);
-  }, [selectedTripFilter, staffDailyReport]);
-
   // Check strict format: TN + 2 digits + 1-2 letters + 4 digits
   const isValidPlate = isValidLorryNumber(lorryNumber);
   const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -3233,78 +3223,6 @@ export const StaffSimpleScreen = () => {
             </div>
               );
             })()}
-
-            {/* Inline Filtered Vehicles Banner & Quick Chips */}
-            {selectedTripFilter !== 'ALL' && (
-              <div className="mt-3.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5 animate-fadeIn">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="flex items-center space-x-2.5">
-                    <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                      <Truck className="w-4 h-4" />
-                    </span>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center space-x-2">
-                        <span>
-                          {typeof selectedTripFilter === 'number'
-                            ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip Vehicles`
-                            : 'Extended Trips Vehicles'} ({selectedTierVehicles.length} {selectedTierVehicles.length === 1 ? 'vehicle' : 'vehicles'})
-                        </span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
-                          {staffDailyReport.displayDate}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Active filter applied. Click "View in Main Records Table" to inspect full chronological gate movements.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center space-x-2 self-end sm:self-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const el = document.getElementById('lorry-records-section');
-                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-600 transition shadow-xs flex items-center space-x-1"
-                    >
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                      <span>View in Main Table ↑</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedTripFilter('ALL');
-                        setActiveFilter('ALL');
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition"
-                    >
-                      Clear Filter (✕)
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick Vehicle Plate Badges */}
-                {selectedTierVehicles.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">Vehicles:</span>
-                    {selectedTierVehicles.map((v, idx) => (
-                      <span
-                        key={v.plate_number}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 shadow-xs"
-                      >
-                        <span className="text-[10px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
-                        <span>{v.plate_number}</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-slate-400 italic pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
-                    No vehicles found in this category for {staffDailyReport.displayDate}.
-                  </p>
-                )}
-              </div>
-            )}
           </div>
         </div>
 
