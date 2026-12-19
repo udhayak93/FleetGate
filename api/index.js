@@ -38,7 +38,6 @@ import {
   detectMovementUniqueIndexMode,
   ensureDailyGlobalMovementIndexes,
   executeCheckInside,
-  executeTicketLookup,
   executeGlobalVehicleIn,
   executeGlobalVehicleOut,
   executeAdminMovementUpdate,
@@ -1368,25 +1367,6 @@ export default async function handler(req, res) {
         normalizeLocation,
         isLocationAllowedForUser,
         findActiveInsideMovement,
-        serializeDoc
-      });
-      return json(res, result.statusCode, result.payload);
-    }
-
-    // ── Fast Single-Ticket QR Lookup (Zero full-collection scan)
-    const ticketPathMatch = path_.match(/^\/api\/movements\/ticket\/([^/]+)$/);
-    if ((path_ === '/api/movements/lookup' || ticketPathMatch) && method === 'GET') {
-      const rawTicket = ticketPathMatch
-        ? decodeURIComponent(ticketPathMatch[1] || '')
-        : (url.searchParams.get('ticket') || url.searchParams.get('q') || '');
-      const result = await executeTicketLookup({
-        db,
-        movementsCol,
-        authUser,
-        rawTicket,
-        normalizeLocation,
-        isLocationAllowedForUser,
-        isMovementActiveInside,
         serializeDoc
       });
       return json(res, result.statusCode, result.payload);

@@ -1652,42 +1652,6 @@ export const LorryDataProvider = ({ children }) => {
     return { ...fallback, verifiedFromDB: false };
   }, [activeLocation, isConfigured, refreshData, checkLorryInsideStatus, todayIST]);
 
-  // Single-ticket fast lookup for QR scanner (no collection download)
-  const lookupMovementByTicket = useCallback(async (rawTicket, signal = null) => {
-    const cleanTicket = String(rawTicket || '').trim();
-    if (!cleanTicket) {
-      return { success: false, error: 'Ticket Number is required.' };
-    }
-    try {
-      const res = await apiFetch(`/api/movements/lookup?ticket=${encodeURIComponent(cleanTicket)}`, {
-        signal: signal || undefined
-      });
-      if (res.status === 401) {
-        let code = 'UNAUTHORIZED';
-        let message = 'Session expired. Please sign in again.';
-        try {
-          const errJson = await res.json();
-          code = errJson?.code || code;
-          message = errJson?.error || message;
-        } catch {}
-        dispatchAuthExpired(code, message);
-        return { success: false, error: message };
-      }
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
-        return { success: false, error: data?.error || 'Ticket lookup failed.' };
-      }
-      const normMov = data.movement ? normalizeMovementRecord(data.movement) : null;
-      return {
-        ...data,
-        movement: normMov
-      };
-    } catch (err) {
-      if (err?.name === 'AbortError') throw err;
-      return { success: false, error: err?.message || 'Network error verifying ticket.' };
-    }
-  }, []);
-
   // Calculate cross-site trip count today in O(1) for intimating 2nd trip, 3rd trip
   const getLorryTripInfo = useCallback((plateNumber, location = activeLocation) => {
     const compact = normalizeCompactPlate(plateNumber);
@@ -2740,7 +2704,6 @@ export const LorryDataProvider = ({ children }) => {
     recordExit,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,
-    lookupMovementByTicket,
     getLorryTripInfo,
     getMovementTripNumber,
     updateMovement,
@@ -2806,7 +2769,6 @@ export const LorryDataProvider = ({ children }) => {
     fetchDeletedMovements,
     checkLorryInsideStatus,
     verifyLorryInsideStatusInDB,
-    lookupMovementByTicket,
     getLorryTripInfo,
     getMovementTripNumber,
     undoSnapshot,

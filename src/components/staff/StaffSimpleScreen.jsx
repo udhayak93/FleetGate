@@ -18,7 +18,7 @@ import {
   getLast4VehicleSuggestions
 } from '../../utils/vehicleFormatter';
 import { 
-  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, QrCode,
+  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search,
   FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
   Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2, RotateCcw
 } from 'lucide-react';
@@ -27,7 +27,6 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { AdminOverview, ThroughputTrend7Days, TripFrequencyBreakdown, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
-const QrScannerModal = lazy(() => import('../gate/QrScannerModal').then(m => ({ default: m.QrScannerModal })));
 import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
@@ -402,7 +401,6 @@ export const StaffSimpleScreen = () => {
     tripTiers = [],
     checkLorryInsideStatus, 
     verifyLorryInsideStatusInDB,
-    lookupMovementByTicket,
     getLorryTripInfo, 
     getMovementTripNumber: getGlobalMovementTripNumber,
     recordEntry, 
@@ -555,10 +553,9 @@ export const StaffSimpleScreen = () => {
     return orderedTeams.find(t => t.id === selectedTeamId) || resolveDefaultTeamForSite(orderedTeams, activeLocation);
   }, [orderedTeams, selectedTeamId, activeLocation]);
 
-  // Quick OUT Picker & Lazy QR Scanner Modal State
+  // Quick OUT Picker Modal State
   const [isQuickOutPickerOpen, setIsQuickOutPickerOpen] = useState(false);
   const [quickOutSearch, setQuickOutSearch] = useState('');
-  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [exitingMovementId, setExitingMovementId] = useState(null);
@@ -1484,39 +1481,6 @@ export const StaffSimpleScreen = () => {
     return movementTripNumberMap.get(mov.id) || 1;
   }, [getGlobalMovementTripNumber, movementTripNumberMap]);
 
-  const handleQrPopulateVehicle = useCallback((plate) => {
-    const formatted = formatStrictLorryNumber(plate) || String(plate || '').toUpperCase().trim();
-    const stateCode = extractStateFromPlate(formatted);
-    if (stateCode && activeStates.some(s => s.code === stateCode)) {
-      setSelectedState(stateCode);
-    }
-    setAutoMatchedNotice(null);
-    setErrorMsg(null);
-    setLorryNumber(formatted);
-  }, [activeStates]);
-
-  const handleQrRecordOut = useCallback(async (mov, targetLocation) => {
-    if (!mov?.id || !recordExit) {
-      return { success: false, error: 'Missing movement details for exit.' };
-    }
-    const nowExit = new Date();
-    const outSite = targetLocation || (locationScope === 'ALL' ? (mov.location || activeLocation) : activeLocation);
-    const res = await recordExit({
-      movementId: mov.id,
-      plateNumber: mov.plate_number,
-      location: outSite,
-      exitGate: outSite,
-      exitTime: nowExit.toISOString(),
-    });
-    if (res?.success) {
-      const tripNum = getMovementTripNumber ? getMovementTripNumber(mov) : (mov.trip_number || 1);
-      setLastSavedOutTime(`${mov.plate_number} • ${getTripLabel(tripNum)} EXITED at ${format(nowExit, 'hh:mm a')} IST`);
-      setLastSavedInTime(null);
-      setErrorMsg(null);
-    }
-    return res;
-  }, [recordExit, locationScope, activeLocation, getMovementTripNumber]);
-
   // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
   const scrollToLorryRecords = useCallback(() => {
     const el = document.getElementById('lorry-records-section');
@@ -2111,18 +2075,6 @@ export const StaffSimpleScreen = () => {
                     onChange={(e) => handleLorryNumberChange(e.target.value)}
                     className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
                   />
-
-                  {/* Fast QR Scanner Trigger Button inside Vehicle Number Section */}
-                  <button
-                    type="button"
-                    onClick={() => setIsQrScannerOpen(true)}
-                    className="shrink-0 flex items-center space-x-1.5 px-3 sm:px-3.5 bg-slate-100 hover:bg-[#6555D9]/15 dark:bg-[#1B2640] dark:hover:bg-[#24324D] border-l border-slate-200 dark:border-[#24324D] text-[#6555D9] dark:text-[#A599FF] font-black text-xs uppercase tracking-wider transition cursor-pointer"
-                    title="Scan Receipt QR Code"
-                    aria-label="Scan QR"
-                  >
-                    <QrCode className="w-4 h-4 shrink-0" />
-                    <span className="text-[11px] sm:text-xs whitespace-nowrap">Scan QR</span>
-                  </button>
                 </div>
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
@@ -3834,23 +3786,6 @@ export const StaffSimpleScreen = () => {
             </div>
           </div>
         </div>
-      )}
-
-      {/* ================= LAZY MODAL: FAST QR RECEIPT SCANNER ================= */}
-      {isQrScannerOpen && (
-        <Suspense fallback={null}>
-          <QrScannerModal
-            isOpen={isQrScannerOpen}
-            onClose={() => setIsQrScannerOpen(false)}
-            onScanPopulateVehicle={handleQrPopulateVehicle}
-            lookupMovementByTicket={lookupMovementByTicket}
-            onRecordOut={handleQrRecordOut}
-            activeLocation={activeLocation}
-            locationScope={locationScope}
-            allowedSites={allowedSites}
-            isReadOnlyUser={profile?.role === 'user'}
-          />
-        </Suspense>
       )}
 
     </div>
