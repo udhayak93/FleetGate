@@ -8,6 +8,7 @@ import {
   isValidLorryNumber, 
   getTripLabel, 
   getTripBadgeStyle,
+  getTripColorConfig,
   replaceStateInPlate,
   extractStateFromPlate,
   getTripOrdinal,
@@ -1096,6 +1097,17 @@ export const StaffSimpleScreen = () => {
     setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
   };
 
+  // Available recent dates from live operational movements (for empty-state date navigation)
+  const availableDates = useMemo(() => {
+    const set = new Set();
+    for (let i = 0; i < (siteMovements || []).length; i++) {
+      const m = siteMovements[i];
+      const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
+      if (d && d !== selectedRecordsDate) set.add(d);
+    }
+    return Array.from(set).sort().reverse();
+  }, [siteMovements, selectedRecordsDate]);
+
   const handlePrevRecordsDay = () => {
     const base = selectedRecordsDate === 'ALL' ? todayIST : selectedRecordsDate;
     const cur = new Date(base + 'T00:00:00+05:30');
@@ -1390,7 +1402,7 @@ export const StaffSimpleScreen = () => {
       if (!m || m.is_deleted || m.trip_number || m.visit_number) continue;
       const compact = (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) continue;
-      const day = m._istDate || toISTDateStr(m.entry_time || m.in_time || m.created_at) || 'day';
+      const day = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at) || 'day';
       const key = `${compact}:${day}`;
       let arr = byPlateDay.get(key);
       if (!arr) {
