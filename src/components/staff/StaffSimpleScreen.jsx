@@ -254,13 +254,6 @@ const StaffRecordRow = React.memo(({
             >
               Awaiting Verify
             </span>
-          ) : isOutBlockedSameOperator ? (
-            <span
-              className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60"
-              title={`Blocked: OUT Staff cannot perform OUT for vehicles registered through their own IN entry (${mov.plate_number})`}
-            >
-              Self-IN OUT Blocked
-            </span>
           ) : (
             <button
               type="button"
@@ -509,13 +502,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const canUseInSection = Boolean(hasInSection && (isStaff || profile?.role === 'staff' || isAdmin));
   const canPerformOutActions = Boolean(hasOutSection && !isStaffInReadOnly && (isStaff || profile?.role === 'staff' || isAdmin));
   const canViewRecordsSection = Boolean(!isPermitTeamOnly && (canUseInSection || canPerformOutActions));
-  const currentDeviceId = useMemo(() => getClientDeviceId(), []);
-  const isMovementOutBlockedForStaff = useCallback((mov) => {
-    if (!isStaffOutOnly || !mov) return false;
-    if (mov.created_by_staff_mode === 'in') return false;
-    if (mov.created_by_staff_mode === 'out') return true;
-    return Boolean(currentDeviceId && mov.created_device_id && mov.created_device_id === currentDeviceId);
-  }, [isStaffOutOnly, currentDeviceId]);
+  const isMovementOutBlockedForStaff = useCallback(() => false, []);
 
   // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
   const [locationScope, setLocationScope] = useState(activeLocation);
@@ -1729,8 +1716,6 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                   ? 'Staff Dashboard · Section 2: Permit / Team Verification Only'
                   : isStaffInReadOnly
                   ? 'Staff Dashboard · Section 1: Vehicle IN + Read-Only Own IN Records'
-                  : isStaffOutOnly
-                  ? 'Staff Dashboard · Vehicle IN & Vehicle OUT (Self-IN OUT Blocked)'
                   : 'Staff Dashboard · Vehicle IN & Vehicle OUT'}
               </p>
             </div>
@@ -2761,10 +2746,6 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                           <span className="px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
                             Awaiting Verify
                           </span>
-                        ) : isMovementOutBlockedForStaff(mov) ? (
-                          <span className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
-                            Self-IN OUT Blocked
-                          </span>
                         ) : (
                           <button
                             type="button"
@@ -3007,10 +2988,6 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       {!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov) ? (
                         <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
                           Awaiting Verify
-                        </span>
-                      ) : isMovementOutBlockedForStaff(mov) ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
-                          Self-IN OUT Blocked
                         </span>
                       ) : (
                         <button
