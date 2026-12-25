@@ -24,10 +24,9 @@ import {
   normalizeUserRole,
   sanitizeAllowedSites,
   isPermanentAdminUser,
-  isTemporaryAdminExpired,
   serializeStaffDoc,
   signAuthToken,
-  expireTemporaryAdminIfNeeded,
+  normalizePermanentAdminIfAutoExpired,
   authenticateRequest,
   handleCreateTempAdmin,
   handleDeactivateTempAdmin,
@@ -212,6 +211,47 @@ async function ensureDefaultsSeeded(sCol, tCol) {
         })
       );
     }
+
+    // Safely remove legacy 7-day auto-expiry from existing delegated Admin accounts without data loss or duplicates
+    ops.push(
+      sCol.updateMany(
+        {
+          is_temporary_admin: true,
+          $or: [
+            { expired_logged: true },
+            { expired_at: { $ne: null } },
+            { expires_at: { $ne: null } },
+            { duration_hours: { $ne: null } }
+          ]
+        },
+        {
+          $set: {
+            expires_at: null,
+            expired_at: null,
+            expired_logged: false,
+            duration_hours: null,
+            updated_at: new Date()
+          }
+        }
+      ),
+      sCol.updateMany(
+        {
+          is_temporary_admin: true,
+          is_active: false,
+          $or: [{ deactivated_at: null }, { deactivated_at: { $exists: false } }]
+        },
+        {
+          $set: {
+            is_active: true,
+            expires_at: null,
+            expired_at: null,
+            expired_logged: false,
+            duration_hours: null,
+            updated_at: new Date()
+          }
+        }
+      )
+    );
 
     if (ops.length > 0) await Promise.all(ops);
   } catch (_) {}
@@ -922,14 +962,7 @@ export default async function handler(req, res) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
       if (user.is_temporary_admin) {
-        const expired = await expireTemporaryAdminIfNeeded({ db, staffCol, userDoc: user });
-        if (expired) {
-          return json(res, 401, {
-            success: false,
-            code: 'TEMP_ADMIN_EXPIRED',
-            error: 'Temporary Admin access has expired after 168 hours.'
-          });
-        }
+        user = await normalizePermanentAdminIfAutoExpired({ staffCol, userDoc: user });
       }
       if (user.is_active === false) {
         return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
@@ -945,11 +978,11 @@ export default async function handler(req, res) {
       if (user.is_temporary_admin) {
         await recordServerAuditLog(db, {
           timestamp: loginNow,
-          actor: `${user.full_name || user.name || 'Temporary Admin'} (${user.email})`,
+          actor: `${user.full_name || user.name || 'Delete-Only Admin'} (${user.email})`,
           actor_email: user.email,
           action: 'TEMP_ADMIN_LOGIN',
           target: user.email,
-          details: `Temporary Admin signed in${user.must_change_password ? ' (mandatory password change pending)' : ''}. Expires: ${user.expires_at ? new Date(user.expires_at).toISOString() : 'N/A'}.`,
+          details: `Delete-Only Admin signed in (permanent access until manually revoked).`,
           severity: 'info'
         });
       }
@@ -1104,20 +1137,16 @@ export default async function handler(req, res) {
       if (!requirePermanentAdmin()) return;
       const now = new Date();
       const staff = await staffCol.find({}, { projection: { password: 0 } }).sort({ created_at: -1 }).toArray();
-      for (const s of staff) {
-        if (s.is_temporary_admin && s.is_active !== false && isTemporaryAdminExpired(s, now.getTime())) {
-          await expireTemporaryAdminIfNeeded({ db, staffCol, userDoc: s, now });
-          s.is_active = false;
-          s.expired_at = now;
-        }
-      }
+      const normalizedStaff = await Promise.all(
+        staff.map((s) => (s.is_temporary_admin ? normalizePermanentAdminIfAutoExpired({ staffCol, userDoc: s, now }) : s))
+      );
       return json(res, 200, {
         success: true,
-        staff: staff.map(serializeStaffDoc),
+        staff: normalizedStaff.map(serializeStaffDoc),
       });
     }
 
-    // ── Create 7-Day (168-Hour) Temporary Admin (Permanent Admin only)
+    // ── Create Permanent Delete-Only Admin (Full Admin only)
     if (path_ === '/api/staff/temp-admin' && method === 'POST') {
       if (!requirePermanentAdmin()) return;
       const body = await readBody(req);
@@ -1125,7 +1154,7 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
-    // ── Deactivate Temporary Admin (Permanent Admin only)
+    // ── Deactivate Delete-Only Admin (Full Admin only)
     const tempDeactivateMatch = path_.match(/^\/api\/staff\/([^/]+)\/deactivate$/);
     if (tempDeactivateMatch && method === 'POST') {
       if (!requirePermanentAdmin()) return;
@@ -1230,10 +1259,15 @@ export default async function handler(req, res) {
         updateData.password = target.email === 'staff@gmail.com' ? STAFF_GMAIL_PASS : hashPassword(body.password.trim());
       }
       if (body.role) {
-        if (target.is_temporary_admin || target.email === 'staff@gmail.com' || target.email === ADMIN_EMAIL) {
+        if (target.email === 'staff@gmail.com' || target.email === ADMIN_EMAIL) {
           return json(res, 403, { success: false, error: 'Role modification is prohibited for this primary account.' });
         }
-        updateData.role = normalizeUserRole(body.role);
+        const nextRole = normalizeUserRole(body.role);
+        updateData.role = nextRole;
+        if (target.is_temporary_admin && nextRole !== 'admin') {
+          updateData.is_temporary_admin = false;
+          updateData.permissions_scope = nextRole === 'permit' ? 'permit_verification_only' : null;
+        }
       }
       if (body.can_verify_permit !== undefined || body.canVerifyPermit !== undefined) {
         const nextRole = updateData.role || normalizeUserRole(target.role);
@@ -1248,12 +1282,16 @@ export default async function handler(req, res) {
         }
         if (target.is_temporary_admin) {
           if (authUser.is_temporary_admin) {
-            return json(res, 403, { success: false, error: 'Only permanent Admin can activate or deactivate Temporary Admin.' });
+            return json(res, 403, { success: false, error: 'Only a full Admin can activate or deactivate this Admin account.' });
           }
-          if (nextActive && isTemporaryAdminExpired(target)) {
-            return json(res, 409, { success: false, error: 'Temporary Admin has expired after 168 hours and cannot be reactivated or extended.' });
-          }
-          if (!nextActive) {
+          if (nextActive) {
+            updateData.deactivated_at = null;
+            updateData.deactivated_by = null;
+            updateData.expires_at = null;
+            updateData.expired_at = null;
+            updateData.expired_logged = false;
+            updateData.duration_hours = null;
+          } else {
             updateData.deactivated_at = new Date();
             updateData.deactivated_by = authUser.email || authUser.name || 'Admin';
           }

@@ -16,23 +16,11 @@ export const ForcePasswordChangeModal = () => {
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const expiresDisplay = profile?.expires_at
-    ? new Intl.DateTimeFormat('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: true
-      }).format(new Date(profile.expires_at))
-    : null;
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg(null);
     if (!currentPassword.trim() || !newPassword.trim()) {
-      setErrorMsg('Please enter your current temporary password and a new password.');
+      setErrorMsg('Please enter your current password and a new password.');
       return;
     }
     if (newPassword.trim().length < 6) {
@@ -72,7 +60,7 @@ export const ForcePasswordChangeModal = () => {
                 FLEET<span className="text-[#6555D9] dark:text-[#A599FF]">GATE</span>
               </div>
               <div className="text-[10px] font-bold text-[#D7A52E] uppercase tracking-wider">
-                Temporary Admin · First Login
+                Admin Account · First Login
               </div>
             </div>
           </div>
@@ -94,13 +82,8 @@ export const ForcePasswordChangeModal = () => {
               Password Change Required Before Access
             </p>
             <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Signed in as <span className="font-mono font-bold">{profile?.email}</span>. You must replace the initial password (<code className="font-mono font-bold">admin@123</code>) to activate your 168-hour Temporary Admin session.
+              Signed in as <span className="font-mono font-bold">{profile?.email}</span>. You must replace the initial password (<code className="font-mono font-bold">admin@123</code>) to activate your permanent Admin session.
             </p>
-            {expiresDisplay && (
-              <p className="text-[10px] font-mono font-bold text-[#A87D16] dark:text-[#F4CB62]">
-                Access expires (IST): {expiresDisplay}
-              </p>
-            )}
           </div>
         </div>
 

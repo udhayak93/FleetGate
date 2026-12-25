@@ -74,7 +74,7 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener('fleetgate_auth_expired', onExpired);
   }, [expireSession]);
 
-  // Verify active session with backend on load (enforces 168h Temp Admin expiration & live role/site permissions)
+  // Verify active session with backend on load (enforces live role/site permissions and manual revocation)
   useEffect(() => {
     if (!authToken || !profile?.id) return;
     let cancelled = false;
@@ -322,7 +322,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const createTempAdmin = async ({ full_name = 'Temporary Admin', email = 'temp.admin@fleetgate.com' } = {}) => {
+  const createTempAdmin = async ({ full_name = 'Delete-Only Admin', email = 'temp.admin@fleetgate.com' } = {}) => {
     try {
       const res = await apiFetch('/api/staff/temp-admin', {
         method: 'POST',
@@ -342,7 +342,7 @@ export const AuthProvider = ({ children }) => {
         }
         return { success: true, member: data.member };
       }
-      return { success: false, error: data.error || 'Failed to create Temporary Admin' };
+      return { success: false, error: data.error || 'Failed to create Admin account' };
     } catch (err) {
       return { success: false, error: err.message };
     }
@@ -368,7 +368,7 @@ export const AuthProvider = ({ children }) => {
         }
         return { success: true, member: data.member };
       }
-      return { success: false, error: data.error || 'Failed to deactivate Temporary Admin' };
+      return { success: false, error: data.error || 'Failed to deactivate Admin account' };
     } catch (err) {
       return { success: false, error: err.message };
     }
@@ -382,9 +382,9 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify({ currentPassword, newPassword })
       });
       const data = await res.json();
-      if (res.status === 401 && data?.code === 'TEMP_ADMIN_EXPIRED') {
-        expireSession(data.error);
-        return { success: false, error: data.error };
+      if (res.status === 401) {
+        expireSession(data?.error || 'Session expired. Please sign in again.');
+        return { success: false, error: data?.error || 'Session expired.' };
       }
       if (res.ok && data.success && data.user) {
         const updatedUser = {

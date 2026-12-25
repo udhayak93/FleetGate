@@ -26,31 +26,6 @@ import {
   ShieldAlert
 } from 'lucide-react';
 
-function formatTempExpiryIST(iso) {
-  if (!iso) return '-';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '-';
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  }).format(d);
-}
-
-function getTempRemainingLabel(iso) {
-  if (!iso) return '';
-  const diffMs = new Date(iso).getTime() - Date.now();
-  if (isNaN(diffMs) || diffMs <= 0) return 'Expired';
-  const totalHrs = Math.floor(diffMs / 3600000);
-  const days = Math.floor(totalHrs / 24);
-  const hrs = totalHrs % 24;
-  return days > 0 ? `${days}d ${hrs}h left` : `${Math.max(1, hrs)}h left`;
-}
-
 export const AdminStaffTeams = ({
   teams = [],
   siteLocations = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E'],
@@ -108,10 +83,10 @@ export const AdminStaffTeams = ({
   });
   const [staffError, setStaffError] = useState(null);
 
-  // Temporary Admin (7 Days / 168 Hours) Modal State
+  // Permanent Delete-Only Admin Modal State
   const [isTempAdminModalOpen, setIsTempAdminModalOpen] = useState(false);
   const [tempAdminForm, setTempAdminForm] = useState({
-    full_name: 'Temporary Admin',
+    full_name: 'Delete-Only Admin',
     email: 'temp.admin@fleetgate.com'
   });
   const [tempAdminError, setTempAdminError] = useState(null);
@@ -355,14 +330,14 @@ export const AdminStaffTeams = ({
     setIsSavingTempAdmin(true);
     try {
       const res = await createTempAdmin({
-        full_name: tempAdminForm.full_name.trim() || 'Temporary Admin',
+        full_name: tempAdminForm.full_name.trim() || 'Delete-Only Admin',
         email: tempAdminForm.email.trim()
       });
       if (res.success) {
         setIsTempAdminModalOpen(false);
-        setActionSuccessMsg(`7-Day Temporary Admin (${tempAdminForm.email.trim()}) created with initial password admin@123.`);
+        setActionSuccessMsg(`Permanent Delete-Only Admin (${tempAdminForm.email.trim()}) created with password admin@123.`);
       } else {
-        setTempAdminError(res.error || 'Failed to create Temporary Admin.');
+        setTempAdminError(res.error || 'Failed to create Admin account.');
       }
     } finally {
       setIsSavingTempAdmin(false);
@@ -371,12 +346,27 @@ export const AdminStaffTeams = ({
 
   const handleDeactivateTempAdmin = async (s) => {
     if (deactivatingTempId) return;
-    if (!confirm(`Deactivate Temporary Admin ${s.full_name} (${s.email}) immediately?`)) return;
+    if (!confirm(`Deactivate Admin ${s.full_name} (${s.email})?`)) return;
     setDeactivatingTempId(s.id);
     try {
       const res = await deactivateTempAdmin(s.id);
       if (res.success) {
-        setActionSuccessMsg(`Temporary Admin ${s.email} deactivated.`);
+        setActionSuccessMsg(`Admin ${s.email} deactivated.`);
+      } else if (res.error) {
+        alert(res.error);
+      }
+    } finally {
+      setDeactivatingTempId(null);
+    }
+  };
+
+  const handleReactivateTempAdmin = async (s) => {
+    if (deactivatingTempId) return;
+    setDeactivatingTempId(s.id);
+    try {
+      const res = await updateStaff(s.id, { is_active: true });
+      if (res.success) {
+        setActionSuccessMsg(`Admin ${s.email} reactivated.`);
       } else if (res.error) {
         alert(res.error);
       }
@@ -465,10 +455,10 @@ export const AdminStaffTeams = ({
                     setIsTempAdminModalOpen(true);
                   }}
                   className="flex items-center space-x-1.5 px-3 py-2 bg-[#6555D9] hover:bg-[#5243C2] text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer"
-                  title="Create 7-day (168h) Temporary Admin with initial password admin@123"
+                  title="Create permanent Delete-Only Admin with password admin@123"
                 >
-                  <Clock className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>7-Day Temp Admin</span>
+                  <Shield className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Delete-Only Admin</span>
                 </button>
               )}
               <button
@@ -622,7 +612,6 @@ export const AdminStaffTeams = ({
                       : (Array.isArray(s.allowed_sites) && s.allowed_sites.length > 0
                           ? s.allowed_sites.join(', ')
                           : (s.assigned_site || 'All Sites'));
-                    const isTempExpired = isTemp && s.expires_at && new Date(s.expires_at).getTime() <= Date.now();
                     return (
                     <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                       <td className="py-3.5 px-4 font-bold text-slate-900 dark:text-white">
@@ -630,7 +619,7 @@ export const AdminStaffTeams = ({
                           <span>{s.full_name}</span>
                           {isTemp && (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF] border border-[#6555D9]/30">
-                              7-Day Temp
+                              Permanent · Delete Only
                             </span>
                           )}
                           {isSelf && (
@@ -639,11 +628,6 @@ export const AdminStaffTeams = ({
                             </span>
                           )}
                         </div>
-                        {isTemp && s.expires_at && (
-                          <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
-                            Expires: {formatTempExpiryIST(s.expires_at)} ({getTempRemainingLabel(s.expires_at)})
-                          </div>
-                        )}
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-mono text-xs">
                         {s.email}
@@ -669,34 +653,38 @@ export const AdminStaffTeams = ({
                       </td>
                       <td className="py-3.5 px-4">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isTempExpired
-                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
-                            : s.is_active !== false
+                          s.is_active !== false
                             ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
                         }`}>
-                          {isTempExpired ? 'Expired (168h)' : s.is_active !== false ? 'Active' : 'Deactivated'}
+                          {s.is_active !== false ? 'Active' : 'Deactivated'}
                         </span>
-                        {isTemp && s.must_change_password && s.is_active !== false && !isTempExpired && (
-                          <div className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-                            Pending 1st-login password change
-                          </div>
-                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end space-x-1.5">
-                          {isTemp && isPermanentAdmin && s.is_active !== false && !isTempExpired && (
+                          {isTemp && isPermanentAdmin && s.is_active !== false && (
                             <button
                               type="button"
                               onClick={() => handleDeactivateTempAdmin(s)}
                               disabled={deactivatingTempId === s.id}
                               className="px-2 py-1 rounded-lg border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
-                              title="Deactivate Temporary Admin"
+                              title="Manually Deactivate Admin"
                             >
                               {deactivatingTempId === s.id ? 'Deactivating...' : 'Deactivate'}
                             </button>
                           )}
-                          {!isTemp && !isProtectedForTempActor && (
+                          {isTemp && isPermanentAdmin && s.is_active === false && (
+                            <button
+                              type="button"
+                              onClick={() => handleReactivateTempAdmin(s)}
+                              disabled={deactivatingTempId === s.id}
+                              className="px-2 py-1 rounded-lg border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-[11px] font-bold transition cursor-pointer disabled:opacity-50"
+                              title="Manually Reactivate Admin"
+                            >
+                              {deactivatingTempId === s.id ? 'Activating...' : 'Activate'}
+                            </button>
+                          )}
+                          {(!isTemp || isPermanentAdmin) && !isProtectedForTempActor && (
                             <button
                               onClick={() => handleOpenEditStaff(s)}
                               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
@@ -982,14 +970,14 @@ export const AdminStaffTeams = ({
         </div>
       )}
 
-      {/* ── CREATE 7-DAY (168-HOUR) TEMPORARY ADMIN MODAL (Permanent Admin Only) ── */}
+      {/* ── CREATE PERMANENT DELETE-ONLY ADMIN MODAL (Full Admin Only) ── */}
       {isTempAdminModalOpen && isPermanentAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fadeIn">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-black flex items-center space-x-2">
-                <Clock className="w-4 h-4 text-[#6555D9]" />
-                <span>Create 7-Day Temporary Admin</span>
+                <Shield className="w-4 h-4 text-[#6555D9]" />
+                <span>Create Delete-Only Admin</span>
               </h3>
               <button onClick={() => setIsTempAdminModalOpen(false)} className="p-1 rounded-lg text-slate-400 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -998,10 +986,10 @@ export const AdminStaffTeams = ({
 
             <div className="mt-3 p-3 rounded-2xl bg-[#6555D9]/10 border border-[#6555D9]/30 text-xs space-y-1">
               <p className="font-bold text-[#5243C2] dark:text-[#A599FF]">
-                Vehicle Delete Only access for exactly 168 hours (7 days) from creation
+                Permanent Vehicle Delete-Only access (active until manually revoked)
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                Fixed password: <code className="font-mono font-black px-1.5 py-0.5 rounded bg-white dark:bg-slate-800">admin@123</code> (no forced password change). Blocks Staff/Users, Teams, Settings, Edits &amp; Reset All.
+                Fixed password: <code className="font-mono font-black px-1.5 py-0.5 rounded bg-white dark:bg-slate-800">admin@123</code> (no expiration). Blocks Staff/Users, Teams, Settings, Edits &amp; Reset All.
               </p>
             </div>
 
@@ -1054,7 +1042,7 @@ export const AdminStaffTeams = ({
                       <span>Creating...</span>
                     </>
                   ) : (
-                    <span>Create Temporary Admin</span>
+                    <span>Create Admin Account</span>
                   )}
                 </button>
               </div>
