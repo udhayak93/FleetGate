@@ -1028,7 +1028,7 @@ export default async function handler(req, res) {
           const staffMode = isInStaffMatch ? 'in' : 'out';
           const authMode = isInStaffMatch ? 'staff_in' : 'staff_out';
           const permissionsScope = isInStaffMatch ? 'staff_in_only' : 'staff_out_only';
-          const allowedSections = [staffMode];
+          const allowedSections = isInStaffMatch ? ['in'] : ['in', 'out'];
 
           const staffLoginSet = { role: 'staff', is_active: true, last_login_at: new Date() };
           if (!dbStaffUser?.password || !String(dbStaffUser.password).startsWith('fg_scrypt$')) {
@@ -1209,7 +1209,7 @@ export default async function handler(req, res) {
       if (authUser.role === 'staff' && !authUser.is_temporary_admin) {
         const allowedSections = authUser.staff_mode === 'in'
           ? ['in']
-          : (authUser.staff_mode === 'out' ? ['out'] : ['in', 'out']);
+          : ['in', 'out'];
         return json(res, 200, {
           success: true,
           authorized: true,

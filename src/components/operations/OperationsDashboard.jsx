@@ -16,7 +16,7 @@ export const OperationsDashboard = () => {
   const { profile, authToken, logout, isStaff, isPermit } = useAuth();
   const staffFallbackSections = profile?.staff_mode === 'in'
     ? ['in']
-    : (profile?.staff_mode === 'out' ? ['out'] : ['in', 'out']);
+    : ['in', 'out'];
   const [accessState, setAccessState] = useState({
     checking: true,
     authorized: isStaff || isPermit,

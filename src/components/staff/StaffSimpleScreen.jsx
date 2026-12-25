@@ -257,9 +257,9 @@ const StaffRecordRow = React.memo(({
           ) : isOutBlockedSameOperator ? (
             <span
               className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60"
-              title={`Blocked: OUT Staff cannot perform OUT for vehicles recorded from the same OUT account or device (${mov.plate_number})`}
+              title={`Blocked: OUT Staff cannot perform OUT for vehicles registered through their own IN entry (${mov.plate_number})`}
             >
-              Same Device Blocked
+              Self-IN OUT Blocked
             </span>
           ) : (
             <button
@@ -496,7 +496,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const hasInSection = Boolean(
     !isPermitTeamOnly && (
       isAdmin ||
-      (Array.isArray(allowedSections) ? allowedSections.includes('in') : !isStaffOutOnly)
+      (Array.isArray(allowedSections) ? allowedSections.includes('in') : true)
     )
   );
   const hasOutSection = Boolean(
@@ -1604,7 +1604,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const handleDirectRecordOut = useCallback(async (movement) => {
     if (!canPerformOutActions || !movement || submittingOutRef.current || submittingInRef.current) return;
     if (isMovementOutBlockedForStaff(movement)) {
-      setErrorMsg(`Blocked: OUT Staff cannot perform OUT for ${movement.plate_number} registered from the same OUT account or device.`);
+      setErrorMsg(`Blocked: OUT Staff cannot perform OUT for ${movement.plate_number} registered through your own IN entry.`);
       return;
     }
     if (!isAdmin && requiresPermitVerification(movement) && !isPermitVerifiedMovement(movement)) {
@@ -1724,7 +1724,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                   : isStaffInReadOnly
                   ? 'Staff Dashboard · Section 1: Vehicle IN + Read-Only Own IN Records'
                   : isStaffOutOnly
-                  ? 'Staff Dashboard · Section 3: Vehicle OUT Operations Only'
+                  ? 'Staff Dashboard · Vehicle IN & Vehicle OUT (Self-IN OUT Blocked)'
                   : 'Staff Dashboard · Vehicle IN & Vehicle OUT'}
               </p>
             </div>
@@ -2757,7 +2757,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                           </span>
                         ) : isMovementOutBlockedForStaff(mov) ? (
                           <span className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
-                            Same Device Blocked
+                            Self-IN OUT Blocked
                           </span>
                         ) : (
                           <button
@@ -3004,7 +3004,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                         </span>
                       ) : isMovementOutBlockedForStaff(mov) ? (
                         <span className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
-                          Same Device Blocked
+                          Self-IN OUT Blocked
                         </span>
                       ) : (
                         <button
