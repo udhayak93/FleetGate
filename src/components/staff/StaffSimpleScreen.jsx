@@ -1506,7 +1506,7 @@ export const StaffSimpleScreen = () => {
           plate: normPlate,
           time: exactFormattedTime,
           tripLabel: getTripLabel(res.movement?.trip_number || intendedTripNumber),
-          isSecondPlusTrip: (res.movement?.trip_number || intendedTripNumber) > 1 || res.movement?.requires_permit_verification === false,
+          isSecondPlusTrip: res.movement?.requires_permit_verification === false,
           requiresPermit: res.movement?.requires_permit_verification !== false,
           remarks: remarks.trim(),
           teamName: activeTeam ? activeTeam.name : 'Team 1'
