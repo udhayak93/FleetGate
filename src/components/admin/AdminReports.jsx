@@ -47,7 +47,7 @@ export const AdminReports = ({
   const pageSize = 20;
 
   // Reactive IST Date Strings synced across midnight rollover
-  const { todayIST, yesterdayIST, siteLocations: ctxSiteLocations = ['Site A', 'Site B', 'Site C'] } = useLorryData();
+  const { todayIST, yesterdayIST, siteLocations: ctxSiteLocations = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E'] } = useLorryData();
   const effectiveSiteLocations = siteLocationsProp || ctxSiteLocations;
   const tripWiseSourceMovements = allHistoricalMovements && allHistoricalMovements.length > 0
     ? allHistoricalMovements

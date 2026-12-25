@@ -3,6 +3,7 @@ import { Download, Calendar, MapPin, Search, Truck, TrendingUp, ChevronLeft, Che
 import { calculateTripWiseVehicleReport, formatISTDisplayDate, getISTDateString } from '../../utils/reportCalculator';
 import { generateTripWiseVehiclePDF } from '../../utils/pdfGenerator';
 import { AnimatedNumber, useDashboardMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
+import { ALL_SITES, getSitePillActiveClass } from '../../utils/siteTheme';
 
 /**
  * Reusable Trip-Wise Vehicle Count Report & PDF Download section.
@@ -14,7 +15,7 @@ export const TripWiseVehicleReportSection = ({
   movements = [],
   todayIST = '',
   yesterdayIST = '',
-  siteLocations = ['Site A', 'Site B', 'Site C'],
+  siteLocations = ALL_SITES,
   allowedSites = null,
   canAccessAllSites = true,
   initialSiteFilter = 'ALL'
@@ -23,7 +24,7 @@ export const TripWiseVehicleReportSection = ({
   const safeYesterday = yesterdayIST || getISTDateString(Date.now() - 86400000);
 
   const permittedSites = useMemo(() => {
-    const base = Array.isArray(siteLocations) && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B', 'Site C'];
+    const base = Array.isArray(siteLocations) && siteLocations.length > 0 ? siteLocations : ALL_SITES;
     if (Array.isArray(allowedSites) && allowedSites.length > 0) {
       const filtered = base.filter(s => allowedSites.includes(s));
       return filtered.length > 0 ? filtered : allowedSites;
@@ -234,11 +235,7 @@ export const TripWiseVehicleReportSection = ({
                 onClick={() => { setSiteFilter(loc); setCurrentPage(1); }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   siteFilter === loc
-                    ? loc === 'Site A'
-                      ? 'bg-[#AB274F] text-white font-black shadow-xs'
-                      : loc === 'Site B'
-                      ? 'bg-[#B44BC2] text-white font-black shadow-xs'
-                      : 'bg-[#059669] text-white font-black shadow-xs'
+                    ? `${getSitePillActiveClass(loc)} font-black`
                     : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#24324D]'
                 }`}
               >

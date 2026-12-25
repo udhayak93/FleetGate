@@ -53,7 +53,7 @@ function getTempRemainingLabel(iso) {
 
 export const AdminStaffTeams = ({
   teams = [],
-  siteLocations = ['Site A', 'Site B', 'Site C'],
+  siteLocations = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E'],
   addTeam,
   updateTeam,
   deleteTeam,
@@ -101,6 +101,7 @@ export const AdminStaffTeams = ({
     email: '',
     password: '',
     role: 'staff',
+    can_verify_permit: false,
     is_active: true,
     all_sites: true,
     allowed_sites: []
@@ -227,6 +228,7 @@ export const AdminStaffTeams = ({
       email: '',
       password: '',
       role: 'staff',
+      can_verify_permit: false,
       is_active: true,
       all_sites: true,
       allowed_sites: []
@@ -245,6 +247,7 @@ export const AdminStaffTeams = ({
       email: s.email || '',
       password: '',
       role: s.role || 'staff',
+      can_verify_permit: Boolean(s.can_verify_permit),
       is_active: s.is_active !== false,
       all_sites: existingSites.length === 0,
       allowed_sites: existingSites
@@ -296,6 +299,7 @@ export const AdminStaffTeams = ({
           full_name: staffForm.full_name.trim(),
           email: staffForm.email.trim(),
           role: staffForm.role,
+          can_verify_permit: staffForm.role === 'staff' ? Boolean(staffForm.can_verify_permit) : (staffForm.role === 'permit' || staffForm.role === 'admin'),
           is_active: staffForm.is_active,
           allowed_sites: resolvedAllowedSites,
           ...(staffForm.password ? { password: staffForm.password } : {})
@@ -309,11 +313,13 @@ export const AdminStaffTeams = ({
           setActionSuccessMsg(`Account ${staffForm.full_name.trim()} updated.`);
         }
       } else {
+        const defaultPwd = staffForm.role === 'permit' ? 'permit@123' : (staffForm.role === 'staff' ? 'Staff@123' : 'User@123');
         res = await addStaff({
           full_name: staffForm.full_name.trim(),
           email: staffForm.email.trim(),
-          password: staffForm.password || 'Staff@12',
+          password: staffForm.password || defaultPwd,
           role: staffForm.role,
+          can_verify_permit: staffForm.role === 'staff' ? Boolean(staffForm.can_verify_permit) : (staffForm.role === 'permit' || staffForm.role === 'admin'),
           is_active: staffForm.is_active,
           allowed_sites: resolvedAllowedSites
         });
@@ -646,12 +652,19 @@ export const AdminStaffTeams = ({
                         <span className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase ${
                           s.role === 'admin'
                             ? 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border border-amber-300'
+                            : s.role === 'permit'
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-300'
                             : s.role === 'user'
                             ? 'bg-[#28A6C5]/15 text-[#1A849E] dark:text-[#63D2EE] border border-[#28A6C5]/35'
                             : 'bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 border border-blue-300'
                         }`}>
-                          {s.role === 'user' ? 'USER (Read-Only)' : s.role}
+                          {s.role === 'user' ? 'USER (Read-Only)' : s.role === 'permit' ? 'PERMIT TEAM' : s.role}
                         </span>
+                        {s.role === 'staff' && s.can_verify_permit && (
+                          <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                            + Permit Verify Authorized
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-700 dark:text-slate-300 font-semibold">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
@@ -856,11 +869,11 @@ export const AdminStaffTeams = ({
 
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                  Password {editingStaff ? '(Leave blank to keep existing)' : ''}
+                  Password {editingStaff ? '(Leave blank to keep existing)' : staffForm.role === 'permit' ? '(Default: permit@123 if blank)' : ''}
                 </label>
                 <input
                   type="password"
-                  placeholder="••••••••"
+                  placeholder={staffForm.role === 'permit' && !editingStaff ? 'permit@123' : '••••••••'}
                   value={staffForm.password}
                   onChange={(e) => setStaffForm({ ...staffForm, password: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
@@ -876,7 +889,8 @@ export const AdminStaffTeams = ({
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
                   >
                     <option value="user">Read-Only User</option>
-                    <option value="staff">Gate Staff</option>
+                    <option value="staff">Operations Staff (IN &amp; OUT)</option>
+                    <option value="permit">Permit Team (Section 2 Only)</option>
                     {isPermanentAdmin && <option value="admin">System Admin</option>}
                   </CustomSelect>
                 </div>
@@ -893,6 +907,20 @@ export const AdminStaffTeams = ({
                   </CustomSelect>
                 </div>
               </div>
+
+              {staffForm.role === 'staff' && (
+                <label className="flex items-center space-x-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(staffForm.can_verify_permit)}
+                    onChange={(e) => setStaffForm(prev => ({ ...prev, can_verify_permit: e.target.checked }))}
+                    className="w-4 h-4 rounded accent-emerald-600"
+                  />
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    Authorize Permit Verification (Section 2 edit/confirm permission)
+                  </span>
+                </label>
+              )}
 
               {staffForm.role !== 'admin' && (
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">

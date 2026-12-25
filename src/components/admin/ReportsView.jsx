@@ -157,7 +157,9 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
   );
 
   const dailyReport = useMemo(() => {
-    return calculateDailyReport(combinedHistoricalMovements, selectedDate, tripTiers);
+    return calculateDailyReport(combinedHistoricalMovements, selectedDate, tripTiers, {
+      aggregateBySite: true
+    });
   }, [combinedHistoricalMovements, selectedDate, tripTiers]);
 
   // ── Weekly Report Calculations (Monday–Saturday operational week + historical archives) ────

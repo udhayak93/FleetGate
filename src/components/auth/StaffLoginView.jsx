@@ -111,7 +111,7 @@ export const StaffLoginView = () => {
               FleetGate Sign In
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              Role-based access for Read-Only Users, Gate Staff & Administrators.
+              Role-based access for Read-Only Users, Gate Staff, Permit Team &amp; Administrators.
             </p>
           </div>
 

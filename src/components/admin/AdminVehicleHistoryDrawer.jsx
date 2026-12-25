@@ -3,6 +3,7 @@ import React, { useMemo, useRef } from 'react';
 import { format } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { useModalMotion } from '../../utils/gsapMotion';
+import { getSiteInlineBadgeClass } from '../../utils/siteTheme';
 import { 
   X, 
   Clock, 
@@ -167,13 +168,21 @@ export const AdminVehicleHistoryDrawer = ({ plateNumber, movements = [], onClose
                   className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-800/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center space-x-2">
+                    <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                       <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-mono">
                         Trip #{v.trip_number || v.visit_number || (vehicleVisits.length - index)}
+                      </span>
+                      <span className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${getSiteInlineBadgeClass(v.location || 'Site A')}`}>
+                        {v.location || 'Site A'}
                       </span>
                       <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {v.team_name || v.team || 'Team 1'}
                       </span>
+                      {(v.permit_status === 'VERIFIED' || v.permit_verified) && (
+                        <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                          Permit Verified
+                        </span>
+                      )}
                       {isInside && (
                         <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-300 animate-pulse">
                           Active Inside

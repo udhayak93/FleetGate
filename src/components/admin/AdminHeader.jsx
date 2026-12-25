@@ -4,6 +4,12 @@ import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import {
+  ALL_SITES,
+  getSiteHeaderClass,
+  getSiteHeaderBadgeClass,
+  getSitePillActiveClass
+} from '../../utils/siteTheme';
+import {
   LayoutDashboard,
   Truck,
   Database,
@@ -251,7 +257,7 @@ export const AdminHeader = React.memo(({
   onOpenStaffView,
   movements = [],
   locationFilter = 'ALL',
-  siteLocations = ['Site A', 'Site B', 'Site C'],
+  siteLocations = ALL_SITES,
   onLocationFilterChange,
   onOpenMobileDrawer,
   isDeleteOnlyTempAdmin = false
@@ -306,15 +312,7 @@ export const AdminHeader = React.memo(({
   }, []);
 
   return (
-    <header className={`sticky top-0 z-30 backdrop-blur-md transition-colors ${
-      locationFilter === 'Site A'
-        ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
-        : locationFilter === 'Site B'
-        ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
-        : locationFilter === 'Site C'
-        ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
-        : 'bg-[#EBF3FF]/95 dark:bg-[#0C1C3A]/95 border-b-2 border-[#2563EB]/60 dark:border-[#3B82F6]/50'
-    }`}>
+    <header className={`sticky top-0 z-30 backdrop-blur-md transition-colors ${getSiteHeaderClass(locationFilter)}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between min-h-16 py-2.5 gap-3">
           {/* Left: Mobile Menu Button + Breadcrumb & Page Title */}
@@ -337,15 +335,7 @@ export const AdminHeader = React.memo(({
                 <h1 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate">
                   {currentMeta.title}
                 </h1>
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${
-                  locationFilter === 'Site A'
-                    ? 'bg-[#AB274F] border-[#8A1C3E]'
-                    : locationFilter === 'Site B'
-                    ? 'bg-[#B44BC2] border-[#9636A3]'
-                    : locationFilter === 'Site C'
-                    ? 'bg-[#059669] border-[#047857]'
-                    : 'bg-[#2563EB] border-[#1D4ED8]'
-                }`}>
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${getSiteHeaderBadgeClass(locationFilter)}`}>
                   {locationFilter === 'ALL' ? 'All Sites' : locationFilter}
                 </span>
                 {activeInsideCount > 0 && (
@@ -376,7 +366,7 @@ export const AdminHeader = React.memo(({
               >
                 {[
                   { id: 'ALL', label: 'All Sites' },
-                  ...(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B', 'Site C']).map(loc => ({
+                  ...(siteLocations && siteLocations.length > 0 ? siteLocations : ALL_SITES).map(loc => ({
                     id: loc,
                     label: loc
                   }))
@@ -389,13 +379,7 @@ export const AdminHeader = React.memo(({
                       onClick={() => onLocationFilterChange(opt.id)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                         isActive
-                          ? opt.id === 'Site A'
-                            ? 'bg-[#AB274F] text-white shadow-xs font-black'
-                            : opt.id === 'Site B'
-                            ? 'bg-[#B44BC2] text-white shadow-xs font-black'
-                            : opt.id === 'Site C'
-                            ? 'bg-[#059669] text-white shadow-xs font-black'
-                            : 'bg-[#2563EB] text-white shadow-xs font-black'
+                          ? `${getSitePillActiveClass(opt.id)} font-black`
                           : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >

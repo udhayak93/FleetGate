@@ -278,10 +278,12 @@ export const AdminOverview = memo(({
       }
     }
 
-    // Date-filtered metrics
+    // Date-filtered metrics across Sites A–E
     let siteACount = 0;
     let siteBCount = 0;
     let siteCCount = 0;
+    let siteDCount = 0;
+    let siteECount = 0;
     let reconciledCompleted = 0;
     let reconciledPending = 0;
     for (let i = 0; i < filteredMovements.length; i++) {
@@ -299,6 +301,8 @@ export const AdminOverview = memo(({
       const locNorm = normalizeSiteName(m.location);
       if (locNorm === 'Site B') siteBCount++;
       else if (locNorm === 'Site C') siteCCount++;
+      else if (locNorm === 'Site D') siteDCount++;
+      else if (locNorm === 'Site E') siteECount++;
       else siteACount++;
 
       const plate = getFastCompactPlate(m);
@@ -355,7 +359,9 @@ export const AdminOverview = memo(({
         completionPct,
         siteACount,
         siteBCount,
-        siteCCount
+        siteCCount,
+        siteDCount,
+        siteECount
       },
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
       overstayVehicles: overstay
@@ -684,11 +690,11 @@ export const AdminOverview = memo(({
               <MapPin className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-xl sm:text-2xl font-black font-mono text-[#344054] dark:text-slate-100">
-            <AnimatedNumber value={stats.siteACount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteBCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteCCount} />
+          <div className="text-lg sm:text-xl font-black font-mono text-[#344054] dark:text-slate-100">
+            <AnimatedNumber value={stats.siteACount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteBCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteCCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteDCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteECount} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>Site A · Site B · Site C</span>
+            <span>Sites A · B · C · D · E</span>
             <span className="text-[#E65372] dark:text-[#FF859E] font-bold font-mono">{stats.multiTripVehiclesCount} Multi</span>
           </div>
         </div>

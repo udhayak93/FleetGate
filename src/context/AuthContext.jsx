@@ -237,14 +237,15 @@ export const AuthProvider = ({ children }) => {
       console.warn('API login error, trying fallback:', apiErr);
     }
 
-    // 2. Direct Admin Master Fallback (admin@gmail.com / Admin@143)
+    // 2. Direct Admin Master Fallback (admin@gmail.com / Staff@2026)
     if (cleanEmail === 'admin@gmail.com') {
-      if (cleanPass === 'Admin@143') {
+      if (cleanPass === 'Staff@2026') {
         const adminUser = {
           id: 'usr_admin_master',
           email: 'admin@gmail.com',
           full_name: 'System Admin',
           role: 'admin',
+          can_verify_permit: true,
           is_active: true
         };
         commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
@@ -254,9 +255,9 @@ export const AuthProvider = ({ children }) => {
       }
     }
 
-    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@12)
+    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@123)
     if (cleanEmail === 'staff@gmail.com') {
-      if (cleanPass === 'Staff@12') {
+      if (cleanPass === 'Staff@123') {
         const staffUser = {
           id: 'usr_staff_gate',
           email: 'staff@gmail.com',
@@ -534,7 +535,11 @@ export const AuthProvider = ({ children }) => {
   const isPermanentAdmin = Boolean(isAdmin && !profile?.is_temporary_admin);
   const mustChangePassword = Boolean(profile?.must_change_password);
   const isStaff = Boolean(profile && profile.role === 'staff');
+  const isPermit = Boolean(profile && profile.role === 'permit');
   const isUser = Boolean(profile && profile.role === 'user');
+  const canVerifyPermit = Boolean(
+    profile && (profile.role === 'permit' || profile.role === 'admin' || (profile.role === 'staff' && profile.can_verify_permit))
+  );
   const userRole = profile?.role || null;
 
   return (
@@ -549,6 +554,8 @@ export const AuthProvider = ({ children }) => {
         isTemporaryAdmin,
         mustChangePassword,
         isStaff,
+        isPermit,
+        canVerifyPermit,
         isUser,
         userRole,
         authNotice,

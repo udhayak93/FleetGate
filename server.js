@@ -46,7 +46,9 @@ import {
   executeGlobalVehicleIn,
   executeGlobalVehicleOut,
   executeAdminMovementUpdate,
-  executeStaffLimitedEdit
+  executeStaffLimitedEdit,
+  executePermitVerification,
+  syncMovementPlateInWeeklySummaries
 } from './lib/movementEntryGuard.js';
 import { executeGetStats } from './lib/movementStats.js';
 import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from './lib/mongoUri.js';
@@ -60,7 +62,8 @@ const MONGODB_URI  = sanitizeMongoUri(process.env.MONGODB_URI);          // set 
 const DB_NAME      = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
 const PORT         = parseInt(process.env.PORT || '5173', 10);
 const ADMIN_EMAIL  = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
-const ADMIN_PASS   = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
+const ADMIN_PASS   = cleanEnvStr(process.env.ADMIN_PASS) || 'Staff@2026';
+const STAFF_GMAIL_PASS = cleanEnvStr(process.env.STAFF_GMAIL_PASS) || 'Staff@123';
 const AUTH_SECRET  = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
 
 if (!MONGODB_URI) {
@@ -173,15 +176,15 @@ async function connectDB() {
         name: 'Gate Security Staff',
         full_name: 'Gate Security Staff',
         email: 'staff@gmail.com',
-        password: 'Staff@12',
+        password: STAFF_GMAIL_PASS,
         role: 'staff',
         is_active: true,
         created_at: new Date(),
       }).then(() => console.log('✅ Staff (staff@gmail.com) account seeded'))
     );
-  } else if (staffGmailExists.password !== 'Staff@12') {
+  } else if (staffGmailExists.password !== STAFF_GMAIL_PASS) {
     seedOps.push(
-      staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: 'Staff@12', role: 'staff' } })
+      staffCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: STAFF_GMAIL_PASS, role: 'staff' } })
         .then(() => console.log('✅ Staff (staff@gmail.com) password updated'))
     );
   }
@@ -346,6 +349,8 @@ function normalizeLocation(val) {
   if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
   if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
+  if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
+  if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
   return trimmed;
 }
 
@@ -864,9 +869,9 @@ async function handleAPI(req, res) {
     const cleanEmail = email?.toLowerCase?.().trim();
     const cleanPass = password?.trim();
 
-    // Strict enforcement for Permanent Admin (admin@gmail.com must use Admin@143)
+    // Strict enforcement for Permanent Admin (admin@gmail.com must use ADMIN_PASS)
     if (cleanEmail === 'admin@gmail.com') {
-      if (cleanPass !== 'Admin@143') {
+      if (cleanPass !== ADMIN_PASS) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
       let user = await staffCol.findOne({ email: cleanEmail });
@@ -879,16 +884,16 @@ async function handleAPI(req, res) {
       }
       await staffCol.updateOne(
         { email: 'admin@gmail.com' },
-        { $set: { password: 'Admin@143', role: 'admin', is_active: true, is_temporary_admin: false, last_login_at: new Date() } }
+        { $set: { password: ADMIN_PASS, role: 'admin', is_active: true, is_temporary_admin: false, last_login_at: new Date() } }
       ).catch(() => {});
       const safeUser = serializeStaffDoc(user);
       const token = signAuthToken(safeUser, AUTH_SECRET);
       return json(res, 200, { success: true, user: safeUser, token });
     }
 
-    // Strict enforcement for Staff (staff@gmail.com must use Staff@12)
+    // Strict enforcement for Operations Staff (staff@gmail.com must use STAFF_GMAIL_PASS)
     if (cleanEmail === 'staff@gmail.com') {
-      if (cleanPass !== 'Staff@12') {
+      if (cleanPass !== STAFF_GMAIL_PASS) {
         return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
       let user = await staffCol.findOne({ email: cleanEmail });
@@ -900,7 +905,7 @@ async function handleAPI(req, res) {
       }
       await staffCol.updateOne(
         { email: 'staff@gmail.com' },
-        { $set: { password: 'Staff@12', role: 'staff', is_active: true, last_login_at: new Date() } }
+        { $set: { password: STAFF_GMAIL_PASS, role: 'staff', is_active: true, last_login_at: new Date() } }
       ).catch(() => {});
       const safeUser = serializeStaffDoc(user);
       const token = signAuthToken(safeUser, AUTH_SECRET);
@@ -1024,6 +1029,23 @@ async function handleAPI(req, res) {
     });
   }
 
+  const isPermitAllowedRoute =
+    (path_ === '/api/auth/verify' && (method === 'GET' || method === 'POST')) ||
+    (path_ === '/api/auth/change-password' && method === 'POST') ||
+    (path_ === '/api/movements' && method === 'GET') ||
+    (path_ === '/api/movements/check-inside' && method === 'GET') ||
+    (path_ === '/api/teams' && method === 'GET') ||
+    (path_ === '/api/states' && method === 'GET') ||
+    (path_.startsWith('/api/movements/') && path_.endsWith('/permit-verify') && (method === 'PATCH' || method === 'PUT'));
+
+  if (authUser.role === 'permit' && !isPermitAllowedRoute) {
+    return json(res, 403, {
+      success: false,
+      code: 'PERMIT_VERIFY_ONLY',
+      error: 'Forbidden: Permit Team accounts can only access Permit / Team Verification.'
+    });
+  }
+
   const isTempAdminVehicleDeleteRoute =
     (path_ === '/api/movements/batch-delete' && method === 'POST') ||
     (path_.startsWith('/api/movements/') && !path_.startsWith('/api/movements/deleted') && method === 'DELETE');
@@ -1085,9 +1107,11 @@ async function handleAPI(req, res) {
     const body = await readBody(req);
     const name = (body.fullName || body.full_name || body.name || '').trim();
     const email = (body.email || '').toLowerCase().trim();
-    const password = (body.password || 'Staff@12').trim();
     const role = normalizeUserRole(body.role);
+    const rawPwd = (body.password || '').trim();
+    const password = rawPwd || (role === 'permit' ? 'permit@123' : (role === 'staff' ? STAFF_GMAIL_PASS : 'User@123'));
     const is_active = body.isActive !== undefined ? Boolean(body.isActive) : (body.is_active !== undefined ? Boolean(body.is_active) : true);
+    const can_verify_permit = role === 'permit' || role === 'admin' ? true : Boolean(body.can_verify_permit ?? body.canVerifyPermit);
     const allowedSites = sanitizeAllowedSites(body.allowed_sites ?? body.allowedSites, body.assigned_site ?? body.assignedSite, normalizeLocation);
 
     if (!name || !email) {
@@ -1111,6 +1135,7 @@ async function handleAPI(req, res) {
       role,
       is_active,
       is_temporary_admin: false,
+      can_verify_permit,
       allowed_sites: allowedSites,
       assigned_site: allowedSites && allowedSites.length === 1 ? allowedSites[0] : null,
       created_by: authUser.name || authUser.email || 'Admin',
@@ -1178,6 +1203,12 @@ async function handleAPI(req, res) {
         return json(res, 403, { success: false, error: 'Role modification is prohibited for this Admin account.' });
       }
       updateData.role = normalizeUserRole(body.role);
+    }
+    if (body.can_verify_permit !== undefined || body.canVerifyPermit !== undefined) {
+      const nextRole = updateData.role || normalizeUserRole(target.role);
+      updateData.can_verify_permit = nextRole === 'permit' || nextRole === 'admin'
+        ? true
+        : Boolean(body.can_verify_permit ?? body.canVerifyPermit);
     }
     if (body.isActive !== undefined || body.is_active !== undefined) {
       const nextActive = body.isActive !== undefined ? Boolean(body.isActive) : Boolean(body.is_active);
@@ -1620,6 +1651,32 @@ async function handleAPI(req, res) {
       isMovementActiveInside,
       findActiveInsideMovement,
       serializeDoc
+    });
+    if (result.statusCode === 200 && result.payload?.movement) {
+      broadcast('movement_update', { type: 'update', movement: result.payload.movement });
+      broadcast('SYNC', { entity: 'movements' });
+    }
+    return json(res, result.statusCode, result.payload);
+  }
+
+  // ── Permit / Team Verification + Atomic Vehicle Number Sync ─────────────────
+  const permitVerifyMatch = path_.match(/^\/api\/movements\/([^/]+)\/permit-verify$/);
+  if (permitVerifyMatch && (method === 'PATCH' || method === 'PUT')) {
+    const id = decodeURIComponent(permitVerifyMatch[1]);
+    const body = await readBody(req);
+    const result = await executePermitVerification({
+      db,
+      movementsCol,
+      id,
+      authUser,
+      body,
+      normalizeVehicle,
+      normalizeLocation,
+      isLocationAllowedForUser,
+      isMovementActiveInside,
+      findActiveInsideMovement,
+      serializeDoc,
+      randomUUID
     });
     if (result.statusCode === 200 && result.payload?.movement) {
       broadcast('movement_update', { type: 'update', movement: result.payload.movement });

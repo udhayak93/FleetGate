@@ -4,6 +4,7 @@ import { useAuth } from './context/AuthContext';
 const StaffLoginView = lazy(() => import('./components/auth/StaffLoginView').then(m => ({ default: m.StaffLoginView })));
 const ForcePasswordChangeModal = lazy(() => import('./components/auth/ForcePasswordChangeModal').then(m => ({ default: m.ForcePasswordChangeModal })));
 const UserReadOnlyScreen = lazy(() => import('./components/user/UserReadOnlyScreen').then(m => ({ default: m.UserReadOnlyScreen })));
+const PermitVerificationScreen = lazy(() => import('./components/permit/PermitVerificationScreen').then(m => ({ default: m.PermitVerificationScreen })));
 const StaffSimpleScreen = lazy(() => import('./components/staff/StaffSimpleScreen').then(m => ({ default: m.StaffSimpleScreen })));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 
@@ -19,7 +20,7 @@ const ScreenFallback = () => (
 );
 
 export const App = () => {
-  const { isAuthenticated, isLoading, isAdmin, isUser, mustChangePassword } = useAuth();
+  const { isAuthenticated, isLoading, isAdmin, isUser, isPermit, mustChangePassword } = useAuth();
   const [adminViewMode, setAdminViewMode] = useState('admin'); // 'admin' | 'staff'
 
   if (isLoading) {
@@ -50,6 +51,15 @@ export const App = () => {
     return (
       <Suspense fallback={<ScreenFallback />}>
         <UserReadOnlyScreen />
+      </Suspense>
+    );
+  }
+
+  // 2b. Authenticated PERMIT TEAM: Directed exclusively to Section 2 — Permit / Team Verification
+  if (isPermit) {
+    return (
+      <Suspense fallback={<ScreenFallback />}>
+        <PermitVerificationScreen />
       </Suspense>
     );
   }

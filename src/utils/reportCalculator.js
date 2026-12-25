@@ -95,34 +95,13 @@ export function normalizePlate(plate) {
 /**
  * Calculate complete daily report from movements for a specific date (YYYY-MM-DD in IST)
  */
-export function calculateDailyReport(movements, selectedDateStr, customTripTiers = null) {
-  if (!selectedDateStr) {
-    selectedDateStr = getISTDateString(new Date());
-  }
-
-  // 1. Filter movements strictly for the selected date in IST (deduplicated against live/archive overlap)
-  const seenDayIds = new Set();
-  const dayMovements = [];
-  for (const m of (movements || [])) {
-    if (!m || m.is_deleted) continue;
-    if (m.id) {
-      if (seenDayIds.has(m.id)) continue;
-      seenDayIds.add(m.id);
-    }
-    const entryDate = getISTDateString(m.entry_time || m.in_time || m.created_at);
-    if (entryDate === selectedDateStr) {
-      dayMovements.push(m);
-    }
-  }
-
-  // 2. Group records by unique normalized vehicle registration number
-  const vehicleMap = {}; // compactPlate -> { plate_number, records: [] }
-
-  dayMovements.forEach(m => {
+function computeVehicleBucketsForSubset(subsetMovements = [], activeTiers = [], configuredTierSet = new Set()) {
+  const vehicleMap = {};
+  for (let i = 0; i < subsetMovements.length; i++) {
+    const m = subsetMovements[i];
     const rawPlate = m.plate_number || m.vehicle_number || '';
     const compact = normalizePlate(rawPlate);
-    if (!compact) return;
-
+    if (!compact) continue;
     if (!vehicleMap[compact]) {
       vehicleMap[compact] = {
         compact,
@@ -131,33 +110,49 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
       };
     }
     vehicleMap[compact].records.push(m);
-  });
+  }
 
-  // 3. Sort each vehicle's movements chronologically & calculate trips
-  const vehicleWiseRows = Object.values(vehicleMap).map(v => {
-    // Sort chronological by entry_time
+  let trips1 = 0;
+  let trips2 = 0;
+  let trips3 = 0;
+  let trips4 = 0;
+  let trips5 = 0;
+  let trips6 = 0;
+  let trips7 = 0;
+  let trips8Plus = 0;
+  let trips5Plus = 0;
+  const tierCounts = {};
+
+  const rows = Object.values(vehicleMap).map(v => {
     v.records.sort((a, b) => {
       const timeA = new Date(a.entry_time || a.in_time || 0).getTime();
       const timeB = new Date(b.entry_time || b.in_time || 0).getTime();
       return timeA - timeB;
     });
-
     const totalTrips = v.records.length;
+    tierCounts[totalTrips] = (tierCounts[totalTrips] || 0) + 1;
+    if (totalTrips === 1) trips1++;
+    else if (totalTrips === 2) trips2++;
+    else if (totalTrips === 3) trips3++;
+    else if (totalTrips === 4) trips4++;
+    else if (totalTrips === 5) trips5++;
+    else if (totalTrips === 6) trips6++;
+    else if (totalTrips === 7) trips7++;
+    if (totalTrips >= 5) trips5Plus++;
+    if (totalTrips > 0 && !configuredTierSet.has(totalTrips)) trips8Plus++;
 
-    // Collect remarks
     const remarksList = v.records
       .map(r => r.remarks || r.entry_notes || r.exit_remarks || r.exit_notes || '')
       .filter(Boolean);
     const combinedRemarks = remarksList.length > 0 ? remarksList[0] : '-';
 
-    // Build trip slots for 1st, 2nd, 3rd, 4th, etc.
     const tripSlots = [];
     v.records.forEach((rec, idx) => {
       const inTime = formatISTTime(rec.entry_time || rec.in_time);
       const isExit = rec.exit_time || rec.out_time;
       const outTime = isExit ? formatISTTime(rec.exit_time || rec.out_time) : 'Pending';
       tripSlots.push({
-        tripNumber: idx + 1,
+        tripNumber: rec.trip_number || rec.visit_number || (idx + 1),
         inTime,
         outTime,
         status: isExit ? 'OUT' : 'IN',
@@ -180,21 +175,42 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     };
   });
 
-  // Sort vehicle rows by plate number alphabetically
-  vehicleWiseRows.sort((a, b) => a.plate_number.localeCompare(b.plate_number));
+  rows.sort((a, b) => a.plate_number.localeCompare(b.plate_number));
 
-  // 4. Calculate STRICT distinct Trip-Wise Vehicle Counts
-  // Every vehicle is counted ONLY ONCE in its final trip category
-  let trips1 = 0; // exactly 1 trip
-  let trips2 = 0; // exactly 2 trips
-  let trips3 = 0; // exactly 3 trips
-  let trips4 = 0; // exactly 4 trips
-  let trips5 = 0; // exactly 5 trips
-  let trips6 = 0; // exactly 6 trips
-  let trips7 = 0; // exactly 7 trips
-  let trips8Plus = 0; // 8 or more trips
-  let trips5Plus = 0; // 5 or more trips (backward compatibility)
-  const tierCounts = {};
+  return {
+    rows,
+    trips1,
+    trips2,
+    trips3,
+    trips4,
+    trips5,
+    trips6,
+    trips7,
+    trips8Plus,
+    trips5Plus,
+    tierCounts
+  };
+}
+
+export function calculateDailyReport(movements, selectedDateStr, customTripTiers = null, options = null) {
+  if (!selectedDateStr) {
+    selectedDateStr = getISTDateString(new Date());
+  }
+
+  // 1. Filter movements strictly for the selected date in IST (deduplicated against live/archive overlap)
+  const seenDayIds = new Set();
+  const dayMovements = [];
+  for (const m of (movements || [])) {
+    if (!m || m.is_deleted) continue;
+    if (m.id) {
+      if (seenDayIds.has(m.id)) continue;
+      seenDayIds.add(m.id);
+    }
+    const entryDate = getISTDateString(m.entry_time || m.in_time || m.created_at);
+    if (entryDate === selectedDateStr) {
+      dayMovements.push(m);
+    }
+  }
 
   const activeTiers = Array.isArray(customTripTiers) && customTripTiers.length > 0
     ? customTripTiers.map(t => typeof t === 'number'
@@ -212,20 +228,59 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     ? Math.max(...activeTiers.map(t => t.tier))
     : 5;
 
-  vehicleWiseRows.forEach(v => {
-    const t = v.total_trips;
-    tierCounts[t] = (tierCounts[t] || 0) + 1;
-    if (t === 1) trips1++;
-    else if (t === 2) trips2++;
-    else if (t === 3) trips3++;
-    else if (t === 4) trips4++;
-    else if (t === 5) trips5++;
-    else if (t === 6) trips6++;
-    else if (t === 7) trips7++;
-    
-    if (t >= 5) trips5Plus++;
-    if (t > 0 && !configuredTierSet.has(t)) trips8Plus++;
-  });
+  // Global vehicle-wise row summary (unique plates across filtered dayMovements)
+  const globalBuckets = computeVehicleBucketsForSubset(dayMovements, activeTiers, configuredTierSet);
+  const vehicleWiseRows = globalBuckets.rows;
+
+  let trips1 = globalBuckets.trips1;
+  let trips2 = globalBuckets.trips2;
+  let trips3 = globalBuckets.trips3;
+  let trips4 = globalBuckets.trips4;
+  let trips5 = globalBuckets.trips5;
+  let trips6 = globalBuckets.trips6;
+  let trips7 = globalBuckets.trips7;
+  let trips8Plus = globalBuckets.trips8Plus;
+  let trips5Plus = globalBuckets.trips5Plus;
+  let tierCounts = globalBuckets.tierCounts;
+
+  // When aggregating All Sites, sum each site's qualified trip-tier buckets across Sites A–E
+  // so Site A (e.g. 69) + Site B (e.g. 88) + C + D + E equals All Sites (e.g. 157).
+  const aggregateBySite = Boolean(options?.aggregateBySite);
+  if (aggregateBySite) {
+    const bySiteMovements = new Map();
+    for (let i = 0; i < dayMovements.length; i++) {
+      const m = dayMovements[i];
+      const siteKey = normalizeSiteName(m.location);
+      if (!bySiteMovements.has(siteKey)) bySiteMovements.set(siteKey, []);
+      bySiteMovements.get(siteKey).push(m);
+    }
+    trips1 = 0;
+    trips2 = 0;
+    trips3 = 0;
+    trips4 = 0;
+    trips5 = 0;
+    trips6 = 0;
+    trips7 = 0;
+    trips8Plus = 0;
+    trips5Plus = 0;
+    tierCounts = {};
+
+    bySiteMovements.forEach((siteList) => {
+      const sRes = computeVehicleBucketsForSubset(siteList, activeTiers, configuredTierSet);
+      trips1 += sRes.trips1;
+      trips2 += sRes.trips2;
+      trips3 += sRes.trips3;
+      trips4 += sRes.trips4;
+      trips5 += sRes.trips5;
+      trips6 += sRes.trips6;
+      trips7 += sRes.trips7;
+      trips8Plus += sRes.trips8Plus;
+      trips5Plus += sRes.trips5Plus;
+      Object.entries(sRes.tierCounts).forEach(([k, v]) => {
+        tierCounts[k] = (tierCounts[k] || 0) + v;
+      });
+    });
+  }
 
   const totalUniqueVehicles = vehicleWiseRows.length;
   const totalTrips = dayMovements.length;
@@ -477,6 +532,8 @@ export function normalizeSiteName(val) {
   if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
   if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
+  if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
+  if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
   return trimmed;
 }
 

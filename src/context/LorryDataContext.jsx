@@ -34,7 +34,7 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
-export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C'];
+export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E'];
 
 export function normalizeSiteLocation(val) {
   const trimmed = String(val || '').trim();
@@ -43,6 +43,8 @@ export function normalizeSiteLocation(val) {
   if (!raw || raw === 'SITEA' || raw === 'LOCATIONA' || raw === 'LOCA' || raw === '1') return 'Site A';
   if (raw === 'SITEB' || raw === 'LOCATIONB' || raw === 'LOCB' || raw === '2') return 'Site B';
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
+  if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
+  if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
   return trimmed;
 }
 
@@ -715,7 +717,7 @@ export const LorryDataProvider = ({ children }) => {
         if (seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
 
         // 1. Fetch archived weekly summaries in background (never blocks initial dashboard)
-        if (fetchWeeklyNow) {
+        if (fetchWeeklyNow && profile?.role !== 'permit') {
           apiFetch('/api/reports/weekly', bgOpts)
             .then(async (resWeekly) => {
               if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current || bgController?.signal?.aborted) return;
@@ -805,15 +807,17 @@ export const LorryDataProvider = ({ children }) => {
           })
           .catch(() => {});
 
-        apiFetch('/api/trip-tiers', fetchOpts)
-          .then(async (resTiers) => {
-            if (!resTiers || !resTiers.ok || seq !== syncRequestSeqRef.current) return;
-            const dTiers = await resTiers.json().catch(() => null);
-            if (dTiers?.success && Array.isArray(dTiers.tripTiers) && dTiers.tripTiers.length > 0) {
-              setTripTiers(prev => (JSON.stringify(prev) === JSON.stringify(dTiers.tripTiers) ? prev : dTiers.tripTiers));
-            }
-          })
-          .catch(() => {});
+        if (profile?.role !== 'permit') {
+          apiFetch('/api/trip-tiers', fetchOpts)
+            .then(async (resTiers) => {
+              if (!resTiers || !resTiers.ok || seq !== syncRequestSeqRef.current) return;
+              const dTiers = await resTiers.json().catch(() => null);
+              if (dTiers?.success && Array.isArray(dTiers.tripTiers) && dTiers.tripTiers.length > 0) {
+                setTripTiers(prev => (JSON.stringify(prev) === JSON.stringify(dTiers.tripTiers) ? prev : dTiers.tripTiers));
+              }
+            })
+            .catch(() => {});
+        }
       }
 
       // ── STAGE 1 COLD LOAD: Fetch active inside + single generous initial slice (covers busy 500-trip days without waterfall) ──
@@ -821,7 +825,7 @@ export const LorryDataProvider = ({ children }) => {
       if (isColdLoad) {
         const STAGE1_INITIAL_LIMIT = 550;
 
-        if (shouldFetchConfig) {
+        if (shouldFetchConfig && profile?.role !== 'permit') {
           apiFetch('/api/reports/weekly', fetchOpts)
             .then(async (resWeekly) => {
               if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
@@ -1098,7 +1102,7 @@ export const LorryDataProvider = ({ children }) => {
                 });
               }
 
-              if (force) {
+              if (force && profile?.role !== 'permit') {
                 apiFetch('/api/reports/weekly', fetchOpts)
                   .then(async (resWeekly) => {
                     if (!resWeekly || !resWeekly.ok || seq !== syncRequestSeqRef.current) return;
@@ -1689,6 +1693,9 @@ export const LorryDataProvider = ({ children }) => {
     if (profile?.role === 'user') {
       return { success: false, error: 'Read-only User account cannot record vehicle entries.' };
     }
+    if (profile?.role === 'permit') {
+      return { success: false, error: 'Permit Team account cannot record vehicle entries.' };
+    }
     const rawPlate = data.plateNumber || data.vehicle_number || '';
     const normPlate = formatLorryNumber(rawPlate) || rawPlate.trim().toUpperCase();
     const compactPlate = normalizeCompactPlate(normPlate);
@@ -1785,9 +1792,12 @@ export const LorryDataProvider = ({ children }) => {
         exit_time: null,
         out_time: null,
         remarks: (data.remarks || data.entryNotes || '').trim(),
-        team: (data.team || data.team_name || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : 'Team 1'))).trim(),
-        team_name: (data.team_name || data.team || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : 'Team 1'))).trim(),
+        team: (data.team || data.team_name || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : (targetLoc === 'Site D' ? 'Team 4' : 'Team 1')))).trim(),
+        team_name: (data.team_name || data.team || (targetLoc === 'Site B' ? 'Team 2' : (targetLoc === 'Site C' ? 'Team 3' : (targetLoc === 'Site D' ? 'Team 4' : 'Team 1')))).trim(),
         team_id: data.team_id || '',
+        requires_permit_verification: true,
+        permit_status: 'PENDING',
+        permit_verified: false,
         status: 'inside',
         is_active_inside: true,
         is_pending_sync: true
@@ -1994,6 +2004,9 @@ export const LorryDataProvider = ({ children }) => {
     if (profile?.role === 'user') {
       return { success: false, error: 'Read-only User account cannot edit movement records.' };
     }
+    if (profile?.role === 'permit') {
+      return { success: false, error: 'Permit Team account must use Permit Verification.' };
+    }
     if (!movementId || String(movementId).startsWith('offline_')) {
       return { success: false, error: 'Please sync this movement to the cloud before editing.' };
     }
@@ -2060,10 +2073,120 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
+  // Permit / Team Verification + Atomic Vehicle Number Synchronization
+  const verifyMovementPermit = async (movementId, { plate_number, team_name, team_id, permit_notes, expected_updated_at } = {}) => {
+    if (!isAuthenticated || !authToken) {
+      return { success: false, error: 'Authentication required for Permit Verification.' };
+    }
+    const canVerify =
+      profile?.role === 'permit' ||
+      profile?.role === 'admin' ||
+      (profile?.role === 'staff' && Boolean(profile?.can_verify_permit));
+    if (!canVerify) {
+      return { success: false, error: 'Separate Permit Team authorization is required to verify permits.' };
+    }
+    if (!movementId || String(movementId).startsWith('offline_')) {
+      return { success: false, error: 'Please sync this movement to the cloud before verifying.' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { success: false, error: 'Internet connection is required for Permit Verification.' };
+    }
+
+    const opKey = `permit_verify:${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Verification is already being saved for this movement.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+    setIsSyncing(true);
+
+    try {
+      const payload = {};
+      if (plate_number !== undefined && String(plate_number).trim() !== '') {
+        payload.plate_number = String(plate_number).trim();
+      }
+      if (team_name !== undefined && String(team_name).trim() !== '') {
+        payload.team_name = String(team_name).trim();
+      }
+      if (team_id !== undefined) {
+        payload.team_id = team_id;
+      }
+      if (permit_notes !== undefined) {
+        payload.permit_notes = String(permit_notes || '').trim();
+      }
+      if (expected_updated_at) {
+        payload.expected_updated_at = expected_updated_at;
+      }
+
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/permit-verify`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) {
+        if (res.status === 409) {
+          refreshData();
+        }
+        return { success: false, error: result.error || 'Failed to save Permit Verification.' };
+      }
+
+      const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (applied) {
+        setWeeklySummaries(prev => {
+          if (!Array.isArray(prev) || prev.length === 0) return prev;
+          let changed = false;
+          const nextWeeks = prev.map(w => {
+            if (!Array.isArray(w?.vehicle_summaries)) return w;
+            let weekHit = false;
+            const nextSummaries = w.vehicle_summaries.map(vs => ({
+              ...vs,
+              records: (vs.records || []).map(r => {
+                if (r && r.id === applied.id) {
+                  weekHit = true;
+                  return {
+                    ...r,
+                    plate_number: applied.plate_number,
+                    vehicle_number: applied.compact_plate || applied.vehicle_number,
+                    compact_plate: applied.compact_plate,
+                    team: applied.team,
+                    team_name: applied.team_name,
+                    permit_status: applied.permit_status,
+                    permit_verified: applied.permit_verified
+                  };
+                }
+                return r;
+              })
+            }));
+            if (!weekHit) return w;
+            changed = true;
+            return { ...w, vehicle_summaries: nextSummaries };
+          });
+          return changed ? nextWeeks : prev;
+        });
+      } else {
+        await refreshData();
+      }
+      return {
+        success: true,
+        movement: applied || result.movement,
+        auditLog: result.auditLog || null
+      };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while saving verification.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+      setIsSyncing(false);
+    }
+  };
+
   // Safely revoke/undo an accidental OUT and restore vehicle to Inside Now / Pending OUT (Admin & site-authorized Staff)
   const revertMovementOut = async (movementId, reason = '') => {
-    if (!profile || profile.role === 'user') {
-      return { success: false, error: 'Access Denied: Staff or Administrator privileges required to revoke OUT.' };
+    if (!profile || profile.role === 'user' || profile.role === 'permit') {
+      return { success: false, error: 'Access Denied: Operations Staff or Administrator privileges required to revoke OUT.' };
     }
     if (!movementId) {
       return { success: false, error: 'Movement ID is required.' };
@@ -2708,6 +2831,7 @@ export const LorryDataProvider = ({ children }) => {
     getMovementTripNumber,
     updateMovement,
     staffEditMovement,
+    verifyMovementPermit,
     revertMovementOut,
     deletedMovements,
     isLoadingDeleted,

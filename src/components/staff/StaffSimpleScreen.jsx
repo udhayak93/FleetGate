@@ -33,6 +33,20 @@ import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransitio
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
+import {
+  ALL_SITES,
+  getSitePageBgClass,
+  getSiteHeaderClass,
+  getSitePillActiveClass,
+  getSiteHeaderBadgeClass,
+  getSiteInlineBadgeClass,
+  getSiteTableHeaderGradient
+} from '../../utils/siteTheme';
+import {
+  PermitVerificationSection,
+  isPermitVerifiedMovement,
+  requiresPermitVerification
+} from '../permit/PermitVerificationSection';
 
 const getCompactTeamNumber = (mov) => {
   let t = mov?.team || mov?.team_name || 'Team 1';
@@ -148,9 +162,11 @@ const StaffRecordRow = React.memo(({
   canEditLimited = false,
   onStartStaffEdit,
   canRevokeOut = false,
-  onRequestRevertOut
+  onRequestRevertOut,
+  isAdminActor = false
 }) => {
   const isPending = mov.status === 'IN' && mov.is_active_inside;
+  const needsPermit = !isAdminActor && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov);
   const entryIst = mov._istDate || (mov.entry_time ? getISTDateString(mov.entry_time) : '');
   const exitIst = mov._exitIstDate || (mov.exit_time ? getISTDateString(mov.exit_time) : '');
   const inTimeStr = formatStaffTime(mov.entry_time, todayIST, entryIst, isRecentOutView);
@@ -178,16 +194,19 @@ const StaffRecordRow = React.memo(({
           <span>{mov.plate_number}</span>
           <span className={getTripBadgeStyle(tripNumber)}>{tripLabel}</span>
         </div>
-        <div className="mt-0.5 flex items-center gap-1.5">
-          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
-            siteName === 'Site B'
-              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-              : siteName === 'Site C'
-              ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-          }`}>
+        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(siteName)}`}>
             {siteName}
           </span>
+          {requiresPermitVerification(mov) && (
+            <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
+              isPermitVerifiedMovement(mov)
+                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35'
+            }`}>
+              {isPermitVerifiedMovement(mov) ? 'Permit OK' : 'Permit Pending'}
+            </span>
+          )}
           {canEditLimited && (
             <button
               type="button"
@@ -206,22 +225,31 @@ const StaffRecordRow = React.memo(({
       {/* 3. OUT Button */}
       <td className="py-3.5 px-2.5 sm:px-3 text-center whitespace-nowrap">
         {isPending ? (
-          <button
-            type="button"
-            onClick={() => onDirectRecordOut(mov)}
-            disabled={isSubmitting}
-            className="px-3 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
-            title={`Record Quick OUT for ${mov.plate_number} (${siteName})`}
-          >
-            {isExiting ? (
-              <>
-                <Loader2 className="w-3 h-3 animate-spin" />
-                <span>Saving...</span>
-              </>
-            ) : (
-              <span>OUT</span>
-            )}
-          </button>
+          needsPermit ? (
+            <span
+              className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
+              title={`Awaiting Permit / Team Verification before OUT for ${mov.plate_number}`}
+            >
+              Awaiting Verify
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onDirectRecordOut(mov)}
+              disabled={isSubmitting}
+              className="px-3 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
+              title={`Record Quick OUT for ${mov.plate_number} (${siteName})`}
+            >
+              {isExiting ? (
+                <>
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <span>OUT</span>
+              )}
+            </button>
+          )
         ) : (
           <div className="inline-flex items-center justify-center gap-1.5">
             <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#35A66F]/12 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/25">
@@ -397,7 +425,7 @@ export const StaffSimpleScreen = () => {
     activeLorries = [],
     activeLocation = 'Site A',
     setActiveLocation,
-    siteLocations = ['Site A', 'Site B', 'Site C'],
+    siteLocations = ALL_SITES,
     teams = [],
     states = [],
     tripTiers = [],
@@ -419,6 +447,7 @@ export const StaffSimpleScreen = () => {
     fetchActiveInsideByDate,
     assignMovementTeam,
     staffEditMovement,
+    verifyMovementPermit,
     revertMovementOut,
     addTeam,
     todayIST,
@@ -426,7 +455,7 @@ export const StaffSimpleScreen = () => {
     allowedSites = siteLocations,
     canAccessAllSites = false
   } = useLorryData();
-  const { login, logout, profile, isAdmin } = useAuth();
+  const { login, logout, profile, isAdmin, canVerifyPermit } = useAuth();
 
   // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
   const [locationScope, setLocationScope] = useState(activeLocation);
@@ -444,10 +473,14 @@ export const StaffSimpleScreen = () => {
   const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
+  const isSiteDView = effectiveLocationFilter === 'Site D';
+  const isSiteEView = effectiveLocationFilter === 'Site E';
   const isAllSitesView = effectiveLocationFilter === 'ALL';
   const isSiteAEntry = activeLocation === 'Site A';
   const isSiteBEntry = activeLocation === 'Site B';
   const isSiteCEntry = activeLocation === 'Site C';
+  const isSiteDEntry = activeLocation === 'Site D';
+  const isSiteEEntry = activeLocation === 'Site E';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
@@ -536,7 +569,7 @@ export const StaffSimpleScreen = () => {
       const siteSaved = localStorage.getItem(`fleetgate_site_team_v1_${activeLocation}`);
       if (siteSaved) return siteSaved;
     } catch (_) {}
-    return resolveDefaultTeamForSite(teams, activeLocation)?.id || (activeLocation === 'Site B' ? 'team-2' : (activeLocation === 'Site C' ? 'team-3' : 'team-1'));
+    return resolveDefaultTeamForSite(teams, activeLocation)?.id || (activeLocation === 'Site B' ? 'team-2' : (activeLocation === 'Site C' ? 'team-3' : (activeLocation === 'Site D' ? 'team-4' : 'team-1')));
   });
 
   useEffect(() => {
@@ -1134,8 +1167,10 @@ export const StaffSimpleScreen = () => {
   };
 
   const staffDailyReport = useMemo(() => {
-    return calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers);
-  }, [siteHistoricalMovements, dailyReportDate, tripTiers]);
+    return calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers, {
+      aggregateBySite: effectiveLocationFilter === 'ALL'
+    });
+  }, [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter]);
 
   const handleDownloadStaffDailyPDF = async () => {
     try {
@@ -1301,46 +1336,51 @@ export const StaffSimpleScreen = () => {
     return staffDayMovements.filter(isMovementPendingOut);
   }, [selectedRecordsDate, todayIST, siteActiveLorries, staffDayMovements]);
 
-  // Breakdown of vehicles by their exact trip counts (1st Trip, 2nd Trip, 3rd Trip, etc.)
+  // Breakdown of vehicles by their exact trip counts (site-qualified when All Sites is active so Site A + B + C + D + E = All Sites)
   const vehicleTripBreakdown = useMemo(() => {
-    const vehicleTripsMap = {}; // compact -> count of trips today
-    const vehicleMovementsMap = {}; // compact -> list of movements
-    const vehiclePlateMap = {}; // compact -> formatted plate number
+    const vehicleTripsMap = {}; // bucketKey -> count of trips today
+    const vehicleMovementsMap = {}; // bucketKey -> list of movements
+    const vehiclePlateMap = {}; // bucketKey -> formatted plate number
+    const uniquePlateSet = new Set();
 
     for (let i = 0; i < staffDayMovements.length; i++) {
       const m = staffDayMovements[i];
-      const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) continue;
-      vehicleTripsMap[compact] = (vehicleTripsMap[compact] || 0) + 1;
-      vehiclePlateMap[compact] = m.plate_number;
-      if (!vehicleMovementsMap[compact]) vehicleMovementsMap[compact] = [];
-      vehicleMovementsMap[compact].push(m);
+      uniquePlateSet.add(compact);
+      const bucketKey = effectiveLocationFilter === 'ALL'
+        ? `${m.location || 'Site A'}:${compact}`
+        : compact;
+      vehicleTripsMap[bucketKey] = (vehicleTripsMap[bucketKey] || 0) + 1;
+      vehiclePlateMap[bucketKey] = m.plate_number;
+      if (!vehicleMovementsMap[bucketKey]) vehicleMovementsMap[bucketKey] = [];
+      vehicleMovementsMap[bucketKey].push(m);
     }
 
     // Group vehicles by their exact trip count: 1, 2, 3...
     const tripBuckets = {};
-    Object.entries(vehicleTripsMap).forEach(([compact, count]) => {
+    Object.entries(vehicleTripsMap).forEach(([bucketKey, count]) => {
       if (!tripBuckets[count]) tripBuckets[count] = [];
-      tripBuckets[count].push(compact);
+      tripBuckets[count].push(bucketKey);
     });
 
-    const totalUniqueVehicles = Object.keys(vehicleTripsMap).length;
+    const totalUniqueVehicles = uniquePlateSet.size;
     const maxTrips = Math.max(3, ...Object.keys(tripBuckets).map(Number));
 
     // Dynamic categories: 1st Trip, 2nd Trip, 3rd Trip...
     const tripCategories = [];
     for (let k = 1; k <= maxTrips; k++) {
-      const vehicles = tripBuckets[k] || [];
-      if (k <= 3 || vehicles.length > 0) {
+      const keys = tripBuckets[k] || [];
+      if (k <= 3 || keys.length > 0) {
         tripCategories.push({
           tripNumber: k,
           label: k === 1 ? '1st Trip Vehicles' : k === 2 ? '2nd Trip Vehicles' : k === 3 ? '3rd Trip Vehicles' : `${k}th Trip Vehicles`,
           shortLabel: `${k}${k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'} Trip`,
-          count: vehicles.length,
-          vehicles: vehicles.map(compact => ({
-            compact,
-            plate: vehiclePlateMap[compact] || compact,
-            movements: vehicleMovementsMap[compact] || []
+          count: keys.length,
+          vehicles: keys.map(bucketKey => ({
+            compact: bucketKey.includes(':') ? bucketKey.split(':').slice(1).join(':') : bucketKey,
+            plate: vehiclePlateMap[bucketKey] || bucketKey,
+            movements: vehicleMovementsMap[bucketKey] || []
           }))
         });
       }
@@ -1352,7 +1392,7 @@ export const StaffSimpleScreen = () => {
       totalUniqueVehicles,
       tripCategories
     };
-  }, [staffDayMovements]);
+  }, [staffDayMovements, effectiveLocationFilter]);
 
   // Filtered movements for display based on staff filter selection, trip count category, and search
   const displayedMovements = useMemo(() => {
@@ -1379,27 +1419,19 @@ export const StaffSimpleScreen = () => {
     }
 
     // Filter by specific Trip Count Category (1st Trip Vehicles, 2nd Trip Vehicles, 3rd Trip Vehicles, 4+ Trips, 2+ Trips)
+    const getMovTierBucketKey = (m) => {
+      const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      return effectiveLocationFilter === 'ALL' ? `${m.location || 'Site A'}:${compact}` : compact;
+    };
     if (selectedTripFilter === '2_PLUS' || activeFilter === 'MULTI_TRIP') {
-      list = list.filter(m => {
-        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 2;
-      });
+      list = list.filter(m => (vehicleTripBreakdown.vehicleTripsMap[getMovTierBucketKey(m)] || 0) >= 2);
     } else if (selectedTripFilter === '4_PLUS') {
-      list = list.filter(m => {
-        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return (vehicleTripBreakdown.vehicleTripsMap[compact] || 0) >= 4;
-      });
+      list = list.filter(m => (vehicleTripBreakdown.vehicleTripsMap[getMovTierBucketKey(m)] || 0) >= 4);
     } else if (selectedTripFilter === 'OVERFLOW') {
       const configuredTierSet = new Set(tripTiers.map(t => t.tier));
-      list = list.filter(m => {
-        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return !configuredTierSet.has(vehicleTripBreakdown.vehicleTripsMap[compact] || 0);
-      });
+      list = list.filter(m => !configuredTierSet.has(vehicleTripBreakdown.vehicleTripsMap[getMovTierBucketKey(m)] || 0));
     } else if (typeof selectedTripFilter === 'number') {
-      list = list.filter(m => {
-        const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-        return vehicleTripBreakdown.vehicleTripsMap[compact] === selectedTripFilter;
-      });
+      list = list.filter(m => vehicleTripBreakdown.vehicleTripsMap[getMovTierBucketKey(m)] === selectedTripFilter);
     }
 
     if (teamFilter !== 'ALL') {
@@ -1422,7 +1454,7 @@ export const StaffSimpleScreen = () => {
       }
       return getMovementMsFast(b, false) - getMovementMsFast(a, false);
     });
-  }, [staffDayMovements, siteMovements, dateScopedActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, tripTiers, teamFilter, debouncedSearchQuery]);
+  }, [staffDayMovements, siteMovements, dateScopedActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, effectiveLocationFilter, tripTiers, teamFilter, debouncedSearchQuery]);
 
   // Progressive windowing for 10,000+ records so DOM stays light and responsive
   const [visibleRowsLimit, setVisibleRowsLimit] = useState(50);
@@ -1608,9 +1640,13 @@ export const StaffSimpleScreen = () => {
     }
   };
 
-  // Direct one-click Vehicle OUT using exact mobile time (no extra confirmation modal)
+  // Direct one-click Vehicle OUT using exact mobile time (enforces Permit Verification before OUT)
   const handleDirectRecordOut = useCallback(async (movement) => {
     if (!movement || submittingOutRef.current || submittingInRef.current) return;
+    if (!isAdmin && requiresPermitVerification(movement) && !isPermitVerifiedMovement(movement)) {
+      setErrorMsg(`Permit / Team Verification must be completed for ${movement.plate_number} before recording OUT.`);
+      return;
+    }
 
     setErrorMsg(null);
     submittingOutRef.current = true;
@@ -1652,7 +1688,7 @@ export const StaffSimpleScreen = () => {
       setIsSubmitting(false);
       setExitingMovementId(null);
     }
-  }, [activeLocation, locationScope, getMovementTripNumber, recordExit]);
+  }, [activeLocation, locationScope, getMovementTripNumber, recordExit, isAdmin]);
 
   // Handle Admin Login Submission
   const handleAdminLoginSubmit = async (e) => {
@@ -1670,26 +1706,10 @@ export const StaffSimpleScreen = () => {
   };
 
   return (
-    <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${
-      isSiteAView
-        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
-        : isSiteBView
-        ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
-        : isSiteCView
-        ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
-        : 'bg-[#EFF6FF] dark:bg-[#08142B]'
-    }`}>
+    <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${getSitePageBgClass(effectiveLocationFilter)}`}>
       
       {/* Top Header */}
-      <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${
-        isSiteAView
-          ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
-          : isSiteBView
-          ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
-          : isSiteCView
-          ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
-          : 'bg-[#EBF3FF]/95 dark:bg-[#0C1C3A]/95 border-b-2 border-[#2563EB]/60 dark:border-[#3B82F6]/50'
-      }`}>
+      <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${getSiteHeaderClass(effectiveLocationFilter)}`}>
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
@@ -1699,6 +1719,10 @@ export const StaffSimpleScreen = () => {
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
+                : isSiteDView
+                ? 'from-[#0891B2] to-[#06B6D4] border-[#0891B2]/40 shadow-[#0891B2]/25'
+                : isSiteEView
+                ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
                 : 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
             }`}>
               <TipperTruckIcon className="w-5 h-5 text-white" />
@@ -1713,19 +1737,15 @@ export const StaffSimpleScreen = () => {
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
                       ? 'text-[#059669] dark:text-[#34D399]'
+                      : isSiteDView
+                      ? 'text-[#0891B2] dark:text-[#22D3EE]'
+                      : isSiteEView
+                      ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : 'text-[#2563EB] dark:text-[#60A5FA]'
                   }>GATE</span>
                 </h1>
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                  isSiteAView
-                    ? 'bg-[#AB274F] text-white border-[#8A1C3E] shadow-xs'
-                    : isSiteBView
-                    ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
-                    : isSiteCView
-                    ? 'bg-[#059669] text-white border-[#047857] shadow-xs'
-                    : 'bg-[#2563EB] text-white border-[#1D4ED8] shadow-xs'
-                }`}>
-                  {isSiteAView ? 'Site A · Gate Security' : isSiteBView ? 'Site B · Gate Security' : isSiteCView ? 'Site C · Gate Security' : isAllSitesView ? 'All Sites · Gate Security' : 'Gate Security'}
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
+                  {isAllSitesView ? 'All Sites · Gate Security' : `${effectiveLocationFilter} · Gate Security`}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -1777,13 +1797,7 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                       isSelected
-                        ? loc === 'Site A'
-                          ? 'bg-[#AB274F] text-white shadow-xs'
-                          : loc === 'Site B'
-                          ? 'bg-[#B44BC2] text-white shadow-xs'
-                          : loc === 'Site C'
-                          ? 'bg-[#059669] text-white shadow-xs'
-                          : 'bg-[#6555D9] text-white shadow-xs'
+                        ? getSitePillActiveClass(loc)
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
@@ -1954,14 +1968,28 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
-        {/* Quick Navigation Jump Pills */}
+        {/* Quick Navigation Jump Pills (3 Sections + Analytics) */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
           <a
             href="#lorry-entry-form"
             className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
             <Truck className="w-3.5 h-3.5 text-[#F07835]" />
-            <span>Lorry Entry Form</span>
+            <span>1. Vehicle IN</span>
+          </a>
+          <a
+            href="#permit-verification-section"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#12A89A] hover:border-[#12A89A]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#12A89A]" />
+            <span>2. Permit Verify</span>
+          </a>
+          <a
+            href="#lorry-records-section"
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+          >
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
+            <span>3. Vehicle OUT ({displayedMovements.length})</span>
           </a>
           <a
             href="#staff-executive-dashboard"
@@ -1969,13 +1997,6 @@ export const StaffSimpleScreen = () => {
           >
             <TrendingUp className="w-3.5 h-3.5 text-[#6555D9] dark:text-[#A599FF]" />
             <span>Operations Dashboard</span>
-          </a>
-          <a
-            href="#lorry-records-section"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <FileText className="w-3.5 h-3.5 text-[#3478E5]" />
-            <span>Lorry Records ({displayedMovements.length})</span>
           </a>
           <a
             href="#staff-daily-reports"
@@ -1986,7 +2007,7 @@ export const StaffSimpleScreen = () => {
           </a>
         </div>
 
-        {/* LORRY ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
+        {/* SECTION 1 — LORRY IN ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
         <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
             ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
@@ -1994,6 +2015,10 @@ export const StaffSimpleScreen = () => {
             ? 'bg-[#FDF7FF]/95 dark:bg-[#1E0F2C] border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
             : isSiteCEntry
             ? 'bg-[#F0FDF7]/95 dark:bg-[#0A251B] border-2 border-[#059669]/50 dark:border-[#10B981]/45'
+            : isSiteDEntry
+            ? 'bg-[#F0FDFF]/95 dark:bg-[#08242E] border-2 border-[#0891B2]/50 dark:border-[#22D3EE]/45'
+            : isSiteEEntry
+            ? 'bg-[#FFFBEB]/95 dark:bg-[#291B07] border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
             : 'bg-white/95 dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
@@ -2003,8 +2028,20 @@ export const StaffSimpleScreen = () => {
               ? 'from-[#B44BC2] via-[#E11D48] to-[#F07835]'
               : isSiteCEntry
               ? 'from-[#059669] via-[#10B981] to-[#14B8A6]'
+              : isSiteDEntry
+              ? 'from-[#0891B2] via-[#06B6D4] to-[#2563EB]'
+              : isSiteEEntry
+              ? 'from-[#D97706] via-[#F59E0B] to-[#F07835]'
               : 'from-[#F07835] via-[#6555D9] to-[#3478E5]'
           }`} />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#F07835]/12 text-[#C95516] dark:text-[#FF9B62] border border-[#F07835]/30">
+              <span>Section 1 · Vehicle IN Entry ({activeLocation})</span>
+            </span>
+            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+              Workflow: IN Entry → Permit Verification → Vehicle OUT
+            </span>
+          </div>
           <form onSubmit={handleRecordIn} className="space-y-4">
             
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4">
@@ -2359,7 +2396,7 @@ export const StaffSimpleScreen = () => {
                 )}
               </button>
 
-              {/* Right Button / Section: OUT Section */}
+              {/* Right Button / Section 3: Vehicle OUT Section */}
               <button
                 type="button"
                 data-gsap-btn
@@ -2371,10 +2408,17 @@ export const StaffSimpleScreen = () => {
                     setIsQuickOutPickerOpen(true);
                   }
                 }}
-                disabled={isSubmitting}
-                className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-70 ${
+                disabled={isSubmitting || (
+                  Boolean(duplicateCheck.isInside && duplicateCheck.canDirectOutHere && !isAdmin) &&
+                  Boolean(duplicateCheck.activeMovement || duplicateCheck.movement) &&
+                  requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) &&
+                  !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement)
+                )}
+                className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                   duplicateCheck.isInside && duplicateCheck.canDirectOutHere
-                    ? 'bg-gradient-to-r from-[#3478E5] to-[#6555D9] hover:opacity-95 text-white shadow-[#3478E5]/30 ring-2 ring-[#3478E5]/50 animate-pulse'
+                    ? !isAdmin && requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) && !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement)
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-400 shadow-none'
+                      : 'bg-gradient-to-r from-[#3478E5] to-[#6555D9] hover:opacity-95 text-white shadow-[#3478E5]/30 ring-2 ring-[#3478E5]/50 animate-pulse'
                     : 'bg-[#3478E5]/10 hover:bg-[#3478E5]/18 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-[#235FC2] dark:text-[#7AB0FF] border border-[#3478E5]/35 shadow-xs'
                 }`}
               >
@@ -2387,12 +2431,16 @@ export const StaffSimpleScreen = () => {
                   <>
                     <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
                     {duplicateCheck.isInside && duplicateCheck.canDirectOutHere ? (
-                      <span>
-                        RECORD OUT — {lorryNumber}{' '}
-                        {duplicateCheck.isDifferentSite ? `(${duplicateCheck.existingSite})` : '(Ready to Exit)'}
-                      </span>
+                      !isAdmin && requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) && !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement) ? (
+                        <span>AWAITING PERMIT VERIFICATION — {lorryNumber}</span>
+                      ) : (
+                        <span>
+                          RECORD OUT — {lorryNumber}{' '}
+                          {duplicateCheck.isDifferentSite ? `(${duplicateCheck.existingSite})` : '(Ready to Exit)'}
+                        </span>
+                      )
                     ) : (
-                      <span>RECORD OUT ({siteActiveLorries.length} Inside)</span>
+                      <span>SECTION 3 · RECORD OUT ({siteActiveLorries.length} Inside)</span>
                     )}
                   </>
                 )}
@@ -2400,6 +2448,21 @@ export const StaffSimpleScreen = () => {
             </div>
           </form>
         </div>
+
+        {/* =========================================================================
+            SECTION 2 — PERMIT / TEAM VERIFICATION
+            ========================================================================= */}
+        <PermitVerificationSection
+          movements={siteMovements}
+          teams={orderedTeams}
+          todayIST={todayIST}
+          canVerify={canVerifyPermit}
+          onVerifyPermit={verifyMovementPermit}
+          getMovementTripNumber={getMovementTripNumber}
+          selectedDate={selectedRecordsDate}
+          onDateChange={setSelectedRecordsDate}
+          title="Section 2 — Permit / Team Verification"
+        />
 
         {/* =========================================================================
             EXECUTIVE OPERATIONS DASHBOARD (Identical to Admin Console Overview)
@@ -2548,13 +2611,7 @@ export const StaffSimpleScreen = () => {
                     }}
                     className={`px-3 py-1 rounded-xl text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                       activeFilter === 'ALL'
-                        ? isSiteAView
-                          ? 'bg-[#AB274F] text-white font-extrabold shadow-xs'
-                          : isSiteBView
-                          ? 'bg-[#B44BC2] text-white font-extrabold shadow-xs'
-                          : isSiteCView
-                          ? 'bg-[#059669] text-white font-extrabold shadow-xs'
-                          : 'bg-[#2563EB] text-white font-extrabold shadow-xs'
+                        ? `${getSitePillActiveClass(effectiveLocationFilter)} font-extrabold`
                         : 'bg-white dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-[#24324D] hover:bg-slate-100 dark:hover:bg-[#24324D]'
                     }`}
                   >
@@ -2741,15 +2798,18 @@ export const StaffSimpleScreen = () => {
                           <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
                         </div>
                         <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                          <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
-                            siteName === 'Site B'
-                              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-                              : siteName === 'Site C'
-                              ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-                          }`}>
+                          <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${getSiteInlineBadgeClass(siteName)}`}>
                             {siteName}
                           </span>
+                          {requiresPermitVerification(mov) && (
+                            <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
+                              isPermitVerifiedMovement(mov)
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35'
+                            }`}>
+                              {isPermitVerifiedMovement(mov) ? 'Permit OK' : 'Permit Pending'}
+                            </span>
+                          )}
                           <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3478E5]/12 text-[#235FC2] dark:text-[#7AB0FF]">
                             Team {compactNum}
                           </span>
@@ -2766,14 +2826,20 @@ export const StaffSimpleScreen = () => {
                         </div>
                       </div>
                       {isPending ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDirectRecordOut(mov)}
-                          disabled={isSubmitting}
-                          className="px-3 py-1.5 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] text-white font-black text-xs shadow-xs shrink-0"
-                        >
-                          {exitingMovementId === mov.id ? 'Saving...' : 'OUT'}
-                        </button>
+                        (!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov)) ? (
+                          <span className="px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
+                            Awaiting Verify
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDirectRecordOut(mov)}
+                            disabled={isSubmitting}
+                            className="px-3 py-1.5 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] text-white font-black text-xs shadow-xs shrink-0"
+                          >
+                            {exitingMovementId === mov.id ? 'Saving...' : 'OUT'}
+                          </button>
+                        )
                       ) : (
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border border-[#35A66F]/25">
@@ -2815,15 +2881,7 @@ export const StaffSimpleScreen = () => {
             className="hidden sm:block overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-[#24324D]"
           >
             <table className="w-full text-left text-xs sm:text-sm border-collapse">
-              <thead className={`sticky top-0 z-10 bg-gradient-to-r shadow-xs ${
-                isSiteAView
-                  ? 'from-[#8A1C3E] to-[#AB274F]'
-                  : isSiteBView
-                  ? 'from-[#9636A3] to-[#C026D3]'
-                  : isSiteCView
-                  ? 'from-[#047857] to-[#0D9488]'
-                  : 'from-[#1D4ED8] to-[#2563EB]'
-              }`}>
+              <thead className={`sticky top-0 z-10 bg-gradient-to-r shadow-xs ${getSiteTableHeaderGradient(effectiveLocationFilter)}`}>
                 <tr className="text-white font-bold uppercase text-[11px] sm:text-xs tracking-wider">
                   <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                   <th className="py-3 px-3 sm:px-4">Lorry Number</th>
@@ -2917,6 +2975,7 @@ export const StaffSimpleScreen = () => {
                       onStartStaffEdit={handleStartStaffEdit}
                       canRevokeOut={canStaffRevokeOut(mov)}
                       onRequestRevertOut={handleStartStaffRevertOut}
+                      isAdminActor={isAdmin}
                     />
                   ))
                 )}
@@ -3317,24 +3376,30 @@ export const StaffSimpleScreen = () => {
                           </span>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={isSubmitting}
-                        onClick={() => handleDirectRecordOut(mov)}
-                        className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
-                      >
-                        {exitingMovementId === mov.id ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span>Saving...</span>
-                          </>
-                        ) : (
-                          <>
-                            <ArrowUpRight className="w-3.5 h-3.5" />
-                            <span>OUT</span>
-                          </>
-                        )}
-                      </button>
+                      {!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov) ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
+                          Awaiting Verify
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => handleDirectRecordOut(mov)}
+                          className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
+                        >
+                          {exitingMovementId === mov.id ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Saving...</span>
+                            </>
+                          ) : (
+                            <>
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <span>OUT</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   ))
               )}

@@ -28,6 +28,15 @@ import {
   getTripOrdinal
 } from '../../utils/vehicleFormatter';
 import { sortTeamsInOrder } from '../../utils/teamOrder';
+import {
+  ALL_SITES,
+  getSitePageBgClass,
+  getSiteHeaderClass,
+  getSitePillActiveClass,
+  getSiteHeaderBadgeClass,
+  getSiteInlineBadgeClass,
+  getSiteTableHeaderGradient
+} from '../../utils/siteTheme';
 
 const getCompactTeamNumber = (mov) => {
   let t = mov?.team || mov?.team_name || 'Team 1';
@@ -73,7 +82,7 @@ export const UserReadOnlyScreen = () => {
     historicalMovements = [],
     activeLocation = 'Site A',
     setActiveLocation,
-    siteLocations = ['Site A', 'Site B', 'Site C'],
+    siteLocations = ALL_SITES,
     getMovementTripNumber: getGlobalMovementTripNumber,
     teams = [],
     tripTiers = [],
@@ -111,6 +120,8 @@ export const UserReadOnlyScreen = () => {
   const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
+  const isSiteDView = effectiveLocationFilter === 'Site D';
+  const isSiteEView = effectiveLocationFilter === 'Site E';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   const siteMovements = useMemo(() => {
@@ -210,13 +221,18 @@ export const UserReadOnlyScreen = () => {
 
   const dayVehicleTripCounts = useMemo(() => {
     const map = {};
+    const uniquePlates = new Set();
     dayMovements.forEach(m => {
       const compact = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) return;
-      map[compact] = (map[compact] || 0) + 1;
+      uniquePlates.add(compact);
+      const bucketKey = effectiveLocationFilter === 'ALL'
+        ? `${m.location || 'Site A'}:${compact}`
+        : compact;
+      map[bucketKey] = (map[bucketKey] || 0) + 1;
     });
-    return map;
-  }, [dayMovements]);
+    return { map, totalUniquePlates: uniquePlates.size };
+  }, [dayMovements, effectiveLocationFilter]);
 
   const movementTripNumberMap = useMemo(() => {
     const map = new Map();
@@ -249,18 +265,22 @@ export const UserReadOnlyScreen = () => {
 
   const vehicleTripBreakdown = useMemo(() => {
     const buckets = {};
-    Object.entries(dayVehicleTripCounts).forEach(([compact, count]) => {
+    Object.entries(dayVehicleTripCounts.map).forEach(([bucketKey, count]) => {
       if (!buckets[count]) buckets[count] = [];
-      buckets[count].push(compact);
+      buckets[count].push(bucketKey);
     });
     return {
-      totalUniqueVehicles: Object.keys(dayVehicleTripCounts).length,
+      totalUniqueVehicles: dayVehicleTripCounts.totalUniquePlates,
       tripBuckets: buckets
     };
   }, [dayVehicleTripCounts]);
 
   const displayedMovements = useMemo(() => {
     let list = dayMovements;
+    const getTierKey = (m) => {
+      const c = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      return effectiveLocationFilter === 'ALL' ? `${m.location || 'Site A'}:${c}` : c;
+    };
 
     if (activeFilter === 'INSIDE') {
       list = list.filter(m => isMovementPendingOut(m));
@@ -272,29 +292,17 @@ export const UserReadOnlyScreen = () => {
     } else if (activeFilter === 'COMPLETED') {
       list = list.filter(m => !isMovementPendingOut(m));
     } else if (activeFilter === 'MULTI') {
-      list = list.filter(m => {
-        const c = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        return (dayVehicleTripCounts[c] || 0) >= 2;
-      });
+      list = list.filter(m => (dayVehicleTripCounts.map[getTierKey(m)] || 0) >= 2);
     }
 
     if (selectedTripFilter !== 'ALL') {
       if (selectedTripFilter === '4_PLUS') {
-        list = list.filter(m => {
-          const c = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-          return (dayVehicleTripCounts[c] || 0) >= 4;
-        });
+        list = list.filter(m => (dayVehicleTripCounts.map[getTierKey(m)] || 0) >= 4);
       } else if (selectedTripFilter === 'OVERFLOW') {
         const tierSet = new Set(tripTiers.map(t => t.tier));
-        list = list.filter(m => {
-          const c = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-          return !tierSet.has(dayVehicleTripCounts[c] || 0);
-        });
+        list = list.filter(m => !tierSet.has(dayVehicleTripCounts.map[getTierKey(m)] || 0));
       } else if (typeof selectedTripFilter === 'number') {
-        list = list.filter(m => {
-          const c = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-          return (dayVehicleTripCounts[c] || 0) === selectedTripFilter;
-        });
+        list = list.filter(m => (dayVehicleTripCounts.map[getTierKey(m)] || 0) === selectedTripFilter);
       }
     }
 
@@ -320,7 +328,7 @@ export const UserReadOnlyScreen = () => {
       list = [...list].sort((a, b) => getMovementMsFast(b, false) - getMovementMsFast(a, false));
     }
     return list;
-  }, [dayMovements, siteMovements, selectedRecordsDate, todayIST, activeFilter, selectedTripFilter, teamFilter, searchQuery, dayVehicleTripCounts, tripTiers]);
+  }, [dayMovements, siteMovements, selectedRecordsDate, todayIST, activeFilter, selectedTripFilter, teamFilter, searchQuery, dayVehicleTripCounts, effectiveLocationFilter, tripTiers]);
 
   const visibleMovements = useMemo(() => displayedMovements.slice(0, visibleLimit), [displayedMovements, visibleLimit]);
 
@@ -334,8 +342,10 @@ export const UserReadOnlyScreen = () => {
   }, [siteAllHistoricalMovements]);
 
   const userDailyReport = useMemo(
-    () => calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers),
-    [siteHistoricalMovements, dailyReportDate, tripTiers]
+    () => calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers, {
+      aggregateBySite: effectiveLocationFilter === 'ALL'
+    }),
+    [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter]
   );
 
   const scrollToLorryRecords = useCallback(() => {
@@ -397,25 +407,9 @@ export const UserReadOnlyScreen = () => {
   };
 
   return (
-    <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${
-      isSiteAView
-        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
-        : isSiteBView
-        ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
-        : isSiteCView
-        ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
-        : 'bg-[#EFF6FF] dark:bg-[#08142B]'
-    }`}>
+    <div className={`min-h-screen text-[#344054] dark:text-[#F1F5F9] flex flex-col font-sans select-none pb-12 transition-colors duration-200 ${getSitePageBgClass(effectiveLocationFilter)}`}>
       {/* Header */}
-      <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${
-        isSiteAView
-          ? 'bg-[#FFEBF0]/95 dark:bg-[#2A0A16]/95 border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55'
-          : isSiteBView
-          ? 'bg-[#FAF0FF]/95 dark:bg-[#220E30]/95 border-b-2 border-[#B44BC2]/60 dark:border-[#B44BC2]/50'
-          : isSiteCView
-          ? 'bg-[#E6FBF1]/95 dark:bg-[#09291E]/95 border-b-2 border-[#059669]/60 dark:border-[#10B981]/50'
-          : 'bg-[#EBF3FF]/95 dark:bg-[#0C1C3A]/95 border-b-2 border-[#2563EB]/60 dark:border-[#3B82F6]/50'
-      }`}>
+      <header className={`backdrop-blur-md sticky top-0 z-30 safe-top shadow-xs transition-colors ${getSiteHeaderClass(effectiveLocationFilter)}`}>
         <div className="max-w-7xl w-full mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
@@ -439,20 +433,16 @@ export const UserReadOnlyScreen = () => {
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
                       ? 'text-[#059669] dark:text-[#34D399]'
+                      : isSiteDView
+                      ? 'text-[#0891B2] dark:text-[#22D3EE]'
+                      : isSiteEView
+                      ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : 'text-[#2563EB] dark:text-[#60A5FA]'
                   }>GATE</span>
                 </h1>
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                  isSiteAView
-                    ? 'bg-[#AB274F] text-white border-[#8A1C3E] shadow-xs'
-                    : isSiteBView
-                    ? 'bg-[#B44BC2] text-white border-[#9636A3] shadow-xs'
-                    : isSiteCView
-                    ? 'bg-[#059669] text-white border-[#047857] shadow-xs'
-                    : 'bg-[#2563EB] text-white border-[#1D4ED8] shadow-xs'
-                }`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
                   <Eye className="w-3 h-3" />
-                  <span>{isSiteAView ? 'Site A · Read-Only' : isSiteBView ? 'Site B · Read-Only' : isSiteCView ? 'Site C · Read-Only' : 'All Sites · Read-Only'}</span>
+                  <span>{effectiveLocationFilter === 'ALL' ? 'All Sites · Read-Only' : `${effectiveLocationFilter} · Read-Only`}</span>
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
@@ -491,13 +481,7 @@ export const UserReadOnlyScreen = () => {
                   }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === loc
-                      ? loc === 'Site A'
-                        ? 'bg-[#AB274F] text-white shadow-xs'
-                        : loc === 'Site B'
-                        ? 'bg-[#B44BC2] text-white shadow-xs'
-                        : loc === 'Site C'
-                        ? 'bg-[#059669] text-white shadow-xs'
-                        : 'bg-[#6555D9] text-white shadow-xs'
+                      ? getSitePillActiveClass(loc)
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -745,13 +729,7 @@ export const UserReadOnlyScreen = () => {
                             <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
                           </div>
                           <div className="mt-1 flex items-center gap-1.5">
-                            <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
-                              siteName === 'Site B'
-                                ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-                                : siteName === 'Site C'
-                                ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                                : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-                            }`}>{siteName}</span>
+                            <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${getSiteInlineBadgeClass(siteName)}`}>{siteName}</span>
                             <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3478E5]/12 text-[#235FC2] dark:text-[#7AB0FF]">
                               Team {getCompactTeamNumber(mov)}
                             </span>
@@ -782,15 +760,7 @@ export const UserReadOnlyScreen = () => {
             {/* Desktop Read-Only Table */}
             <div onScroll={handleRecordsTableScroll} className="hidden sm:block overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                <thead className={`sticky top-0 z-10 bg-gradient-to-r text-white ${
-                  isSiteAView
-                    ? 'from-[#8A1C3E] to-[#AB274F]'
-                    : isSiteBView
-                    ? 'from-[#9636A3] to-[#C026D3]'
-                    : isSiteCView
-                    ? 'from-[#047857] to-[#0D9488]'
-                    : 'from-[#1D4ED8] to-[#2563EB]'
-                }`}>
+                <thead className={`sticky top-0 z-10 bg-gradient-to-r text-white ${getSiteTableHeaderGradient(effectiveLocationFilter)}`}>
                   <tr className="font-bold uppercase text-[11px] tracking-wider">
                     <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                     <th className="py-3 px-4">Lorry Number</th>
@@ -832,13 +802,7 @@ export const UserReadOnlyScreen = () => {
                               </button>
                               <span className={getTripBadgeStyle(tripNumber)}>{getTripLabel(tripNumber)}</span>
                             </div>
-                            <span className={`inline-block mt-0.5 text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
-                              siteName === 'Site B'
-                                ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-                                : siteName === 'Site C'
-                                ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-                                : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-                            }`}>{siteName}</span>
+                            <span className={`inline-block mt-0.5 text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(siteName)}`}>{siteName}</span>
                           </td>
                           <td className="py-3 px-3 text-center whitespace-nowrap">
                             {isPending ? (

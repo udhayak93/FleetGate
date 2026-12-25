@@ -5,6 +5,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { AdminHeader, AdminSidebar } from './AdminHeader';
 import { AdminOverview } from './AdminOverview';
 import { useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
+import { ALL_SITES, getSitePageBgClass } from '../../utils/siteTheme';
 
 // Code-split tabs and heavy drawers for lightning-fast initial load
 const AdminMovements = lazy(() => import('./AdminMovements').then(m => ({ default: m.AdminMovements })));
@@ -33,7 +34,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
     movements,
     weeklySummaries = [],
     historicalMovements = [],
-    siteLocations = ['Site A', 'Site B', 'Site C'],
+    siteLocations = ALL_SITES,
     teams,
     states,
     isLoading,
@@ -119,15 +120,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   useViewTransition(tabContentRef, `${activeTab}_${locationFilter}`);
 
   return (
-    <div ref={dashboardRootRef} className={`min-h-screen flex font-sans transition-colors ${
-      locationFilter === 'Site A'
-        ? 'bg-[#FFF1F5] dark:bg-[#200811]'
-        : locationFilter === 'Site B'
-        ? 'bg-[#FDF4FF] dark:bg-[#190B24]'
-        : locationFilter === 'Site C'
-        ? 'bg-[#ECFDF5] dark:bg-[#061D15]'
-        : 'bg-[#EFF6FF] dark:bg-[#08142B]'
-    }`}>
+    <div ref={dashboardRootRef} className={`min-h-screen flex font-sans transition-colors ${getSitePageBgClass(locationFilter)}`}>
 
       {/* ── PRISM SPECTRUM COLLAPSIBLE SIDEBAR + MOBILE DRAWER ── */}
       <AdminSidebar

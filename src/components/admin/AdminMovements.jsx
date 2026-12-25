@@ -7,6 +7,7 @@ import { logAuditEvent } from '../../utils/auditLogger';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
+import { ALL_SITES, getSiteInlineBadgeClass } from '../../utils/siteTheme';
 import { useLorryData } from '../../context/LorryDataContext';
 import { 
   Search, 
@@ -188,16 +189,19 @@ const MovementTableRow = React.memo(({
           <TipperTruckIcon className="w-4 h-4 text-[#6555D9]/70 dark:text-[#A599FF]/80" />
           <span>{mov.plate_number}</span>
         </button>
-        <div className="mt-0.5 pl-5.5">
-          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
-            (mov.location || 'Site A') === 'Site B'
-              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-              : (mov.location || 'Site A') === 'Site C'
-              ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-          }`}>
+        <div className="mt-0.5 pl-5.5 flex items-center gap-1 flex-wrap">
+          <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(mov.location || 'Site A')}`}>
             {mov.location || 'Site A'}
           </span>
+          {(mov.requires_permit_verification || mov.permit_status) && (
+            <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
+              mov.permit_status === 'VERIFIED' || mov.permit_verified
+                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+            }`}>
+              {mov.permit_status === 'VERIFIED' || mov.permit_verified ? 'Permit OK' : 'Permit Pending'}
+            </span>
+          )}
         </div>
       </td>
 
@@ -305,13 +309,7 @@ const MovementTableRow = React.memo(({
               ✓ Cleared OUT
             </span>
           )}
-          <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${
-            (mov.location || 'Site A') === 'Site B'
-              ? 'bg-[#B44BC2]/12 text-[#9636A3] dark:text-[#DC84E8] border-[#B44BC2]/30'
-              : (mov.location || 'Site A') === 'Site C'
-              ? 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30'
-              : 'bg-[#AB274F]/12 text-[#8A1C3E] dark:text-[#FF7AA2] border-[#AB274F]/30'
-          }`}>
+          <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${getSiteInlineBadgeClass(mov.location || 'Site A')}`}>
             {mov.location || 'Site A'}
           </span>
         </div>
@@ -451,8 +449,8 @@ export const AdminMovements = ({
   // Modals
   const orderedTeams = useMemo(() => sortTeamsInOrder(teams), [teams]);
   const [isManualInModalOpen, setIsManualInModalOpen] = useState(false);
-  const defaultManualLoc = activeLocationFilter === 'Site B' ? 'Site B' : (activeLocationFilter === 'Site C' ? 'Site C' : 'Site A');
-  const defaultManualTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : 'Team 1'));
+  const defaultManualLoc = ALL_SITES.includes(activeLocationFilter) ? activeLocationFilter : 'Site A';
+  const defaultManualTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : (defaultManualLoc === 'Site D' ? 'Team 4' : 'Team 1')));
   const [manualInForm, setManualInForm] = useState({
     plateNumber: '',
     team: defaultManualTeam,
@@ -520,7 +518,7 @@ export const AdminMovements = ({
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
   // Reactive IST Date String & configured site list
-  const { todayIST, siteLocations = ['Site A', 'Site B', 'Site C'], getMovementTripNumber } = useLorryData();
+  const { todayIST, siteLocations = ALL_SITES, getMovementTripNumber } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -1021,7 +1019,7 @@ export const AdminMovements = ({
           details: `Admin recorded manual gate IN at ${targetLoc}. Team: ${manualInForm.team}, Remarks: ${manualInForm.remarks || 'None'}`
         });
         setIsManualInModalOpen(false);
-        const resetTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : 'Team 1'));
+        const resetTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : (defaultManualLoc === 'Site D' ? 'Team 4' : 'Team 1')));
         setManualInForm({ plateNumber: '', team: resetTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
         setDeleteSuccessMsg(`Manual IN entry recorded for ${norm} (${targetLoc}).`);
       } else {
@@ -1255,7 +1253,7 @@ export const AdminMovements = ({
             <button
               type="button"
               onClick={() => {
-                const siteDefTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : 'Team 1'));
+                const siteDefTeam = resolveDefaultTeamForSite(orderedTeams, defaultManualLoc)?.name || (defaultManualLoc === 'Site B' ? 'Team 2' : (defaultManualLoc === 'Site C' ? 'Team 3' : (defaultManualLoc === 'Site D' ? 'Team 4' : 'Team 1')));
                 setManualInError(null);
                 setManualInForm({ plateNumber: '', team: siteDefTeam, location: defaultManualLoc, remarks: '', entryTime: '' });
                 setIsManualInModalOpen(true);
@@ -1942,12 +1940,12 @@ export const AdminMovements = ({
                     value={manualInForm.location || defaultManualLoc}
                     onChange={(e) => {
                       const nextLoc = e.target.value;
-                      const nextTeam = resolveDefaultTeamForSite(orderedTeams, nextLoc)?.name || (nextLoc === 'Site B' ? 'Team 2' : (nextLoc === 'Site C' ? 'Team 3' : 'Team 1'));
+                      const nextTeam = resolveDefaultTeamForSite(orderedTeams, nextLoc)?.name || (nextLoc === 'Site B' ? 'Team 2' : (nextLoc === 'Site C' ? 'Team 3' : (nextLoc === 'Site D' ? 'Team 4' : 'Team 1')));
                       setManualInForm({ ...manualInForm, location: nextLoc, team: nextTeam });
                     }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                   >
-                    {(siteLocations && siteLocations.length > 0 ? siteLocations : ['Site A', 'Site B', 'Site C']).map(loc => (
+                    {(siteLocations && siteLocations.length > 0 ? siteLocations : ALL_SITES).map(loc => (
                       <option key={loc} value={loc}>{loc}</option>
                     ))}
                   </CustomSelect>
