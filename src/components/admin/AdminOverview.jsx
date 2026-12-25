@@ -690,8 +690,12 @@ export const AdminOverview = memo(({
               <MapPin className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-lg sm:text-xl font-black font-mono text-[#344054] dark:text-slate-100">
-            <AnimatedNumber value={stats.siteACount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteBCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteCCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteDCount} /> <span className="text-xs font-normal text-slate-400">/</span> <AnimatedNumber value={stats.siteECount} />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm sm:text-base font-black font-mono text-[#344054] dark:text-slate-100">
+            <span title="Site A"><span className="text-[10px] font-bold text-[#0E8378] dark:text-[#4AE0D2]">A:</span><AnimatedNumber value={stats.siteACount} /></span>
+            <span title="Site B"><span className="text-[10px] font-bold text-[#6555D9] dark:text-[#A599FF]">B:</span><AnimatedNumber value={stats.siteBCount} /></span>
+            <span title="Site C"><span className="text-[10px] font-bold text-[#3478E5] dark:text-[#7AB0FF]">C:</span><AnimatedNumber value={stats.siteCCount} /></span>
+            <span title="Site D"><span className="text-[10px] font-bold text-[#F07835] dark:text-[#FF9B62]">D:</span><AnimatedNumber value={stats.siteDCount} /></span>
+            <span title="Site E"><span className="text-[10px] font-bold text-[#B44BC2] dark:text-[#DC84E8]">E:</span><AnimatedNumber value={stats.siteECount} /></span>
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
             <span>Sites A · B · C · D · E</span>

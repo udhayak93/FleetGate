@@ -1075,6 +1075,25 @@ async function handleAPI(req, res) {
     });
   }
 
+  // ── Separate Executive Management Dashboard Access Guard (Permanent Admin / Management only)
+  if (path_ === '/api/executive/access' && method === 'GET') {
+    if (authUser.role === 'admin' && !authUser.is_temporary_admin) {
+      return json(res, 200, {
+        success: true,
+        authorized: true,
+        dashboard: 'executive',
+        role: 'admin',
+        sections: ['operations', 'throughput', 'hourly_comparison', 'daily_reports_audit']
+      });
+    }
+    return json(res, 403, {
+      success: false,
+      authorized: false,
+      code: 'EXECUTIVE_DASHBOARD_FORBIDDEN',
+      error: 'Forbidden: Only authorized Management/Admin accounts can access the Executive Management Dashboard.'
+    });
+  }
+
   const isTempAdminVehicleDeleteRoute =
     (path_ === '/api/movements/batch-delete' && method === 'POST') ||
     (path_.startsWith('/api/movements/') && !path_.startsWith('/api/movements/deleted') && method === 'DELETE');

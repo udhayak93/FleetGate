@@ -40,6 +40,16 @@ export const TripWiseVehicleReportSection = ({
   });
 
   useEffect(() => {
+    if (initialSiteFilter === 'ALL' && canAccessAllSites) {
+      setSiteFilter('ALL');
+      setCurrentPage(1);
+    } else if (initialSiteFilter && permittedSites.includes(initialSiteFilter)) {
+      setSiteFilter(initialSiteFilter);
+      setCurrentPage(1);
+    }
+  }, [initialSiteFilter, canAccessAllSites, permittedSites]);
+
+  useEffect(() => {
     if (siteFilter === 'ALL' && !canAccessAllSites) {
       setSiteFilter(permittedSites[0] || 'Site A');
     } else if (siteFilter !== 'ALL' && !permittedSites.includes(siteFilter)) {

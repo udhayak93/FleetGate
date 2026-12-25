@@ -255,6 +255,7 @@ export const AdminHeader = React.memo(({
   activeTab,
   setActiveTab,
   onOpenStaffView,
+  onOpenExecutiveDashboard,
   movements = [],
   locationFilter = 'ALL',
   siteLocations = ALL_SITES,
@@ -390,7 +391,19 @@ export const AdminHeader = React.memo(({
               </div>
             )}
 
-            {/* Management & Operations Dashboards remain strictly separate */}
+            {/* Switch to Dedicated Executive Management Dashboard (Permanent Admin only) */}
+            {!isDeleteOnlyTempAdmin && onOpenExecutiveDashboard && (
+              <button
+                type="button"
+                data-gsap-btn
+                onClick={onOpenExecutiveDashboard}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#6555D9] to-[#3478E5] hover:opacity-95 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                title="Open Separate Executive Management Dashboard (/executive)"
+              >
+                <LayoutDashboard className="w-3.5 h-3.5" />
+                <span>Executive Dashboard</span>
+              </button>
+            )}
 
             {/* Operational Alerts Bell */}
             <div className="relative" ref={alertsRef}>

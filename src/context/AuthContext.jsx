@@ -234,76 +234,13 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: data.error, code: data.code };
       }
     } catch (apiErr) {
-      console.warn('API login error, trying fallback:', apiErr);
-    }
-
-    // 2. Direct Admin Master Fallback (admin@gmail.com / Staff@2026)
-    if (cleanEmail === 'admin@gmail.com') {
-      if (cleanPass === 'Staff@2026') {
-        const adminUser = {
-          id: 'usr_admin_master',
-          email: 'admin@gmail.com',
-          full_name: 'System Admin',
-          role: 'admin',
-          can_verify_permit: true,
-          is_active: true
-        };
-        commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
-        return { success: true, user: adminUser };
-      } else {
-        return { success: false, error: 'Invalid email or password' };
+      console.warn('API login error:', apiErr);
+      if (!isConfigured) {
+        return { success: false, error: 'Unable to reach authentication server. Please check connection and try again.' };
       }
     }
 
-    // 3. Direct Staff Default Fallback (staff@gmail.com / Staff@123)
-    if (cleanEmail === 'staff@gmail.com') {
-      if (cleanPass === 'Staff@123') {
-        const staffUser = {
-          id: 'usr_staff_gate',
-          email: 'staff@gmail.com',
-          full_name: 'Gate Security Staff',
-          role: 'staff',
-          is_active: true
-        };
-        commitAuthSession(staffUser, `fg_staff_${Date.now()}`);
-        return { success: true, user: staffUser };
-      } else {
-        return { success: false, error: 'Invalid email or password' };
-      }
-    }
-
-    // 3b. Direct Read-Only User Fallback (user@gmail.com / User@12)
-    if (cleanEmail === 'user@gmail.com') {
-      if (cleanPass === 'User@12') {
-        const viewerUser = {
-          id: 'usr_viewer_readonly',
-          email: 'user@gmail.com',
-          full_name: 'Read-Only User',
-          role: 'user',
-          is_active: true
-        };
-        commitAuthSession(viewerUser, `fg_user_${Date.now()}`);
-        return { success: true, user: viewerUser };
-      } else {
-        return { success: false, error: 'Invalid email or password' };
-      }
-    }
-
-    // 4. Check allStaff roster (custom added staff / user / admin)
-    const match = (allStaff || []).find(s => s.email?.toLowerCase?.().trim() === cleanEmail);
-    if (match && cleanEmail !== 'admin@gmail.com' && cleanEmail !== 'staff@gmail.com' && match.password === cleanPass) {
-      const matchedUser = {
-        id: match.id || `usr_${Date.now()}`,
-        email: match.email,
-        full_name: match.full_name || match.name || 'Gate Staff',
-        role: match.role || 'staff',
-        is_active: match.is_active !== false
-      };
-      commitAuthSession(matchedUser, `fg_tok_${Date.now()}`);
-      return { success: true, user: matchedUser };
-    }
-
-    // 5. Fallback to Supabase if configured
+    // 2. Fallback to Supabase only if configured
     if (isConfigured) {
       try {
         const supabase = await getSupabaseClient();
@@ -334,35 +271,8 @@ export const AuthProvider = ({ children }) => {
     return { success: false, error: 'Invalid Staff ID / Email or Password. Please check your credentials.' };
   };
 
-  const loginAsDemoUser = (role = 'staff') => {
-    if (role === 'admin') {
-      const adminUser = {
-        id: 'usr_admin_master',
-        email: 'admin@gmail.com',
-        full_name: 'System Admin',
-        role: 'admin',
-        is_active: true
-      };
-      commitAuthSession(adminUser, `fg_admin_${Date.now()}`);
-    } else if (role === 'user') {
-      const viewerUser = {
-        id: 'usr_viewer_readonly',
-        email: 'user@gmail.com',
-        full_name: 'Read-Only User',
-        role: 'user',
-        is_active: true
-      };
-      commitAuthSession(viewerUser, `fg_user_${Date.now()}`);
-    } else {
-      const staffUser = {
-        id: 'usr_staff_gate',
-        email: 'staff@gmail.com',
-        full_name: 'Gate Security Staff',
-        role: 'staff',
-        is_active: true
-      };
-      commitAuthSession(staffUser, `fg_staff_${Date.now()}`);
-    }
+  const loginAsDemoUser = () => {
+    return { success: false, error: 'Direct client demo login is disabled. Please sign in with authorized credentials.' };
   };
 
   const logout = async () => {

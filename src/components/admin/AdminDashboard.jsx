@@ -27,7 +27,7 @@ const TabLoadingFallback = () => (
   </div>
 );
 
-export const AdminDashboard = ({ onOpenStaffView }) => {
+export const AdminDashboard = ({ onOpenStaffView, onOpenExecutiveDashboard, initialTab }) => {
   const { profile } = useAuth();
   const isDeleteOnlyTempAdmin = Boolean(profile?.is_temporary_admin);
   const {
@@ -75,7 +75,13 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
   } = useLorryData();
 
   // Active Navigation Tab: Temp Admin (Delete Vehicles Only) opens directly on Gate Movements
-  const [activeTab, setActiveTab] = useState(() => (isDeleteOnlyTempAdmin ? 'movements' : 'overview'));
+  const [activeTab, setActiveTab] = useState(() => (isDeleteOnlyTempAdmin ? 'movements' : (initialTab || 'overview')));
+
+  React.useEffect(() => {
+    if (!isDeleteOnlyTempAdmin && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, isDeleteOnlyTempAdmin]);
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
   const [movementsFilterPreset, setMovementsFilterPreset] = useState(null);
   const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
@@ -148,6 +154,7 @@ export const AdminDashboard = ({ onOpenStaffView }) => {
             setActiveTab(tab);
           }}
           onOpenStaffView={onOpenStaffView}
+          onOpenExecutiveDashboard={onOpenExecutiveDashboard}
           movements={filteredLocationMovements}
           locationFilter={locationFilter}
           siteLocations={siteLocations}
