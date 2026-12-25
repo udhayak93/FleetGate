@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format } from 'date-fns';
@@ -10,7 +10,6 @@ import {
   getTripBadgeStyle,
   replaceStateInPlate,
   extractStateFromPlate,
-  getTripColorConfig,
   getTripOrdinal,
   extractTrailingDigits,
   buildKnownVehiclesList,
@@ -19,20 +18,32 @@ import {
 } from '../../utils/vehicleFormatter';
 import { 
   Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search,
-  FileText, Download, Calendar, TrendingUp, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
+  Calendar, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
   Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2, RotateCcw
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
-import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
-import { AdminOverview, ThroughputTrend7Days, ShiftDutyPerformance, isMovementPendingOut } from '../admin/AdminOverview';
-const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
-import { calculateDailyReport, getISTDateString, formatISTDisplayDate, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import { getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
-import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
+
+function isMovementPendingOut(m) {
+  if (!m) return false;
+  const exitTime = m.exit_time || m.out_time;
+  if (exitTime !== null && exitTime !== undefined && String(exitTime).trim() !== '') {
+    return false;
+  }
+  const status = String(m.status || '').trim().toUpperCase();
+  if (status === 'OUT' || status === 'EXITED' || status === 'COMPLETED') {
+    return false;
+  }
+  if (m.is_active_inside === false) {
+    return false;
+  }
+  return status === 'IN' || status === 'INSIDE' || m.is_active_inside === true;
+}
 import {
   ALL_SITES,
   getSitePageBgClass,
@@ -498,42 +509,17 @@ export const StaffSimpleScreen = () => {
     return (activeLorries || []).filter(m => (m.location || 'Site A') === targetLoc);
   }, [activeLorries, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
 
-  // Reuse deduplicated live + archived movements from LorryDataContext, scoped to authorized site(s)
-  const allowedHistoricalMovements = useMemo(() => {
-    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
-    return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
-  }, [historicalMovements, movements, allowedSitesSet]);
-
-  const siteAllHistoricalMovements = useMemo(() => {
-    const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
-    if (locationScope === 'ALL' && canAccessAllSites) {
-      return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
-    }
-    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
-    return (src || []).filter(m => (m.location || 'Site A') === targetLoc);
-  }, [historicalMovements, movements, locationScope, canAccessAllSites, allowedSitesSet, activeLocation]);
-
-  // Daily Report & PDF Date State synced reactively across IST midnight rollover
+  // Records Date State synced reactively across IST midnight rollover
   const prevTodayRef = useRef(todayIST);
   const [selectedRecordsDate, setSelectedRecordsDate] = useState(todayIST);
-  const [dailyReportDate, setDailyReportDate] = useState(todayIST);
-  const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
 
   useEffect(() => {
     if (prevTodayRef.current !== todayIST) {
       const oldToday = prevTodayRef.current;
       prevTodayRef.current = todayIST;
       setSelectedRecordsDate(prev => (prev === oldToday ? todayIST : prev));
-      setDailyReportDate(prev => (prev === oldToday ? todayIST : prev));
     }
   }, [todayIST]);
-
-  const siteHistoricalMovements = useMemo(() => {
-    if (dailyReportDate === todayIST || !Array.isArray(weeklySummaries) || weeklySummaries.length === 0) {
-      return siteMovements;
-    }
-    return siteAllHistoricalMovements;
-  }, [weeklySummaries, siteMovements, siteAllHistoricalMovements, dailyReportDate, todayIST]);
 
   // Active Vehicle States (Default: TN, AP, plus customizable KA, KL, etc.)
   const activeStates = useMemo(() => {
@@ -1110,98 +1096,18 @@ export const StaffSimpleScreen = () => {
     setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
   };
 
-  // Available historical report dates for the active location (live + archived summaries without full row reconstruction)
-  const availableDates = useMemo(() => {
-    const set = new Set();
-    for (let i = 0; i < (siteMovements || []).length; i++) {
-      const m = siteMovements[i];
-      const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
-      if (d) set.add(d);
-    }
-    for (let w = 0; w < (weeklySummaries || []).length; w++) {
-      const dbList = weeklySummaries[w]?.daily_breakdown;
-      if (!Array.isArray(dbList)) continue;
-      for (let k = 0; k < dbList.length; k++) {
-        if (dbList[k]?.date) set.add(dbList[k].date);
-      }
-    }
-    return Array.from(set).sort().reverse();
-  }, [siteMovements, weeklySummaries]);
-
-  const handlePrevReportDay = () => {
-    const base = dailyReportDate === 'ALL' ? todayIST : dailyReportDate;
-    const cur = new Date(base + 'T00:00:00+05:30');
-    cur.setDate(cur.getDate() - 1);
-    const d = getISTDateString(cur);
-    setDailyReportDate(d);
-    setSelectedRecordsDate(d);
-  };
-
-  const handleNextReportDay = () => {
-    const base = dailyReportDate === 'ALL' ? todayIST : dailyReportDate;
-    const cur = new Date(base + 'T00:00:00+05:30');
-    cur.setDate(cur.getDate() + 1);
-    const d = getISTDateString(cur);
-    setDailyReportDate(d);
-    setSelectedRecordsDate(d);
-  };
-
   const handlePrevRecordsDay = () => {
     const base = selectedRecordsDate === 'ALL' ? todayIST : selectedRecordsDate;
     const cur = new Date(base + 'T00:00:00+05:30');
     cur.setDate(cur.getDate() - 1);
-    const d = getISTDateString(cur);
-    setSelectedRecordsDate(d);
-    setDailyReportDate(d);
+    setSelectedRecordsDate(getISTDateString(cur));
   };
 
   const handleNextRecordsDay = () => {
     const base = selectedRecordsDate === 'ALL' ? todayIST : selectedRecordsDate;
     const cur = new Date(base + 'T00:00:00+05:30');
     cur.setDate(cur.getDate() + 1);
-    const d = getISTDateString(cur);
-    setSelectedRecordsDate(d);
-    setDailyReportDate(d);
-  };
-
-  const staffDailyReport = useMemo(() => {
-    return calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers, {
-      aggregateBySite: effectiveLocationFilter === 'ALL'
-    });
-  }, [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter]);
-
-  const handleDownloadStaffDailyPDF = async () => {
-    try {
-      setIsExportingDailyPDF(true);
-      await generateDailyReportPDF(staffDailyReport);
-    } catch (err) {
-      console.error('Error generating daily PDF from staff screen:', err);
-      alert('Failed to generate Daily PDF: ' + err.message);
-    } finally {
-      setIsExportingDailyPDF(false);
-    }
-  };
-
-  // Click handler for Trip-Wise Vehicle Count cards in Daily Reports & Audit
-  const handleDailyReportTripCardClick = (tierNumber) => {
-    const isCurrentlySelected = selectedTripFilter === tierNumber;
-    const newFilter = isCurrentlySelected ? 'ALL' : tierNumber;
-
-    setSelectedTripFilter(newFilter);
-    setActiveFilter('ALL');
-
-    if (dailyReportDate && dailyReportDate !== selectedRecordsDate) {
-      setSelectedRecordsDate(dailyReportDate);
-    }
-
-    if (!isCurrentlySelected) {
-      setTimeout(() => {
-        const el = document.getElementById('lorry-records-section');
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      }, 80);
-    }
+    setSelectedRecordsDate(getISTDateString(cur));
   };
 
   // Check strict format: TN + 2 digits + 1-2 letters + 4 digits
@@ -1517,58 +1423,11 @@ export const StaffSimpleScreen = () => {
     return movementTripNumberMap.get(mov.id) || 1;
   }, [getGlobalMovementTripNumber, movementTripNumberMap]);
 
-  // Memoized dashboard & sidebar callbacks (preserves React.memo effectiveness while typing)
+  // Scroll helper for IN/OUT sections
   const scrollToLorryRecords = useCallback(() => {
     const el = document.getElementById('lorry-records-section');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
-
-  const handleOverviewSelectFilter = useCallback((filter) => {
-    setActiveFilter(filter);
-    setSelectedTripFilter('ALL');
-    scrollToLorryRecords();
-  }, [scrollToLorryRecords]);
-
-  const handleOverviewSelectTripBucket = useCallback((bucket) => {
-    setSelectedTripFilter(bucket);
-    setActiveFilter('ALL');
-    scrollToLorryRecords();
-  }, [scrollToLorryRecords]);
-
-  const handleOverviewSelectTeam = useCallback((teamName) => {
-    setTeamFilter(teamName);
-    scrollToLorryRecords();
-  }, [scrollToLorryRecords]);
-
-  const handleOverviewDateRangeChange = useCallback((preset, particularDateVal) => {
-    if (preset === 'TODAY') {
-      setSelectedRecordsDate(todayIST);
-      setDailyReportDate(todayIST);
-    } else if (preset === 'YESTERDAY') {
-      setSelectedRecordsDate(yesterdayIST);
-      setDailyReportDate(yesterdayIST);
-    } else if (preset === 'ALL') {
-      setSelectedRecordsDate('ALL');
-    } else if (preset === 'PARTICULAR_DATE' && particularDateVal) {
-      setSelectedRecordsDate(particularDateVal);
-      setDailyReportDate(particularDateVal);
-    }
-  }, [todayIST, yesterdayIST]);
-
-  const handleSideTeamSelect = useCallback((team) => {
-    setTeamFilter(team);
-    setActiveFilter('ALL');
-  }, []);
-
-  const handleThroughputSelectDate = useCallback((dateStr) => {
-    setSelectedRecordsDate(dateStr);
-    setDailyReportDate(dateStr);
-    setActiveFilter('ALL');
-    setSelectedTripFilter('ALL');
-    setTeamFilter('ALL');
-    setSearchQuery('');
-    scrollToLorryRecords();
-  }, [scrollToLorryRecords]);
 
   // Handle Lorry IN using exact mobile time + optional remarks
   const handleRecordIn = async (e) => {
@@ -1966,7 +1825,7 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
-        {/* Quick Navigation Jump Pills (Operations Staff Permitted Sections: IN & OUT) */}
+        {/* Quick Navigation Jump Pills (Operations Staff Permitted Sections: IN & OUT ONLY) */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
           <a
             href="#lorry-entry-form"
@@ -1981,20 +1840,6 @@ export const StaffSimpleScreen = () => {
           >
             <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
             <span>Vehicle OUT ({displayedMovements.length})</span>
-          </a>
-          <a
-            href="#staff-executive-dashboard"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#6555D9] dark:hover:text-[#A599FF] hover:border-[#6555D9]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <TrendingUp className="w-3.5 h-3.5 text-[#6555D9] dark:text-[#A599FF]" />
-            <span>Operations Dashboard</span>
-          </a>
-          <a
-            href="#staff-daily-reports"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#12A89A] dark:hover:text-[#4AE0D2] hover:border-[#12A89A]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 text-[#12A89A]" />
-            <span>Daily Reports & PDF</span>
           </a>
         </div>
 
@@ -2441,44 +2286,10 @@ export const StaffSimpleScreen = () => {
         </div>
 
         {/* =========================================================================
-            EXECUTIVE OPERATIONS DASHBOARD (Identical to Admin Console Overview)
-            Features: Live IST Sync, Date Presets (Today, Yesterday, 7 Days, etc.),
-            8 KPI Metric Cards, 7-Day Throughput Trend, Trip Frequency Breakdown,
-            and Shift Duty Performance.
+            SECTION 3 — VEHICLE OUT & LORRY RECORDS TABLE (FULL WIDTH)
             ========================================================================= */}
-        <div id="staff-executive-dashboard">
-          <AdminOverview
-            movements={siteMovements}
-            historicalMovements={siteAllHistoricalMovements}
-            locationFilter={effectiveLocationFilter}
-            allowedSites={allowedSites}
-            teams={teams}
-            selectedDate={selectedRecordsDate}
-            isHistoryLoading={isHistoryLoading}
-            historyProgress={historyProgress}
-            isInitialSyncPending={isInitialSyncPending}
-            onNavigateToMovements={scrollToLorryRecords}
-            onSelectFilter={handleOverviewSelectFilter}
-            onSelectTripBucket={handleOverviewSelectTripBucket}
-            onSelectTeam={handleOverviewSelectTeam}
-            onDateRangeChange={handleOverviewDateRangeChange}
-            activeFilter={activeFilter}
-            selectedTripFilter={selectedTripFilter}
-            teamFilter={teamFilter}
-            hideThroughputTrend={true}
-            hideTripFrequency={true}
-            hideShiftDuty={true}
-            hideHourlyComparison={true}
-          />
-        </div>
-
-        {/* =========================================================================
-            TODAY'S LORRY RECORDS & 7-DAY THROUGHPUT TREND (SIDE-BY-SIDE)
-            ========================================================================= */}
-        <div id="lorry-records-section" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          
-          {/* LEFT: Today's Lorry Records Table */}
-          <div ref={staffRecordsCardRef} data-gsap-reveal className="min-w-0 lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
+        <div id="lorry-records-section" className="w-full">
+          <div ref={staffRecordsCardRef} data-gsap-reveal className="w-full min-w-0 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
           
           {/* Clean Unified Corporate Table Header */}
           <div className="p-4 bg-slate-50 dark:bg-[#0F172A] border-b border-slate-200 dark:border-[#24324D] space-y-3">
@@ -2491,7 +2302,7 @@ export const StaffSimpleScreen = () => {
                     ? typeof selectedTripFilter === 'number'
                       ? `${selectedTripFilter}${getTripOrdinal(selectedTripFilter)} Trip Vehicle Details`
                       : selectedTripFilter === 'OVERFLOW'
-                      ? `${(staffDailyReport?.tripCategories?.maxTier || 5) + 1}+ Trips Vehicle Details`
+                      ? `${(tripTiers.length || 5) + 1}+ Trips Vehicle Details`
                       : '2+ Trips Vehicle Details'
                     : selectedRecordsDate === todayIST
                     ? "Today's Lorry Records"
@@ -2967,317 +2778,7 @@ export const StaffSimpleScreen = () => {
             </div>
           )}
           </div>
-
-          {/* RIGHT: 7-Day Throughput Trend & Shift Duty Performance */}
-          <div className="min-w-0 lg:col-span-5 xl:col-span-4 sticky top-16 space-y-4">
-            <ThroughputTrend7Days
-              movements={siteMovements}
-              historicalMovements={siteAllHistoricalMovements}
-              weeklySummaries={weeklySummaries}
-              locationFilter={effectiveLocationFilter}
-              allowedSites={allowedSites}
-              selectedDate={selectedRecordsDate}
-              onSelectDate={handleThroughputSelectDate}
-            />
-            <ShiftDutyPerformance 
-              movements={staffDayMovements}
-              teams={orderedTeams}
-              onSelectTeam={handleSideTeamSelect}
-              teamFilter={teamFilter}
-            />
-          </div>
-
         </div>
-
-        {/* =========================================================================
-            HOURLY LORRY COUNT COMPARISON (2-DATE GROUPED BAR CHART)
-            ========================================================================= */}
-        <div data-gsap-reveal>
-          <Suspense fallback={null}>
-            <HourlyLorryComparison movements={siteAllHistoricalMovements} />
-          </Suspense>
-        </div>
-
-        {/* =========================================================================
-            DAILY REPORT & AUDIT SECTION (Staff Screen - At Bottom)
-            ========================================================================= */}
-        <div id="staff-daily-reports" data-gsap-reveal className="bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl p-4 sm:p-5 shadow-xs transition-colors space-y-4">
-          
-          {/* Section Header: Title, Date Selector, Prev/Next, and PDF Download Button */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-[#24324D]">
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="p-2 rounded-xl bg-[#6555D9]/15 text-[#6555D9] dark:text-[#A599FF]">
-                  <FileText className="w-5 h-5" />
-                </span>
-                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-wide">
-                  DAILY REPORTS & AUDIT
-                </h2>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Trip distribution statistics and official A4 Daily Report PDF download.
-              </p>
-            </div>
-
-            {/* Controls: Date Picker & PDF Download CTA */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Prev Day */}
-              <button
-                type="button"
-                onClick={handlePrevReportDay}
-                className="p-2 rounded-xl border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition"
-                title="Previous Day"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-
-              {/* Date Input */}
-              <div className="flex items-center bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] rounded-xl px-3 py-1.5 shadow-inner">
-                <Calendar className="w-4 h-4 text-[#6555D9] dark:text-[#A599FF] mr-2 shrink-0" />
-                <input
-                  type="date"
-                  value={dailyReportDate === 'ALL' ? todayIST : dailyReportDate}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setDailyReportDate(val);
-                    setSelectedRecordsDate(val);
-                  }}
-                  className="bg-transparent text-xs font-semibold text-slate-900 dark:text-slate-100 outline-none cursor-pointer"
-                />
-              </div>
-
-              {/* Next Day */}
-              <button
-                type="button"
-                onClick={handleNextReportDay}
-                disabled={dailyReportDate >= todayIST}
-                className="p-2 rounded-xl border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#1B2640] transition disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Next Day"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-
-              {/* Download PDF Button */}
-              <button
-                type="button"
-                data-gsap-btn
-                onClick={handleDownloadStaffDailyPDF}
-                disabled={isExportingDailyPDF}
-                className="flex items-center space-x-1.5 px-3.5 py-2 bg-[#F07835] hover:bg-[#DC6624] text-white rounded-xl text-xs font-black shadow-md shadow-[#F07835]/20 hover:shadow-lg transition-all active:scale-95 disabled:opacity-50"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>{isExportingDailyPDF ? 'Generating...' : 'Download Daily Report (PDF)'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Quick Available Date Pills */}
-          {availableDates.length > 0 && (
-            <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none">
-              <span className="text-[10px] font-bold text-slate-400 uppercase shrink-0">Dates:</span>
-              {availableDates.slice(0, 7).map(dStr => (
-                <button
-                  key={dStr}
-                  type="button"
-                  onClick={() => {
-                    setDailyReportDate(dStr);
-                    setSelectedRecordsDate(dStr);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold transition shrink-0 cursor-pointer ${
-                    dailyReportDate === dStr
-                      ? 'bg-[#6555D9] text-white font-bold shadow-xs'
-                      : 'bg-slate-100 dark:bg-[#1B2640] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-[#24324D]'
-                  }`}
-                >
-                  {formatISTDisplayDate(dStr)}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Trip-Wise Distinct Category Cards (1st Trip, 2nd Trip, 3rd Trip, 4th Trip, 5+ Trips) */}
-          <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white flex items-center space-x-1.5">
-                <TrendingUp className="w-4 h-4 text-[#B44BC2]" />
-                <span>Trip-Wise Vehicle Count ({staffDailyReport.displayDate})</span>
-              </h3>
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 italic">Each vehicle counted once in final category</span>
-            </div>
-
-            {(() => {
-              const totalCards = tripTiers.length + (staffDailyReport.tripCategories.trips8Plus > 0 ? 1 : 0);
-              const totalCategoryVehicles = tripTiers.reduce((acc, tier) => {
-                const c = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
-                  tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
-                  tier.tier === 2 ? staffDailyReport?.tripCategories?.trips2 :
-                  tier.tier === 3 ? staffDailyReport?.tripCategories?.trips3 :
-                  tier.tier === 4 ? staffDailyReport?.tripCategories?.trips4 :
-                  tier.tier === 5 ? staffDailyReport?.tripCategories?.trips5 :
-                  tier.tier === 6 ? staffDailyReport?.tripCategories?.trips6 :
-                  tier.tier === 7 ? staffDailyReport?.tripCategories?.trips7 : 0
-                )) || 0;
-                return acc + c;
-              }, 0) + Number(staffDailyReport?.tripCategories?.trips8Plus || 0);
-              const lgGridCols =
-                totalCards <= 1 ? 'lg:grid-cols-1' :
-                totalCards === 2 ? 'lg:grid-cols-2' :
-                totalCards === 3 ? 'lg:grid-cols-3' :
-                totalCards === 4 ? 'lg:grid-cols-4' :
-                totalCards === 5 ? 'lg:grid-cols-5' :
-                totalCards === 6 ? 'lg:grid-cols-6' :
-                totalCards >= 8 ? 'lg:grid-cols-8' :
-                'lg:grid-cols-7';
-              return (
-            <div className={`grid grid-cols-2 sm:grid-cols-4 ${lgGridCols} gap-2.5 sm:gap-3`}>
-              {tripTiers.map((tier) => {
-                const count = (staffDailyReport?.tripCategories?.tierCounts?.[tier.tier] ?? (
-                  tier.tier === 1 ? staffDailyReport?.tripCategories?.trips1 :
-                  tier.tier === 2 ? staffDailyReport?.tripCategories?.trips2 :
-                  tier.tier === 3 ? staffDailyReport?.tripCategories?.trips3 :
-                  tier.tier === 4 ? staffDailyReport?.tripCategories?.trips4 :
-                  tier.tier === 5 ? staffDailyReport?.tripCategories?.trips5 :
-                  tier.tier === 6 ? staffDailyReport?.tripCategories?.trips6 :
-                  tier.tier === 7 ? staffDailyReport?.tripCategories?.trips7 : 0
-                )) || 0;
-                const colorCfg = getTripColorConfig(tier.tier);
-                const hex = colorCfg.hex || '#6555D9';
-                const isSelected = selectedTripFilter === tier.tier;
-                const pct = totalCategoryVehicles > 0 ? Math.round((count / totalCategoryVehicles) * 100) : 0;
-
-                return (
-                  <button
-                    key={tier.tier}
-                    type="button"
-                    onClick={() => handleDailyReportTripCardClick(tier.tier)}
-                    style={{
-                      background: isSelected
-                        ? `linear-gradient(135deg, ${hex} 0%, ${hex}DD 100%)`
-                        : `linear-gradient(145deg, ${hex}24 0%, ${hex}0D 55%, ${hex}05 100%)`,
-                      borderColor: isSelected ? hex : `${hex}66`,
-                      boxShadow: isSelected ? `0 10px 24px -8px ${hex}99` : undefined
-                    }}
-                    className={`relative overflow-hidden p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
-                      isSelected
-                        ? 'text-white ring-2 ring-offset-2 ring-[#F07835] dark:ring-offset-[#131C31] scale-[1.03]'
-                        : 'hover:scale-[1.03] hover:shadow-md active:scale-95'
-                    }`}
-                    title={`Click to filter vehicles on ${tier.label}`}
-                  >
-                    <div
-                      className="absolute inset-x-0 top-0 h-1"
-                      style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.6)' : hex }}
-                    />
-                    <div
-                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                        isSelected ? 'bg-black/20 text-white' : 'text-white shadow-2xs'
-                      }`}
-                      style={!isSelected ? { backgroundColor: hex } : undefined}
-                    >
-                      {tier.label}
-                    </div>
-                    <div className={`text-2xl sm:text-3xl font-black font-mono mt-1.5 ${
-                      isSelected ? 'text-white' : 'text-slate-900 dark:text-white'
-                    }`}>
-                      {count}
-                    </div>
-                    <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${
-                      isSelected ? 'bg-black/25' : 'bg-slate-200/80 dark:bg-[#0B1120]/70'
-                    }`}>
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                          width: `${Math.max(pct, count > 0 ? 8 : 0)}%`,
-                          backgroundColor: isSelected ? '#FFFFFF' : hex
-                        }}
-                      />
-                    </div>
-                    <div
-                      className={`text-[10px] font-bold mt-1 font-mono ${isSelected ? 'text-white/95' : ''}`}
-                      style={!isSelected ? { color: hex } : undefined}
-                    >
-                      {count === 1 ? '1 vehicle' : `${count} vehicles`} · {pct}%
-                    </div>
-                  </button>
-                );
-              })}
-
-              {/* Overflow tier card if any vehicles exceed configured max tier */}
-              {staffDailyReport.tripCategories.trips8Plus > 0 && (() => {
-                const overCount = Number(staffDailyReport.tripCategories.trips8Plus || 0);
-                const overPct = totalCategoryVehicles > 0 ? Math.round((overCount / totalCategoryVehicles) * 100) : 0;
-                const isSelected = selectedTripFilter === 'OVERFLOW';
-                const hex = '#E34B3F';
-                return (
-                  <button
-                    type="button"
-                    onClick={() => handleDailyReportTripCardClick('OVERFLOW')}
-                    style={{
-                      background: isSelected
-                        ? `linear-gradient(135deg, ${hex} 0%, #B44BC2 100%)`
-                        : `linear-gradient(145deg, ${hex}26 0%, ${hex}0D 100%)`,
-                      borderColor: isSelected ? hex : `${hex}66`,
-                      boxShadow: isSelected ? `0 10px 24px -8px ${hex}99` : undefined
-                    }}
-                    className={`relative overflow-hidden col-span-2 sm:col-span-1 p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
-                      isSelected
-                        ? 'text-white ring-2 ring-offset-2 ring-[#E34B3F] dark:ring-offset-[#131C31] scale-[1.03]'
-                        : 'hover:scale-[1.03] hover:shadow-md active:scale-95'
-                    }`}
-                    title="Click to filter vehicles with extended trips"
-                  >
-                    <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.6)' : hex }} />
-                    <div
-                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                        isSelected ? 'bg-black/20 text-white' : 'text-white shadow-2xs'
-                      }`}
-                      style={!isSelected ? { backgroundColor: hex } : undefined}
-                    >
-                      {(staffDailyReport.tripCategories.maxTier || 5) + 1}+ Trips
-                    </div>
-                    <div className={`text-2xl sm:text-3xl font-black font-mono mt-1.5 ${
-                      isSelected ? 'text-white' : 'text-slate-900 dark:text-white'
-                    }`}>
-                      {overCount}
-                    </div>
-                    <div className={`w-full h-1.5 rounded-full mt-2 overflow-hidden ${
-                      isSelected ? 'bg-black/25' : 'bg-slate-200/80 dark:bg-[#0B1120]/70'
-                    }`}>
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                          width: `${Math.max(overPct, overCount > 0 ? 8 : 0)}%`,
-                          backgroundColor: isSelected ? '#FFFFFF' : hex
-                        }}
-                      />
-                    </div>
-                    <div
-                      className={`text-[10px] font-bold mt-1 font-mono ${isSelected ? 'text-white/95' : ''}`}
-                      style={!isSelected ? { color: hex } : undefined}
-                    >
-                      {overCount} vehicles · {overPct}%
-                    </div>
-                  </button>
-                );
-              })()}
-            </div>
-              );
-            })()}
-          </div>
-        </div>
-
-        {/* =========================================================================
-            TRIP-WISE VEHICLE COUNT REPORT & PDF DOWNLOAD
-            ========================================================================= */}
-        <TripWiseVehicleReportSection
-          movements={allowedHistoricalMovements}
-          todayIST={todayIST}
-          yesterdayIST={yesterdayIST}
-          siteLocations={siteLocations}
-          allowedSites={allowedSites}
-          canAccessAllSites={canAccessAllSites}
-          initialSiteFilter={locationScope}
-        />
 
       </main>
 
