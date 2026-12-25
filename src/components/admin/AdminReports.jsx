@@ -368,7 +368,7 @@ export const AdminReports = ({
                 </tr>
               ) : (
                 paginatedMovements.map((mov, idx) => {
-                  const serialNumber = (currentPage - 1) * pageSize + idx + 1;
+                  const serialNumber = reportMovements.length - ((currentPage - 1) * pageSize + idx);
                   const inTimeFormatted = mov.entry_time ? format(new Date(mov.entry_time), 'dd MMM, hh:mm a') : '-';
                   const outTimeFormatted = mov.exit_time ? format(new Date(mov.exit_time), 'dd MMM, hh:mm a') : 'Pending';
                   
@@ -380,7 +380,7 @@ export const AdminReports = ({
                     duration = `${Math.floor(diffM / 60)}h ${diffM % 60}m`;
                   }
 
-                  const tripNum = mov.trip_number || mov.visit_number || serialNumber;
+                  const tripNum = mov.trip_number || mov.visit_number || 1;
 
                   return (
                     <tr key={mov.id || idx} className="hover:bg-slate-50 dark:hover:bg-[#1B2640]/80 transition">

@@ -426,7 +426,7 @@ export const PermitVerificationSection = ({
                     }`}
                   >
                     <td className="py-3 px-3 text-center font-mono font-bold text-slate-400">
-                      {idx + 1}
+                      {filteredQueue.length - idx}
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <div className="flex items-center space-x-2">

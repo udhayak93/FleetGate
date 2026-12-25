@@ -738,7 +738,7 @@ export const UserReadOnlyScreen = () => {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-[10px] font-mono text-slate-400">#{idx + 1}</span>
+                            <span className="text-[10px] font-mono text-slate-400">#{displayedMovements.length - idx}</span>
                             <button
                               type="button"
                               onClick={() => setSelectedVehicleHistoryPlate(mov.plate_number)}
@@ -810,7 +810,7 @@ export const UserReadOnlyScreen = () => {
                       const siteName = mov.location || 'Site A';
                       return (
                         <tr key={mov.id} className={`hover:bg-slate-50/90 dark:hover:bg-[#1B2640]/80 ${isPending ? 'bg-[#12A89A]/6 dark:bg-[#12A89A]/10' : ''}`}>
-                          <td className="py-3 px-2.5 text-center font-mono text-xs font-bold text-slate-500">{idx + 1}</td>
+                          <td className="py-3 px-2.5 text-center font-mono text-xs font-bold text-slate-500">{displayedMovements.length - idx}</td>
                           <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
                             <div className="flex items-center space-x-2">
                               <button

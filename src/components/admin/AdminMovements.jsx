@@ -1674,7 +1674,7 @@ export const AdminMovements = ({
                   <MovementTableRow
                     key={mov.id}
                     mov={mov}
-                    serialNumber={(currentPage - 1) * pageSize + idx + 1}
+                    serialNumber={filteredMovements.length - ((currentPage - 1) * pageSize + idx)}
                     tripNumber={getMovementTripNumber ? getMovementTripNumber(mov) : undefined}
                     isRowSelected={selectedRowIds.has(mov.id)}
                     isDeleteOnlyTempAdmin={isDeleteOnlyTempAdmin}
