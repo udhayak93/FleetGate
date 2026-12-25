@@ -72,8 +72,8 @@ function serializeTeamDoc(doc) {
 
 const MONGODB_URI = sanitizeMongoUri(process.env.MONGODB_URI);
 const DB_NAME = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
-const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'staff@gmail.com';
-const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Staff@2026';
+const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
+const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
 const STAFF_GMAIL_PASS = cleanEnvStr(process.env.STAFF_GMAIL_PASS) || 'Staff@123';
 const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
 
@@ -154,11 +154,39 @@ async function ensureDefaultsSeeded(sCol, tCol) {
       );
     }
 
-    if (legacyAdminDoc && legacyAdminDoc.is_active !== false) {
+    if (!legacyAdminDoc) {
+      ops.push(
+        sCol.insertOne({
+          id: 'usr_exec_management',
+          name: 'Management Executive',
+          full_name: 'Management Executive',
+          email: ADMIN_EMAIL,
+          password: hashPassword(ADMIN_PASS),
+          role: 'admin',
+          is_active: true,
+          is_temporary_admin: false,
+          created_at: new Date(),
+          updated_at: new Date()
+        })
+      );
+    } else if (
+      legacyAdminDoc.disabled_reason ||
+      legacyAdminDoc.role !== 'admin' ||
+      legacyAdminDoc.is_active === false ||
+      legacyAdminDoc.is_temporary_admin
+    ) {
       ops.push(
         sCol.updateOne(
-          { email: 'admin@gmail.com' },
-          { $set: { is_active: false, disabled_reason: 'Disabled — Management uses staff@gmail.com', updated_at: new Date() } }
+          { email: ADMIN_EMAIL },
+          {
+            $set: {
+              role: 'admin',
+              is_active: true,
+              is_temporary_admin: false,
+              disabled_reason: null,
+              updated_at: new Date()
+            }
+          }
         )
       );
     }
@@ -889,41 +917,69 @@ export default async function handler(req, res) {
       const cleanEmail = email?.toLowerCase?.().trim();
       const cleanPass = password?.trim();
 
-      // Legacy admin@gmail.com login is disabled; Management signs in via staff@gmail.com
-      if (cleanEmail === 'admin@gmail.com') {
-        return json(res, 401, {
-          success: false,
-          error: 'Account admin@gmail.com is disabled. Please sign in with staff@gmail.com.'
+      // Primary Permanent Admin login (admin@gmail.com -> Executive Management Dashboard & Admin Console)
+      if (cleanEmail === ADMIN_EMAIL) {
+        let adminUser = await staffCol.findOne({ email: ADMIN_EMAIL });
+        const passValid =
+          cleanPass === ADMIN_PASS ||
+          (adminUser && verifyPassword(cleanPass, adminUser.password));
+        if (!passValid) {
+          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        }
+        if (adminUser && adminUser.disabled_reason) {
+          await staffCol.updateOne(
+            { email: ADMIN_EMAIL },
+            { $set: { is_active: true, role: 'admin', is_temporary_admin: false, disabled_reason: null, updated_at: new Date() } }
+          ).catch(() => {});
+          adminUser.is_active = true;
+          adminUser.role = 'admin';
+          adminUser.is_temporary_admin = false;
+        }
+        if (adminUser && adminUser.is_active === false) {
+          return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
+        }
+        const loginNow = new Date();
+        if (!adminUser) {
+          adminUser = {
+            id: 'usr_exec_management',
+            name: 'Management Executive',
+            full_name: 'Management Executive',
+            email: ADMIN_EMAIL,
+            password: hashPassword(ADMIN_PASS),
+            role: 'admin',
+            is_active: true,
+            is_temporary_admin: false,
+            created_at: loginNow,
+            last_login_at: loginNow,
+            last_activity_at: loginNow
+          };
+          await staffCol.insertOne(adminUser).catch(() => {});
+        } else {
+          await staffCol.updateOne(
+            { id: adminUser.id },
+            { $set: { last_login_at: loginNow, last_activity_at: loginNow } }
+          ).catch(() => {});
+        }
+        const safeUser = serializeStaffDoc({
+          ...adminUser,
+          role: 'admin',
+          is_temporary_admin: false,
+          dashboard_scope: 'executive',
+          last_login_at: loginNow,
+          last_activity_at: loginNow
         });
+        const token = signAuthToken({ ...safeUser, dashboard_scope: 'executive' }, AUTH_SECRET);
+        return json(res, 200, { success: true, user: safeUser, token });
       }
 
-      // Dual-mode staff@gmail.com:
-      // - ADMIN_PASS (Staff@2026) -> Executive Management Dashboard (permanent admin)
-      // - STAFF_GMAIL_PASS (Staff@123) -> Operations Staff Dashboard (staff IN/OUT only)
+      // Operations Staff login (staff@gmail.com -> Operations Dashboard IN/OUT only; never Admin Dashboards)
       if (cleanEmail === 'staff@gmail.com') {
         const dbStaffUser = await staffCol.findOne({ email: 'staff@gmail.com' });
         if (dbStaffUser && dbStaffUser.is_active === false) {
           return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
         }
 
-        if (cleanPass === ADMIN_PASS) {
-          const mgmtUser = {
-            id: 'usr_exec_management',
-            name: 'Management Executive',
-            full_name: 'Management Executive',
-            email: 'staff@gmail.com',
-            role: 'admin',
-            is_active: true,
-            is_temporary_admin: false,
-            auth_mode: 'management_password',
-            dashboard_scope: 'executive'
-          };
-          const safeUser = serializeStaffDoc(mgmtUser);
-          const token = signAuthToken({ ...safeUser, auth_mode: 'management_password', dashboard_scope: 'executive' }, AUTH_SECRET);
-          return json(res, 200, { success: true, user: safeUser, token });
-        }
-
-        if (cleanPass === STAFF_GMAIL_PASS) {
+        if (cleanPass === STAFF_GMAIL_PASS || (dbStaffUser && verifyPassword(cleanPass, dbStaffUser.password))) {
           let user = dbStaffUser;
           if (!user) {
             user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };

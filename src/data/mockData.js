@@ -1,7 +1,7 @@
 export const INITIAL_PROFILES = [
   {
     id: 'usr_exec_management',
-    email: 'staff@gmail.com',
+    email: 'admin@gmail.com',
     full_name: 'Management Executive',
     role: 'admin',
     is_active: true,
