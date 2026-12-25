@@ -66,10 +66,10 @@ export const StaffLoginView = () => {
   };
 
   return (
-    <div ref={pageRef} className="min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
+    <div ref={pageRef} className="fg-login-page min-h-screen bg-[#F5F6FA] dark:bg-[#0B1120] flex flex-col justify-between items-center px-4 sm:px-6 py-8 relative transition-colors font-sans overflow-hidden">
       
       {/* Ambient background glow */}
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-zinc-400/15 via-slate-300/10 to-zinc-500/15 blur-2xl pointer-events-none rounded-full" />
+      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[400px] bg-gradient-to-tr from-[#6555D9]/15 via-[#3478E5]/10 to-[#12A89A]/10 blur-3xl pointer-events-none rounded-full" />
 
       {/* Top Navbar */}
       <div data-gsap-enter className="w-full max-w-5xl flex items-center justify-between pb-6 relative z-10">
@@ -99,7 +99,7 @@ export const StaffLoginView = () => {
 
       {/* Main Login Card */}
       <div data-gsap-enter className="w-full max-w-md my-auto relative z-10">
-        <div className="relative overflow-hidden glass-surface bg-[#F3F4F6]/75 dark:bg-[#22252B]/68 backdrop-blur-md border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
+        <div className="relative overflow-hidden bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-xl border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6555D9] via-[#3478E5] to-[#12A89A]" />
           
           {/* Card Header */}

@@ -167,40 +167,40 @@ html.dark .fg-glass-canvas {
     radial-gradient(860px 520px at 48% 105%, rgba(82, 82, 91, 0.12), transparent 62%);
 }
 
-/* Global Neutral Grey Glassmorphism with Light Blur (all border colors preserved) */
+/* Global Neutral Grey Glassmorphism with Light Blur (all border colors & login page preserved) */
 @media screen {
-  html.light :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.bg-white, .bg-white\/95, .bg-\[\#F5F6FA\]) {
+  html.light :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.bg-white, .bg-white\/95, .bg-\[\#F5F6FA\]):not(.fg-login-page *) {
     background-color: rgba(243, 244, 246, 0.72) !important;
     backdrop-filter: blur(8px) saturate(120%);
     -webkit-backdrop-filter: blur(8px) saturate(120%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 22px rgba(15, 23, 42, 0.05);
   }
-  html.dark :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.dark\:bg-\[\#131C31\], .dark\:bg-\[\#131C31\]\/95, .dark\:bg-\[\#0F172A\], .dark\:bg-slate-900) {
+  html.dark :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.dark\:bg-\[\#131C31\], .dark\:bg-\[\#131C31\]\/95, .dark\:bg-\[\#0F172A\], .dark\:bg-slate-900):not(.fg-login-page *) {
     background-color: rgba(34, 37, 43, 0.65) !important;
     backdrop-filter: blur(8px) saturate(120%);
     -webkit-backdrop-filter: blur(8px) saturate(120%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
   }
-  html.light :is(div, section):is(.rounded-2xl, .rounded-3xl).bg-slate-50 {
+  html.light :is(div, section):is(.rounded-2xl, .rounded-3xl).bg-slate-50:not(.fg-login-page *) {
     background-color: rgba(229, 231, 235, 0.66) !important;
     backdrop-filter: blur(6px) saturate(115%);
     -webkit-backdrop-filter: blur(6px) saturate(115%);
   }
-  html.dark :is(div, section).bg-slate-50.dark\:bg-\[\#0F172A\],
-  html.dark div.bg-slate-50.dark\:bg-\[\#0F172A\] {
+  html.dark :is(div, section).bg-slate-50.dark\:bg-\[\#0F172A\]:not(.fg-login-page *),
+  html.dark div.bg-slate-50.dark\:bg-\[\#0F172A\]:not(.fg-login-page *) {
     background-color: rgba(28, 31, 36, 0.62) !important;
     backdrop-filter: blur(6px) saturate(115%);
     -webkit-backdrop-filter: blur(6px) saturate(115%);
   }
   /* Subtle frosted grey opacity for floating modals & dropdowns */
-  html.light .fixed :is(div.rounded-3xl, div.rounded-2xl).bg-white,
-  html.light div.z-50.rounded-2xl.bg-white {
+  html.light .fixed :is(div.rounded-3xl, div.rounded-2xl).bg-white:not(.fg-login-page *),
+  html.light div.z-50.rounded-2xl.bg-white:not(.fg-login-page *) {
     background-color: rgba(243, 244, 246, 0.88) !important;
     backdrop-filter: blur(10px) saturate(125%);
     -webkit-backdrop-filter: blur(10px) saturate(125%);
   }
-  html.dark .fixed :is(div.rounded-3xl, div.rounded-2xl):is(.dark\:bg-slate-900, .dark\:bg-\[\#131C31\]),
-  html.dark div.z-50.rounded-2xl.dark\:bg-\[\#131C31\] {
+  html.dark .fixed :is(div.rounded-3xl, div.rounded-2xl):is(.dark\:bg-slate-900, .dark\:bg-\[\#131C31\]):not(.fg-login-page *),
+  html.dark div.z-50.rounded-2xl.dark\:bg-\[\#131C31\]:not(.fg-login-page *) {
     background-color: rgba(32, 35, 41, 0.84) !important;
     backdrop-filter: blur(10px) saturate(125%);
     -webkit-backdrop-filter: blur(10px) saturate(125%);
