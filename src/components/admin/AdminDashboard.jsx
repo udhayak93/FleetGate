@@ -172,6 +172,7 @@ export const AdminDashboard = ({ onOpenStaffView, onOpenExecutiveDashboard, init
             <AdminOverview
               movements={filteredLocationMovements}
               historicalMovements={filteredHistoricalMovements}
+              globalMovements={historicalMovements.length > 0 ? historicalMovements : movements}
               weeklySummaries={weeklySummaries}
               locationFilter={locationFilter}
               teams={teams}

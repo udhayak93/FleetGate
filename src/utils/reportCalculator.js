@@ -93,6 +93,91 @@ export function normalizePlate(plate) {
 }
 
 /**
+ * Extracts epoch ms of the earliest valid IN timestamp for a movement.
+ * Standalone OUT-only records without IN are ignored.
+ */
+export function extractMovementEntryMs(m) {
+  if (!m || m.is_deleted) return NaN;
+  const rawIn = m.entry_time || m.in_time || (!m.exit_time && !m.out_time ? m.created_at : null);
+  if (!rawIn) return NaN;
+  if (typeof m._entryMs === 'number' && !isNaN(m._entryMs) && m._entryMs > 0) return m._entryMs;
+  if (rawIn instanceof Date) return isNaN(rawIn.getTime()) ? NaN : rawIn.getTime();
+  if (typeof rawIn === 'number') return isNaN(rawIn) ? NaN : rawIn;
+  const parsed = Date.parse(rawIn);
+  return isNaN(parsed) ? NaN : parsed;
+}
+
+/**
+ * Builds a global map of normalized vehicle plate -> earliest valid IN entry site across Sites A-E.
+ * Always operates on global vehicle history (live + archived across all sites), never site-filtered slices.
+ */
+export function buildGlobalFirstEntrySiteMap(globalMovements = []) {
+  const firstSiteMap = new Map();
+  if (!Array.isArray(globalMovements) || globalMovements.length === 0) return firstSiteMap;
+
+  for (let i = 0; i < globalMovements.length; i++) {
+    const m = globalMovements[i];
+    if (!m || m.is_deleted) continue;
+
+    const entryMs = extractMovementEntryMs(m);
+    if (isNaN(entryMs)) continue;
+
+    const rawPlate = m.plate_number || m.vehicle_number || '';
+    const compact = m.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate)
+      ? m.compact_plate
+      : normalizePlate(rawPlate);
+    if (!compact) continue;
+
+    const site = normalizeSiteName(m.location);
+    const prev = firstSiteMap.get(compact);
+    if (!prev || entryMs < prev.entryMs || (entryMs === prev.entryMs && site.localeCompare(prev.site) < 0)) {
+      firstSiteMap.set(compact, { site, entryMs });
+    }
+  }
+  return firstSiteMap;
+}
+
+/**
+ * Counts unique vehicles in a filtered movement subset using global first-ever entry site rules:
+ * - All Sites: counts each distinct normalized vehicle once across Sites A-E.
+ * - Specific Site X: assigns 1 only to vehicles whose earliest valid IN across Sites A-E was Site X.
+ */
+export function countGlobalScopedUniqueVehicles(filteredMovements = [], siteFilter = 'ALL', globalFirstSiteMap = null) {
+  const uniquePlates = new Set();
+  for (let i = 0; i < (filteredMovements || []).length; i++) {
+    const m = filteredMovements[i];
+    if (!m || m.is_deleted) continue;
+    const rawPlate = m.plate_number || m.vehicle_number || '';
+    const compact = m.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate)
+      ? m.compact_plate
+      : normalizePlate(rawPlate);
+    if (compact) uniquePlates.add(compact);
+  }
+
+  const normalizedFilter = siteFilter && String(siteFilter).toUpperCase() !== 'ALL'
+    ? normalizeSiteName(siteFilter)
+    : 'ALL';
+
+  if (normalizedFilter === 'ALL') {
+    return uniquePlates.size;
+  }
+
+  const resolvedMap =
+    globalFirstSiteMap instanceof Map
+      ? globalFirstSiteMap
+      : buildGlobalFirstEntrySiteMap(filteredMovements);
+
+  let count = 0;
+  uniquePlates.forEach((compact) => {
+    const firstEntry = resolvedMap.get(compact);
+    if (firstEntry && firstEntry.site === normalizedFilter) {
+      count += 1;
+    }
+  });
+  return count;
+}
+
+/**
  * Calculate complete daily report from movements for a specific date (YYYY-MM-DD in IST)
  */
 function computeVehicleBucketsForSubset(subsetMovements = [], activeTiers = [], configuredTierSet = new Set()) {
@@ -282,7 +367,18 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     });
   }
 
-  const totalUniqueVehicles = vehicleWiseRows.length;
+  const resolvedSiteFilter = options?.siteFilter && String(options.siteFilter).toUpperCase() !== 'ALL'
+    ? normalizeSiteName(options.siteFilter)
+    : 'ALL';
+  const resolvedFirstSiteMap =
+    options?.globalFirstSiteMap instanceof Map
+      ? options.globalFirstSiteMap
+      : (Array.isArray(options?.globalMovements) ? buildGlobalFirstEntrySiteMap(options.globalMovements) : null);
+
+  const totalUniqueVehicles =
+    resolvedSiteFilter !== 'ALL' && resolvedFirstSiteMap
+      ? countGlobalScopedUniqueVehicles(dayMovements, resolvedSiteFilter, resolvedFirstSiteMap)
+      : vehicleWiseRows.length;
   const totalTrips = dayMovements.length;
 
   let totalIn = 0;
@@ -303,7 +399,7 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
   });
 
   // Calculate 2+ Trips and Inside Now for the selected date
-  const multiTripVehiclesCount = totalUniqueVehicles - trips1;
+  const multiTripVehiclesCount = Math.max(0, vehicleWiseRows.length - trips1);
   const insideNowCount = pendingOut;
 
   // Build sorted individual lorry records with accurate visit trip numbers
@@ -383,7 +479,7 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
 /**
  * Calculate weekly report from movements for a week range (weekStart to weekEnd YYYY-MM-DD in IST)
  */
-export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, customTripTiers = null) {
+export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, customTripTiers = null, options = null) {
   // Default to fixed Monday-to-Saturday (6 days) operational week in Asia/Kolkata (Sunday excluded)
   if (!weekStartStr || !weekEndStr) {
     const currentIST = getISTDateString(new Date());
@@ -400,6 +496,14 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     weekStartStr = fmt(monMs);
     weekEndStr = fmt(satMs);
   }
+
+  const resolvedSiteFilter = options?.siteFilter && String(options.siteFilter).toUpperCase() !== 'ALL'
+    ? normalizeSiteName(options.siteFilter)
+    : 'ALL';
+  const resolvedFirstSiteMap =
+    options?.globalFirstSiteMap instanceof Map
+      ? options.globalFirstSiteMap
+      : (Array.isArray(options?.globalMovements) ? buildGlobalFirstEntrySiteMap(options.globalMovements) : null);
 
   // Filter movements within week range in IST
   const weekMovements = (movements || []).filter(m => {
@@ -421,7 +525,10 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     const dateStr = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
     const dayName = cur.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' });
 
-    const dayReport = calculateDailyReport(weekMovements, dateStr, customTripTiers);
+    const dayReport = calculateDailyReport(weekMovements, dateStr, customTripTiers, {
+      globalFirstSiteMap: resolvedFirstSiteMap,
+      siteFilter: resolvedSiteFilter
+    });
     dailyBreakdown.push({
       date: dateStr,
       dayName,
@@ -486,7 +593,10 @@ export function calculateWeeklyReport(movements, weekStartStr, weekEndStr, custo
     if (t >= 8) trips8Plus++;
   });
 
-  const totalUniqueVehicles = vehicleSummaries.length;
+  const totalUniqueVehicles =
+    resolvedSiteFilter !== 'ALL' && resolvedFirstSiteMap
+      ? countGlobalScopedUniqueVehicles(weekMovements, resolvedSiteFilter, resolvedFirstSiteMap)
+      : vehicleSummaries.length;
   const totalTrips = weekMovements.length;
   const siteTotals = {};
   weekMovements.forEach(m => {
@@ -692,8 +802,15 @@ export function calculateTripWiseVehicleReport(movements = [], options = {}) {
     endDate = '',
     siteFilter = 'ALL',
     allowedSites = null,
-    searchQuery = ''
+    searchQuery = '',
+    globalMovements = null,
+    globalFirstSiteMap = null
   } = options || {};
+
+  const resolvedFirstSiteMap =
+    globalFirstSiteMap instanceof Map
+      ? globalFirstSiteMap
+      : buildGlobalFirstEntrySiteMap(Array.isArray(globalMovements) ? globalMovements : movements);
 
   const allowedSet = Array.isArray(allowedSites) && allowedSites.length > 0
     ? new Set(allowedSites.map(s => normalizeSiteName(s)))
@@ -799,11 +916,27 @@ export function calculateTripWiseVehicleReport(movements = [], options = {}) {
     ? indexedRows.reduce((acc, r) => acc + r.totalTrips, 0)
     : grandTotalTrips;
 
+  const isGlobalAllSites = targetSite === 'ALL';
+  const countMatchingUnique = (list) => {
+    if (isGlobalAllSites) return list.length;
+    let cnt = 0;
+    for (let i = 0; i < list.length; i++) {
+      const compact = list[i]?.compact;
+      if (!compact) continue;
+      if (resolvedFirstSiteMap.get(compact)?.site === targetSite) {
+        cnt += 1;
+      }
+    }
+    return cnt;
+  };
+
   return {
     rows: indexedRows,
-    totalUniqueVehicles: indexedRows.length,
+    totalUniqueVehicles: countMatchingUnique(indexedRows),
     grandTotalTrips: filteredTotalTrips,
-    unfilteredUniqueVehicles: byVehicle.size,
+    unfilteredUniqueVehicles: isGlobalAllSites
+      ? byVehicle.size
+      : Array.from(byVehicle.keys()).filter(c => resolvedFirstSiteMap.get(c)?.site === targetSite).length,
     unfilteredGrandTotalTrips: grandTotalTrips,
     siteTotals,
     siteFilter: targetSite,

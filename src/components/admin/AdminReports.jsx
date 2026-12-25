@@ -20,7 +20,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-import { getISTDateString } from '../../utils/reportCalculator';
+import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString } from '../../utils/reportCalculator';
 import { useLorryData } from '../../context/LorryDataContext';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 
@@ -99,6 +99,11 @@ export const AdminReports = ({
     });
   }, [movements, rangePreset, customStartDate, customEndDate, teamFilter, todayIST, yesterdayIST]);
 
+  const globalFirstSiteMap = useMemo(
+    () => buildGlobalFirstEntrySiteMap(tripWiseSourceMovements),
+    [tripWiseSourceMovements]
+  );
+
   // Summary Metrics for this Report
   const reportStats = useMemo(() => {
     const uniquePlates = new Set();
@@ -110,7 +115,7 @@ export const AdminReports = ({
     const tripsMap = {};
 
     reportMovements.forEach(m => {
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
+      const p = (m.plate_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (p) {
         uniquePlates.add(p);
         tripsMap[p] = (tripsMap[p] || 0) + 1;
@@ -129,9 +134,10 @@ export const AdminReports = ({
     });
 
     const multiTripCount = Object.values(tripsMap).filter(c => c >= 2).length;
+    const uniqueVehicles = countGlobalScopedUniqueVehicles(reportMovements, locationFilter, globalFirstSiteMap);
 
     return {
-      uniqueVehicles: uniquePlates.size,
+      uniqueVehicles,
       totalTrips: reportMovements.length,
       inEntries: inCount,
       outEntries: outCount,
@@ -140,17 +146,13 @@ export const AdminReports = ({
       completedVisits: completed,
       multiTripVehicles: multiTripCount
     };
-  }, [reportMovements]);
+  }, [reportMovements, locationFilter, globalFirstSiteMap, todayIST]);
 
   // Overall unique vehicle count across all dates (for PDF header if needed)
-  const totalRegisteredAllTime = useMemo(() => {
-    const s = new Set();
-    movements.forEach(m => {
-      const p = (m.plate_number || '').toUpperCase().replace(/\s+/g, '');
-      if (p) s.add(p);
-    });
-    return s.size;
-  }, [movements]);
+  const totalRegisteredAllTime = useMemo(
+    () => countGlobalScopedUniqueVehicles(reportMovements, locationFilter, globalFirstSiteMap),
+    [reportMovements, locationFilter, globalFirstSiteMap]
+  );
 
   // Date range display string
   const rangeDisplayStr = useMemo(() => {

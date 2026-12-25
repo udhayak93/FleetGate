@@ -17,7 +17,13 @@ import {
 } from '../admin/AdminOverview';
 const HourlyLorryComparison = lazy(() => import('../admin/HourlyLorryComparison').then(m => ({ default: m.HourlyLorryComparison })));
 const AdminVehicleHistoryDrawer = lazy(() => import('../admin/AdminVehicleHistoryDrawer').then(m => ({ default: m.AdminVehicleHistoryDrawer })));
-import { calculateDailyReport, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
+import {
+  buildGlobalFirstEntrySiteMap,
+  calculateDailyReport,
+  countGlobalScopedUniqueVehicles,
+  getISTDateString,
+  formatISTDisplayDate
+} from '../../utils/reportCalculator';
 import { useDashboardMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { generateDailyReportPDF } from '../../utils/pdfGenerator';
 import { exportMovementsToCSV } from '../../utils/csvExport';
@@ -137,6 +143,16 @@ export const UserReadOnlyScreen = () => {
     return (src || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
   }, [historicalMovements, movements, allowedSitesSet]);
 
+  const allGlobalPool = useMemo(
+    () => (Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements),
+    [historicalMovements, movements]
+  );
+
+  const globalFirstSiteMap = useMemo(
+    () => buildGlobalFirstEntrySiteMap(allGlobalPool),
+    [allGlobalPool]
+  );
+
   const siteAllHistoricalMovements = useMemo(() => {
     const src = Array.isArray(historicalMovements) && historicalMovements.length > 0 ? historicalMovements : movements;
     if (locationScope === 'ALL' && canAccessAllSites) {
@@ -221,18 +237,19 @@ export const UserReadOnlyScreen = () => {
 
   const dayVehicleTripCounts = useMemo(() => {
     const map = {};
-    const uniquePlates = new Set();
     dayMovements.forEach(m => {
       const compact = (m.compact_plate || m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) return;
-      uniquePlates.add(compact);
       const bucketKey = effectiveLocationFilter === 'ALL'
         ? `${m.location || 'Site A'}:${compact}`
         : compact;
       map[bucketKey] = (map[bucketKey] || 0) + 1;
     });
-    return { map, totalUniquePlates: uniquePlates.size };
-  }, [dayMovements, effectiveLocationFilter]);
+    return {
+      map,
+      totalUniquePlates: countGlobalScopedUniqueVehicles(dayMovements, effectiveLocationFilter, globalFirstSiteMap)
+    };
+  }, [dayMovements, effectiveLocationFilter, globalFirstSiteMap]);
 
   const movementTripNumberMap = useMemo(() => {
     const map = new Map();
@@ -343,9 +360,11 @@ export const UserReadOnlyScreen = () => {
 
   const userDailyReport = useMemo(
     () => calculateDailyReport(siteHistoricalMovements, dailyReportDate, tripTiers, {
-      aggregateBySite: effectiveLocationFilter === 'ALL'
+      aggregateBySite: effectiveLocationFilter === 'ALL',
+      globalFirstSiteMap,
+      siteFilter: effectiveLocationFilter
     }),
-    [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter]
+    [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter, globalFirstSiteMap]
   );
 
   const scrollToLorryRecords = useCallback(() => {
@@ -543,6 +562,8 @@ export const UserReadOnlyScreen = () => {
           <AdminOverview
             movements={siteMovements}
             historicalMovements={siteAllHistoricalMovements}
+            globalMovements={allGlobalPool}
+            globalFirstSiteMap={globalFirstSiteMap}
             locationFilter={effectiveLocationFilter}
             allowedSites={allowedSites}
             teams={teams}
@@ -844,6 +865,8 @@ export const UserReadOnlyScreen = () => {
             <ThroughputTrend7Days
               movements={siteMovements}
               historicalMovements={siteAllHistoricalMovements}
+              globalMovements={allGlobalPool}
+              globalFirstSiteMap={globalFirstSiteMap}
               weeklySummaries={weeklySummaries}
               locationFilter={effectiveLocationFilter}
               allowedSites={allowedSites}
@@ -977,6 +1000,8 @@ export const UserReadOnlyScreen = () => {
         {/* Trip-Wise Vehicle Count Report & PDF Download (Read-Only) */}
         <TripWiseVehicleReportSection
           movements={allowedHistoricalMovements}
+          globalMovements={allGlobalPool}
+          globalFirstSiteMap={globalFirstSiteMap}
           todayIST={todayIST}
           yesterdayIST={yesterdayIST}
           siteLocations={siteLocations}

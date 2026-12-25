@@ -21,6 +21,7 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { AdminOverview, ThroughputTrend7Days } from '../admin/AdminOverview';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 import {
+  buildGlobalFirstEntrySiteMap,
   calculateDailyReport,
   formatISTDisplayDate,
   getISTDateString,
@@ -167,6 +168,11 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
     [historicalMovements, movements]
   );
 
+  const globalFirstSiteMap = useMemo(
+    () => buildGlobalFirstEntrySiteMap(allHistoricalPool),
+    [allHistoricalPool]
+  );
+
   const siteMovements = useMemo(() => {
     if (locationFilter === 'ALL') return movements;
     const target = normalizeSiteName(locationFilter);
@@ -184,9 +190,11 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
   const dailyReport = useMemo(() => {
     const source = dailyReportDate === todayIST ? siteMovements : siteHistoricalMovements;
     return calculateDailyReport(source, dailyReportDate, tripTiers, {
-      aggregateBySite: locationFilter === 'ALL'
+      aggregateBySite: locationFilter === 'ALL',
+      globalFirstSiteMap,
+      siteFilter: locationFilter
     });
-  }, [siteMovements, siteHistoricalMovements, dailyReportDate, todayIST, tripTiers, locationFilter]);
+  }, [siteMovements, siteHistoricalMovements, dailyReportDate, todayIST, tripTiers, locationFilter, globalFirstSiteMap]);
 
   const tierTotalDenominator = useMemo(() => {
     const counts = dailyReport?.tripCategories?.tierCounts || {};
@@ -416,6 +424,8 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
           <AdminOverview
             movements={siteMovements}
             historicalMovements={siteHistoricalMovements}
+            globalMovements={allHistoricalPool}
+            globalFirstSiteMap={globalFirstSiteMap}
             weeklySummaries={weeklySummaries}
             locationFilter={locationFilter}
             selectedDate={selectedFocusDate}
@@ -435,6 +445,8 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
           <ThroughputTrend7Days
             movements={siteMovements}
             historicalMovements={siteHistoricalMovements}
+            globalMovements={allHistoricalPool}
+            globalFirstSiteMap={globalFirstSiteMap}
             weeklySummaries={weeklySummaries}
             locationFilter={locationFilter}
             selectedDate={selectedFocusDate}

@@ -22,6 +22,7 @@ import {
   History
 } from 'lucide-react';
 import { 
+  buildGlobalFirstEntrySiteMap,
   getISTDateString, 
   formatISTDisplayDate, 
   calculateDailyReport, 
@@ -156,16 +157,26 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     [savedWeeklySummaries, movements]
   );
 
+  const globalFirstSiteMap = useMemo(
+    () => buildGlobalFirstEntrySiteMap(combinedHistoricalMovements),
+    [combinedHistoricalMovements]
+  );
+
   const dailyReport = useMemo(() => {
     return calculateDailyReport(combinedHistoricalMovements, selectedDate, tripTiers, {
-      aggregateBySite: true
+      aggregateBySite: true,
+      globalFirstSiteMap,
+      siteFilter: 'ALL'
     });
-  }, [combinedHistoricalMovements, selectedDate, tripTiers]);
+  }, [combinedHistoricalMovements, selectedDate, tripTiers, globalFirstSiteMap]);
 
   // ── Weekly Report Calculations (Monday–Saturday operational week + historical archives) ────
   const activeWeeklyReport = useMemo(() => {
     if (selectedWeekId === 'current') {
-      return calculateWeeklyReport(combinedHistoricalMovements);
+      return calculateWeeklyReport(combinedHistoricalMovements, null, null, null, {
+        globalFirstSiteMap,
+        siteFilter: 'ALL'
+      });
     }
     const found = savedWeeklySummaries.find(w => w.week_id === selectedWeekId);
     if (found) {

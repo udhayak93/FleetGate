@@ -16,7 +16,15 @@ import {
   MapPin,
   Filter
 } from 'lucide-react';
-import { formatISTDisplayDate, getISTDateString, normalizeSiteName, reconstructArchivedMovements } from '../../utils/reportCalculator';
+import {
+  buildGlobalFirstEntrySiteMap,
+  countGlobalScopedUniqueVehicles,
+  formatISTDisplayDate,
+  getISTDateString,
+  normalizePlate,
+  normalizeSiteName,
+  reconstructArchivedMovements
+} from '../../utils/reportCalculator';
 import { compareTeamEntries } from '../../utils/teamOrder';
 import { useLorryData } from '../../context/LorryDataContext';
 import { AnimatedNumber, useChartReveal, useDashboardMotion, useViewTransition } from '../../utils/gsapMotion';
@@ -30,7 +38,8 @@ function formatMovementISTDate(m) {
 }
 
 function getFastCompactPlate(m) {
-  return m?.compact_plate || (m?.plate_number || m?.vehicle_number || '').toUpperCase().replace(/\s+/g, '');
+  const raw = m?.compact_plate || m?.plate_number || m?.vehicle_number || '';
+  return m?.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate) ? m.compact_plate : normalizePlate(raw);
 }
 
 export function isMovementPendingOut(m) {
@@ -65,6 +74,8 @@ export function isMovementCompletedTrip(m) {
 export const AdminOverview = memo(({ 
   movements = [], 
   historicalMovements = null,
+  globalMovements = null,
+  globalFirstSiteMap = null,
   weeklySummaries = [],
   locationFilter = 'ALL',
   allowedSites = null,
@@ -89,7 +100,14 @@ export const AdminOverview = memo(({
   isInitialSyncPending = false
 }) => {
   // Current IST Date strings synced reactively across IST midnight rollover
-  const { todayIST, yesterdayIST, fetchDateInsideStats, pendingSyncCount = 0 } = useLorryData();
+  const {
+    movements: ctxMovements = [],
+    historicalMovements: ctxHistoricalMovements = [],
+    todayIST,
+    yesterdayIST,
+    fetchDateInsideStats,
+    pendingSyncCount = 0
+  } = useLorryData();
   const prevTodayRef = useRef(todayIST);
 
   // Date Range Filter State for Analytics (Presets: TODAY, YESTERDAY, 7_DAYS, 30_DAYS, THIS_MONTH, ALL, PARTICULAR_DATE)
@@ -244,6 +262,17 @@ export const AdminOverview = memo(({
     };
   }, [activeStatsDate, locationFilter, movementsTriggerCount, fetchDateInsideStats]);
 
+  const effectiveGlobalFirstSiteMap = useMemo(() => {
+    if (globalFirstSiteMap instanceof Map) return globalFirstSiteMap;
+    const globalSrc =
+      Array.isArray(globalMovements) && globalMovements.length > 0
+        ? globalMovements
+        : (Array.isArray(ctxHistoricalMovements) && ctxHistoricalMovements.length > 0
+            ? ctxHistoricalMovements
+            : (Array.isArray(ctxMovements) && ctxMovements.length > 0 ? ctxMovements : overviewHistoricalMovements));
+    return buildGlobalFirstEntrySiteMap(globalSrc);
+  }, [globalFirstSiteMap, globalMovements, ctxHistoricalMovements, ctxMovements, overviewHistoricalMovements]);
+
   // Single-pass computation for KPI stats and team performance
   const { stats, teamPerformance, overstayVehicles } = useMemo(() => {
     let inEntries = 0;
@@ -339,7 +368,7 @@ export const AdminOverview = memo(({
       if (c >= 2) multiTripVehiclesCount++;
     });
 
-    const dailyVehiclesCount = vehicleTripsMap.size;
+    const dailyVehiclesCount = countGlobalScopedUniqueVehicles(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
     const totalFiltered = filteredMovements.length;
     const completionPct = totalFiltered > 0 ? Number(((reconciledCompleted / totalFiltered) * 100).toFixed(1)) : 0;
 
@@ -366,7 +395,7 @@ export const AdminOverview = memo(({
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
       overstayVehicles: overstay
     };
-  }, [movements, filteredMovements, teams, hideShiftDuty, dateRangePreset, todayIST, activeStatsKey, serverInsideStat, pendingSyncCount]);
+  }, [movements, filteredMovements, locationFilter, effectiveGlobalFirstSiteMap, teams, hideShiftDuty, dateRangePreset, todayIST, activeStatsKey, serverInsideStat, pendingSyncCount]);
 
   const showHistorySyncBadge =
     isHistoryLoading &&
@@ -904,6 +933,8 @@ export function getCurrentMonToSatDatesIST(todayStr) {
 export function computeWeeklyThroughputTrend({
   movements = [],
   historicalMovements = null,
+  globalMovements = null,
+  globalFirstSiteMap = null,
   weeklySummaries = [],
   locationFilter = 'ALL',
   allowedSites = null,
@@ -920,6 +951,22 @@ export function computeWeeklyThroughputTrend({
     if (normFilter && n !== normFilter) return false;
     return true;
   };
+
+  let allSitesMovements;
+  if (Array.isArray(globalMovements)) {
+    allSitesMovements = globalMovements;
+  } else if (Array.isArray(historicalMovements)) {
+    allSitesMovements = historicalMovements;
+  } else if (Array.isArray(weeklySummaries) && weeklySummaries.length > 0) {
+    allSitesMovements = reconstructArchivedMovements(weeklySummaries, movements, null, null);
+  } else {
+    allSitesMovements = movements || [];
+  }
+
+  const resolvedFirstSiteMap =
+    globalFirstSiteMap instanceof Map
+      ? globalFirstSiteMap
+      : buildGlobalFirstEntrySiteMap(allSitesMovements);
 
   let sourceMovements;
   if (Array.isArray(historicalMovements)) {
@@ -1003,13 +1050,20 @@ export function computeWeeklyThroughputTrend({
     const totalBarPct = trips > 0 ? Math.min(100, Number(((trips / maxTrips) * 100).toFixed(2))) : 0;
     const completedPctOfFilled = trips > 0 ? Number(((safeCompleted / trips) * 100).toFixed(2)) : 0;
     const pendingPctOfFilled = trips > 0 ? Number(Math.max(0, 100 - completedPctOfFilled).toFixed(2)) : 0;
+    let uniqueCount = plates.size;
+    if (normFilter && plates.size > 0) {
+      uniqueCount = 0;
+      plates.forEach((p) => {
+        if (resolvedFirstSiteMap.get(p)?.site === normFilter) uniqueCount += 1;
+      });
+    }
     return {
       dateStr,
       label,
       trips,
       completed: safeCompleted,
       pending,
-      uniqueLorries: plates.size > 0 ? plates.size : legacyUniqueLorries,
+      uniqueLorries: plates.size > 0 ? uniqueCount : legacyUniqueLorries,
       totalBarPct,
       completedPctOfFilled,
       pendingPctOfFilled,
@@ -1018,17 +1072,26 @@ export function computeWeeklyThroughputTrend({
   });
 }
 
-export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements = null, weeklySummaries = [], locationFilter = 'ALL', allowedSites = null, onSelectDate, selectedDate = null, className = '' }) => {
-  const { todayIST } = useLorryData();
+export const ThroughputTrend7Days = memo(({ movements = [], historicalMovements = null, globalMovements = null, globalFirstSiteMap = null, weeklySummaries = [], locationFilter = 'ALL', allowedSites = null, onSelectDate, selectedDate = null, className = '' }) => {
+  const { movements: ctxMovements = [], historicalMovements: ctxHistoricalMovements = [], todayIST } = useLorryData();
+
+  const resolvedGlobalMovements = useMemo(() => {
+    if (Array.isArray(globalMovements) && globalMovements.length > 0) return globalMovements;
+    if (Array.isArray(ctxHistoricalMovements) && ctxHistoricalMovements.length > 0) return ctxHistoricalMovements;
+    if (Array.isArray(ctxMovements) && ctxMovements.length > 0) return ctxMovements;
+    return null;
+  }, [globalMovements, ctxHistoricalMovements, ctxMovements]);
 
   const trend7Days = useMemo(() => computeWeeklyThroughputTrend({
     movements,
     historicalMovements,
+    globalMovements: resolvedGlobalMovements,
+    globalFirstSiteMap,
     weeklySummaries,
     locationFilter,
     allowedSites,
     todayIST
-  }), [movements, historicalMovements, weeklySummaries, locationFilter, allowedSites, todayIST]);
+  }), [movements, historicalMovements, resolvedGlobalMovements, globalFirstSiteMap, weeklySummaries, locationFilter, allowedSites, todayIST]);
 
   const weeklyTotals = useMemo(() => {
     let trips = 0;

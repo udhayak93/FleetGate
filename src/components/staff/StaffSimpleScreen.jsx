@@ -26,7 +26,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
 import { PermitVerificationSection } from '../permit/PermitVerificationSection';
-import { getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
+import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
@@ -1256,18 +1256,21 @@ export const StaffSimpleScreen = () => {
     return staffDayMovements.filter(isMovementPendingOut);
   }, [selectedRecordsDate, todayIST, siteActiveLorries, staffDayMovements]);
 
+  const globalFirstSiteMap = useMemo(
+    () => buildGlobalFirstEntrySiteMap(movements),
+    [movements]
+  );
+
   // Breakdown of vehicles by their exact trip counts (site-qualified when All Sites is active so Site A + B + C + D + E = All Sites)
   const vehicleTripBreakdown = useMemo(() => {
     const vehicleTripsMap = {}; // bucketKey -> count of trips today
     const vehicleMovementsMap = {}; // bucketKey -> list of movements
     const vehiclePlateMap = {}; // bucketKey -> formatted plate number
-    const uniquePlateSet = new Set();
 
     for (let i = 0; i < staffDayMovements.length; i++) {
       const m = staffDayMovements[i];
       const compact = m.compact_plate || (m.plate_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!compact) continue;
-      uniquePlateSet.add(compact);
       const bucketKey = effectiveLocationFilter === 'ALL'
         ? `${m.location || 'Site A'}:${compact}`
         : compact;
@@ -1284,7 +1287,11 @@ export const StaffSimpleScreen = () => {
       tripBuckets[count].push(bucketKey);
     });
 
-    const totalUniqueVehicles = uniquePlateSet.size;
+    const totalUniqueVehicles = countGlobalScopedUniqueVehicles(
+      staffDayMovements,
+      effectiveLocationFilter,
+      globalFirstSiteMap
+    );
     const maxTrips = Math.max(3, ...Object.keys(tripBuckets).map(Number));
 
     // Dynamic categories: 1st Trip, 2nd Trip, 3rd Trip...
@@ -1312,7 +1319,7 @@ export const StaffSimpleScreen = () => {
       totalUniqueVehicles,
       tripCategories
     };
-  }, [staffDayMovements, effectiveLocationFilter]);
+  }, [staffDayMovements, effectiveLocationFilter, globalFirstSiteMap]);
 
   // Filtered movements for display based on staff filter selection, trip count category, and search
   const displayedMovements = useMemo(() => {

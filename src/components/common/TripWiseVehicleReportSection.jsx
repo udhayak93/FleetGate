@@ -13,6 +13,8 @@ import { ALL_SITES, getSitePillActiveClass } from '../../utils/siteTheme';
  */
 export const TripWiseVehicleReportSection = ({
   movements = [],
+  globalMovements = null,
+  globalFirstSiteMap = null,
   todayIST = '',
   yesterdayIST = '',
   siteLocations = ALL_SITES,
@@ -133,9 +135,11 @@ export const TripWiseVehicleReportSection = ({
       endDate,
       siteFilter,
       allowedSites: canAccessAllSites ? null : permittedSites,
-      searchQuery
+      searchQuery,
+      globalMovements,
+      globalFirstSiteMap
     });
-  }, [movements, startDate, endDate, siteFilter, canAccessAllSites, permittedSites, searchQuery]);
+  }, [movements, startDate, endDate, siteFilter, canAccessAllSites, permittedSites, searchQuery, globalMovements, globalFirstSiteMap]);
 
   const totalPages = Math.max(1, Math.ceil(report.rows.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
