@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ShieldCheck, CheckCircle2, Clock, Search, Users, Pencil, X,
   Loader2, AlertCircle, History, MapPin, Truck
@@ -512,10 +513,10 @@ export const PermitVerificationSection = ({
         )}
       </div>
 
-      {/* Verification / Correction Modal */}
-      {editingMov && canVerify && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-slate-900 dark:text-white">
+      {/* Verification / Correction Modal (portaled to document.body so backdrop-filter/overflow-hidden never clips it) */}
+      {editingMov && canVerify && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto">
+          <div className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto my-auto p-5 sm:p-6 shadow-2xl space-y-4 text-slate-900 dark:text-white">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
               <div className="flex items-center space-x-2">
                 <span className="p-2 rounded-xl bg-[#12A89A]/15 text-[#12A89A]">
@@ -668,7 +669,8 @@ export const PermitVerificationSection = ({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );
