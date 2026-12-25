@@ -134,12 +134,13 @@ async function ensureDefaultsSeeded(sCol, tCol) {
   if (defaultsSeeded) return;
   defaultsSeeded = true;
   try {
-    const [teamsCount, legacyAdminDoc, staffGmailExists, staffExists, viewerExists] = await Promise.all([
+    const [teamsCount, legacyAdminDoc, staffGmailExists, staffExists, viewerExists, tempAdminExists] = await Promise.all([
       tCol.estimatedDocumentCount(),
       sCol.findOne({ email: 'admin@gmail.com' }),
       sCol.findOne({ email: 'staff@gmail.com' }),
       sCol.findOne({ email: 'staff@fleetgate.com' }),
-      sCol.findOne({ email: 'user@gmail.com' })
+      sCol.findOne({ email: 'user@gmail.com' }),
+      sCol.findOne({ email: 'temp.admin@fleetgate.com' })
     ]);
 
     const ops = [];
@@ -236,6 +237,29 @@ async function ensureDefaultsSeeded(sCol, tCol) {
           role: 'user',
           is_active: true,
           created_at: new Date(),
+        })
+      );
+    }
+
+    if (!tempAdminExists) {
+      ops.push(
+        sCol.insertOne({
+          id: randomUUID(),
+          name: 'Delete-Only Admin',
+          full_name: 'Delete-Only Admin',
+          email: 'temp.admin@fleetgate.com',
+          password: hashPassword(TEMP_ADMIN_INITIAL_PASSWORD),
+          role: 'admin',
+          is_active: true,
+          is_temporary_admin: true,
+          permissions_scope: 'delete_vehicles_only',
+          must_change_password: false,
+          duration_hours: null,
+          expires_at: null,
+          expired_logged: false,
+          created_by: 'System',
+          created_at: new Date(),
+          updated_at: new Date(),
         })
       );
     }

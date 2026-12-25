@@ -139,11 +139,12 @@ async function connectDB() {
   hasActiveUniqueIndex = Boolean(dailyIdxState.hasActiveUniqueIndex && opUniqOk);
 
   // Seed accounts & default teams in parallel to minimize startup latency
-  const [legacyAdminDoc, staffGmailExists, staffExists, viewerExists, teamsCount] = await Promise.all([
+  const [legacyAdminDoc, staffGmailExists, staffExists, viewerExists, tempAdminExists, teamsCount] = await Promise.all([
     staffCol.findOne({ email: 'admin@gmail.com' }),
     staffCol.findOne({ email: 'staff@gmail.com' }),
     staffCol.findOne({ email: 'staff@fleetgate.com' }),
     staffCol.findOne({ email: 'user@gmail.com' }),
+    staffCol.findOne({ email: 'temp.admin@fleetgate.com' }),
     teamsCol.estimatedDocumentCount(),
   ]);
 
@@ -236,6 +237,29 @@ async function connectDB() {
         is_active: true,
         created_at: new Date(),
       }).then(() => console.log('✅ Read-Only User (user@gmail.com) account seeded'))
+    );
+  }
+
+  if (!tempAdminExists) {
+    seedOps.push(
+      staffCol.insertOne({
+        id: randomUUID(),
+        name: 'Delete-Only Admin',
+        full_name: 'Delete-Only Admin',
+        email: 'temp.admin@fleetgate.com',
+        password: hashPassword(TEMP_ADMIN_INITIAL_PASSWORD),
+        role: 'admin',
+        is_active: true,
+        is_temporary_admin: true,
+        permissions_scope: 'delete_vehicles_only',
+        must_change_password: false,
+        duration_hours: null,
+        expires_at: null,
+        expired_logged: false,
+        created_by: 'System',
+        created_at: new Date(),
+        updated_at: new Date(),
+      }).then(() => console.log('✅ Permanent Delete-Only Admin (temp.admin@fleetgate.com) account seeded'))
     );
   }
 
