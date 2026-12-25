@@ -30,7 +30,13 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(() => {
     try {
       const saved = localStorage.getItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
-      return saved ? JSON.parse(saved) : null;
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed?.email?.toLowerCase?.().trim() === 'admin@gmail.com') {
+        localStorage.removeItem(LOCAL_STORAGE_ACTIVE_USER_KEY);
+        localStorage.removeItem(LOCAL_STORAGE_TOKEN_KEY);
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }

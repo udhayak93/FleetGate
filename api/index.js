@@ -73,7 +73,7 @@ function serializeTeamDoc(doc) {
 
 const MONGODB_URI = sanitizeMongoUri(process.env.MONGODB_URI);
 const DB_NAME = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
-const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
+const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'staff@gmail.com';
 const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Staff@2026';
 const STAFF_GMAIL_PASS = cleanEnvStr(process.env.STAFF_GMAIL_PASS) || 'Staff@123';
 const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
@@ -135,9 +135,9 @@ async function ensureDefaultsSeeded(sCol, tCol) {
   if (defaultsSeeded) return;
   defaultsSeeded = true;
   try {
-    const [teamsCount, adminExists, staffGmailExists, staffExists, viewerExists] = await Promise.all([
+    const [teamsCount, legacyAdminDoc, staffGmailExists, staffExists, viewerExists] = await Promise.all([
       tCol.estimatedDocumentCount(),
-      sCol.findOne({ email: ADMIN_EMAIL }),
+      sCol.findOne({ email: 'admin@gmail.com' }),
       sCol.findOne({ email: 'staff@gmail.com' }),
       sCol.findOne({ email: 'staff@fleetgate.com' }),
       sCol.findOne({ email: 'user@gmail.com' })
@@ -155,21 +155,13 @@ async function ensureDefaultsSeeded(sCol, tCol) {
       );
     }
 
-    if (!adminExists) {
+    if (legacyAdminDoc && legacyAdminDoc.is_active !== false) {
       ops.push(
-        sCol.insertOne({
-          id: randomUUID(),
-          name: 'Admin',
-          full_name: 'Admin',
-          email: ADMIN_EMAIL,
-          password: ADMIN_PASS,
-          role: 'admin',
-          is_active: true,
-          created_at: new Date(),
-        })
+        sCol.updateOne(
+          { email: 'admin@gmail.com' },
+          { $set: { is_active: false, disabled_reason: 'Disabled — Management uses staff@gmail.com', updated_at: new Date() } }
+        )
       );
-    } else if (adminExists.password !== ADMIN_PASS) {
-      ops.push(sCol.updateOne({ email: ADMIN_EMAIL }, { $set: { password: ADMIN_PASS, role: 'admin' } }));
     }
 
     if (!staffGmailExists) {
@@ -185,7 +177,7 @@ async function ensureDefaultsSeeded(sCol, tCol) {
           created_at: new Date(),
         })
       );
-    } else if (staffGmailExists.password !== STAFF_GMAIL_PASS) {
+    } else if (staffGmailExists.password !== STAFF_GMAIL_PASS || staffGmailExists.role !== 'staff') {
       ops.push(sCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: STAFF_GMAIL_PASS, role: 'staff' } }));
     }
 
@@ -857,47 +849,58 @@ export default async function handler(req, res) {
       const cleanEmail = email?.toLowerCase?.().trim();
       const cleanPass = password?.trim();
 
-      // Strict enforcement for Permanent Admin (admin@gmail.com must use ADMIN_PASS)
+      // Legacy admin@gmail.com login is disabled; Management signs in via staff@gmail.com
       if (cleanEmail === 'admin@gmail.com') {
-        if (cleanPass !== ADMIN_PASS) {
-          return json(res, 401, { success: false, error: 'Invalid email or password' });
-        }
-        let user = await staffCol.findOne({ email: cleanEmail });
-        if (!user) {
-          user = { id: 'usr_admin_master', name: 'System Admin', full_name: 'System Admin', email: 'admin@gmail.com', role: 'admin', is_active: true, is_temporary_admin: false };
-        } else {
-          user.role = 'admin';
-          user.is_active = true;
-          user.is_temporary_admin = false;
-        }
-        await staffCol.updateOne(
-          { email: 'admin@gmail.com' },
-          { $set: { password: ADMIN_PASS, role: 'admin', is_active: true, is_temporary_admin: false, last_login_at: new Date() } }
-        ).catch(() => {});
-        const safeUser = serializeStaffDoc(user);
-        const token = signAuthToken(safeUser, AUTH_SECRET);
-        return json(res, 200, { success: true, user: safeUser, token });
+        return json(res, 401, {
+          success: false,
+          error: 'Account admin@gmail.com is disabled. Please sign in with staff@gmail.com.'
+        });
       }
 
-      // Strict enforcement for Operations Staff (staff@gmail.com must use STAFF_GMAIL_PASS)
+      // Dual-mode staff@gmail.com:
+      // - ADMIN_PASS (Staff@2026) -> Executive Management Dashboard (permanent admin)
+      // - STAFF_GMAIL_PASS (Staff@123) -> Operations Staff Dashboard (staff IN/OUT only)
       if (cleanEmail === 'staff@gmail.com') {
-        if (cleanPass !== STAFF_GMAIL_PASS) {
-          return json(res, 401, { success: false, error: 'Invalid email or password' });
+        const dbStaffUser = await staffCol.findOne({ email: 'staff@gmail.com' });
+        if (dbStaffUser && dbStaffUser.is_active === false) {
+          return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
         }
-        let user = await staffCol.findOne({ email: cleanEmail });
-        if (!user) {
-          user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
-        } else {
-          user.role = 'staff';
-          user.is_active = true;
+
+        if (cleanPass === ADMIN_PASS) {
+          const mgmtUser = {
+            id: 'usr_exec_management',
+            name: 'Management Executive',
+            full_name: 'Management Executive',
+            email: 'staff@gmail.com',
+            role: 'admin',
+            is_active: true,
+            is_temporary_admin: false,
+            auth_mode: 'management_password',
+            dashboard_scope: 'executive'
+          };
+          const safeUser = serializeStaffDoc(mgmtUser);
+          const token = signAuthToken({ ...safeUser, auth_mode: 'management_password', dashboard_scope: 'executive' }, AUTH_SECRET);
+          return json(res, 200, { success: true, user: safeUser, token });
         }
-        await staffCol.updateOne(
-          { email: 'staff@gmail.com' },
-          { $set: { password: STAFF_GMAIL_PASS, role: 'staff', is_active: true, last_login_at: new Date() } }
-        ).catch(() => {});
-        const safeUser = serializeStaffDoc(user);
-        const token = signAuthToken(safeUser, AUTH_SECRET);
-        return json(res, 200, { success: true, user: safeUser, token });
+
+        if (cleanPass === STAFF_GMAIL_PASS) {
+          let user = dbStaffUser;
+          if (!user) {
+            user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
+          } else {
+            user.role = 'staff';
+            user.is_active = true;
+          }
+          await staffCol.updateOne(
+            { email: 'staff@gmail.com' },
+            { $set: { password: STAFF_GMAIL_PASS, role: 'staff', is_active: true, last_login_at: new Date() } }
+          ).catch(() => {});
+          const safeUser = serializeStaffDoc(user);
+          const token = signAuthToken({ ...safeUser, auth_mode: 'staff_password', dashboard_scope: 'operations' }, AUTH_SECRET);
+          return json(res, 200, { success: true, user: safeUser, token });
+        }
+
+        return json(res, 401, { success: false, error: 'Invalid email or password' });
       }
 
       let user = await staffCol.findOne({ email: cleanEmail });
@@ -1224,11 +1227,11 @@ export default async function handler(req, res) {
         updateData.email = email;
       }
       if (body.password && body.password.trim()) {
-        updateData.password = target.email === ADMIN_EMAIL ? body.password.trim() : hashPassword(body.password.trim());
+        updateData.password = target.email === 'staff@gmail.com' ? STAFF_GMAIL_PASS : hashPassword(body.password.trim());
       }
       if (body.role) {
-        if (target.is_temporary_admin || target.email === ADMIN_EMAIL) {
-          return json(res, 403, { success: false, error: 'Role modification is prohibited for this Admin account.' });
+        if (target.is_temporary_admin || target.email === 'staff@gmail.com' || target.email === ADMIN_EMAIL) {
+          return json(res, 403, { success: false, error: 'Role modification is prohibited for this primary account.' });
         }
         updateData.role = normalizeUserRole(body.role);
       }

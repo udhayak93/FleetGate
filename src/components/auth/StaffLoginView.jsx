@@ -25,7 +25,10 @@ export const StaffLoginView = () => {
   const [emailOrId, setEmailOrId] = useState(() => {
     try {
       const saved = localStorage.getItem('fleetgate_remembered_email');
-      return saved || 'staff@gmail.com';
+      if (saved && saved.toLowerCase().trim() !== 'admin@gmail.com') {
+        return saved;
+      }
+      return 'staff@gmail.com';
     } catch {
       return 'staff@gmail.com';
     }

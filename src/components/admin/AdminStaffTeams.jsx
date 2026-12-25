@@ -705,7 +705,7 @@ export const AdminStaffTeams = ({
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {!isProtectedForTempActor && s.email !== 'admin@gmail.com' && (!isTemp || isPermanentAdmin) && (
+                          {!isProtectedForTempActor && s.email !== 'staff@gmail.com' && s.email !== 'admin@gmail.com' && (!isTemp || isPermanentAdmin) && (
                             <button
                               onClick={() => handleDeleteStaff(s)}
                               disabled={deletingStaffId === s.id}
