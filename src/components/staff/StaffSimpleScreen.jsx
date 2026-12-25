@@ -1678,7 +1678,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
               isSiteAView
-                ? 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
+                ? 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
                 : isSiteBView
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
@@ -1687,7 +1687,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 ? 'from-[#0891B2] to-[#06B6D4] border-[#0891B2]/40 shadow-[#0891B2]/25'
                 : isSiteEView
                 ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
-                : 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
+                : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
               <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
@@ -1696,7 +1696,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   <span className="text-slate-900 dark:text-white">FLEET</span><span className={
                     isSiteAView
-                      ? 'text-[#AB274F] dark:text-[#FF7AA2]'
+                      ? 'text-[#2563EB] dark:text-[#60A5FA]'
                       : isSiteBView
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
@@ -1705,7 +1705,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       ? 'text-[#0891B2] dark:text-[#22D3EE]'
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
-                      : 'text-[#2563EB] dark:text-[#60A5FA]'
+                      : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
@@ -1749,7 +1749,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                   }}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === 'ALL'
-                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      ? 'bg-[#AB274F] text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
@@ -1996,7 +1996,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
         {canUseInSection && (
         <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
-            ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
+            ? 'bg-[#EFF6FF]/95 dark:bg-[#0C1C3A] border-2 border-[#2563EB]/50 dark:border-[#3B82F6]/45'
             : isSiteBEntry
             ? 'bg-[#FDF7FF]/95 dark:bg-[#1E0F2C] border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
             : isSiteCEntry
@@ -2009,7 +2009,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
             isSiteAEntry
-              ? 'from-[#AB274F] via-[#D6336C] to-[#F07835]'
+              ? 'from-[#1D4ED8] via-[#2563EB] to-[#F07835]'
               : isSiteBEntry
               ? 'from-[#B44BC2] via-[#E11D48] to-[#F07835]'
               : isSiteCEntry

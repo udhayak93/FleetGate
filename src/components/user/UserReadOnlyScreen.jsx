@@ -433,12 +433,12 @@ export const UserReadOnlyScreen = () => {
           <div className="flex items-center space-x-3">
             <div className={`w-10 h-10 rounded-xl bg-gradient-to-br border flex items-center justify-center text-white shadow-md ${
               isSiteAView
-                ? 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
+                ? 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
                 : isSiteBView
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
-                : 'from-[#1D4ED8] to-[#2563EB] border-[#2563EB]/40 shadow-[#2563EB]/25'
+                : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
               <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
@@ -447,7 +447,7 @@ export const UserReadOnlyScreen = () => {
                 <h1 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   <span className="text-slate-900 dark:text-white">FLEET</span><span className={
                     isSiteAView
-                      ? 'text-[#AB274F] dark:text-[#FF7AA2]'
+                      ? 'text-[#2563EB] dark:text-[#60A5FA]'
                       : isSiteBView
                       ? 'text-[#B44BC2] dark:text-[#DC84E8]'
                       : isSiteCView
@@ -456,7 +456,7 @@ export const UserReadOnlyScreen = () => {
                       ? 'text-[#0891B2] dark:text-[#22D3EE]'
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
-                      : 'text-[#2563EB] dark:text-[#60A5FA]'
+                      : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
@@ -483,7 +483,7 @@ export const UserReadOnlyScreen = () => {
                   onClick={() => setLocationScope('ALL')}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === 'ALL'
-                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      ? 'bg-[#AB274F] text-white shadow-xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
