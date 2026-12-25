@@ -538,7 +538,7 @@ export const AuthProvider = ({ children }) => {
   const isPermit = Boolean(profile && profile.role === 'permit');
   const isUser = Boolean(profile && profile.role === 'user');
   const canVerifyPermit = Boolean(
-    profile && (profile.role === 'permit' || profile.role === 'admin' || (profile.role === 'staff' && profile.can_verify_permit))
+    profile && (profile.role === 'permit' || (profile.role === 'admin' && !profile.is_temporary_admin))
   );
   const userRole = profile?.role || null;
 

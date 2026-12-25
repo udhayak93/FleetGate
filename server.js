@@ -1032,6 +1032,7 @@ async function handleAPI(req, res) {
   const isPermitAllowedRoute =
     (path_ === '/api/auth/verify' && (method === 'GET' || method === 'POST')) ||
     (path_ === '/api/auth/change-password' && method === 'POST') ||
+    (path_ === '/api/operations/access' && method === 'GET') ||
     (path_ === '/api/movements' && method === 'GET') ||
     (path_ === '/api/movements/check-inside' && method === 'GET') ||
     (path_ === '/api/teams' && method === 'GET') ||
@@ -1043,6 +1044,34 @@ async function handleAPI(req, res) {
       success: false,
       code: 'PERMIT_VERIFY_ONLY',
       error: 'Forbidden: Permit Team accounts can only access Permit / Team Verification.'
+    });
+  }
+
+  // ── Separate Operations Dashboard Access & Section Guard (Staff IN/OUT + Permit Verify only)
+  if (path_ === '/api/operations/access' && method === 'GET') {
+    if (authUser.role === 'staff' && !authUser.is_temporary_admin) {
+      return json(res, 200, {
+        success: true,
+        authorized: true,
+        dashboard: 'operations',
+        role: 'staff',
+        allowedSections: ['in', 'out']
+      });
+    }
+    if (authUser.role === 'permit' && !authUser.is_temporary_admin) {
+      return json(res, 200, {
+        success: true,
+        authorized: true,
+        dashboard: 'operations',
+        role: 'permit',
+        allowedSections: ['permit']
+      });
+    }
+    return json(res, 403, {
+      success: false,
+      authorized: false,
+      code: 'OPERATIONS_DASHBOARD_FORBIDDEN',
+      error: 'Forbidden: Only authorized Operations Staff and Permit Team accounts can access the Operations Dashboard.'
     });
   }
 

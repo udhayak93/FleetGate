@@ -390,19 +390,7 @@ export const AdminHeader = React.memo(({
               </div>
             )}
 
-            {/* View Staff Screen Switcher */}
-            {!isDeleteOnlyTempAdmin && (
-              <button
-                type="button"
-                onClick={onOpenStaffView}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[#F07835]/10 hover:bg-[#F07835]/20 text-[#D15B1B] dark:text-[#FF9B62] border border-[#F07835]/30 transition cursor-pointer"
-                title="Open Staff Entry Screen (Testing mode)"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">View Staff Screen</span>
-                <span className="md:hidden">Staff</span>
-              </button>
-            )}
+            {/* Management & Operations Dashboards remain strictly separate */}
 
             {/* Operational Alerts Bell */}
             <div className="relative" ref={alertsRef}>

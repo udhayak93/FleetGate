@@ -1,11 +1,10 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from './context/AuthContext';
 
 const StaffLoginView = lazy(() => import('./components/auth/StaffLoginView').then(m => ({ default: m.StaffLoginView })));
 const ForcePasswordChangeModal = lazy(() => import('./components/auth/ForcePasswordChangeModal').then(m => ({ default: m.ForcePasswordChangeModal })));
 const UserReadOnlyScreen = lazy(() => import('./components/user/UserReadOnlyScreen').then(m => ({ default: m.UserReadOnlyScreen })));
-const PermitVerificationScreen = lazy(() => import('./components/permit/PermitVerificationScreen').then(m => ({ default: m.PermitVerificationScreen })));
-const StaffSimpleScreen = lazy(() => import('./components/staff/StaffSimpleScreen').then(m => ({ default: m.StaffSimpleScreen })));
+const OperationsDashboard = lazy(() => import('./components/operations/OperationsDashboard').then(m => ({ default: m.OperationsDashboard })));
 const AdminDashboard = lazy(() => import('./components/admin/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
 
 const ScreenFallback = () => (
@@ -19,16 +18,41 @@ const ScreenFallback = () => (
   </div>
 );
 
+function getCurrentPath() {
+  if (typeof window === 'undefined') return '/';
+  return window.location.pathname || '/';
+}
+
 export const App = () => {
-  const { isAuthenticated, isLoading, isAdmin, isUser, isPermit, mustChangePassword } = useAuth();
-  const [adminViewMode, setAdminViewMode] = useState('admin'); // 'admin' | 'staff'
+  const { isAuthenticated, isLoading, isAdmin, isUser, isStaff, isPermit, mustChangePassword } = useAuth();
+  const [pathname, setPathname] = useState(getCurrentPath);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePop = () => setPathname(getCurrentPath());
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
+
+  // Enforce strict route separation between Management Dashboard (/), Read-Only (/), and Operations Dashboard (/operations)
+  useEffect(() => {
+    if (typeof window === 'undefined' || isLoading || !isAuthenticated || mustChangePassword) return;
+    const isOpsUser = isStaff || isPermit;
+    if (isOpsUser && pathname !== '/operations') {
+      const hash = window.location.hash || '';
+      window.history.replaceState(null, '', `/operations${hash}`);
+      setPathname('/operations');
+    } else if (!isOpsUser && pathname.startsWith('/operations')) {
+      window.history.replaceState(null, '', '/');
+      setPathname('/');
+    }
+  }, [isLoading, isAuthenticated, mustChangePassword, isStaff, isPermit, pathname]);
 
   if (isLoading) {
     return <ScreenFallback />;
   }
 
-  // 1. Mandatory Private Access Gate (NO LOGIN = NO ACCESS)
-  // Opening the URL displays the Login Page. Unauthenticated users cannot access any internal screen.
+  // 1. Mandatory Private Access Gate (NO LOGIN = NO ACCESS, including direct /operations URL visits)
   if (!isAuthenticated) {
     return (
       <Suspense fallback={<ScreenFallback />}>
@@ -46,7 +70,17 @@ export const App = () => {
     );
   }
 
-  // 2. Authenticated USER (Read-Only): Strictly view-only dashboards, records & reports
+  // 2. Completely Separate Private Operations Dashboard (/operations):
+  // Accessible strictly by existing Operations Staff (IN & OUT) and Permit Team (Verification only) accounts.
+  if (isStaff || isPermit) {
+    return (
+      <Suspense fallback={<ScreenFallback />}>
+        <OperationsDashboard />
+      </Suspense>
+    );
+  }
+
+  // 3. Authenticated USER (Read-Only): Strictly view-only dashboards, records & reports (blocked from /operations)
   if (isUser) {
     return (
       <Suspense fallback={<ScreenFallback />}>
@@ -55,48 +89,18 @@ export const App = () => {
     );
   }
 
-  // 2b. Authenticated PERMIT TEAM: Directed exclusively to Section 2 — Permit / Team Verification
-  if (isPermit) {
+  // 4. Management / Admin Console: Separate Management Dashboard (blocked from /operations)
+  if (isAdmin) {
     return (
       <Suspense fallback={<ScreenFallback />}>
-        <PermitVerificationScreen />
+        <AdminDashboard />
       </Suspense>
     );
   }
 
-  // 3. Authenticated STAFF: Directed to permitted Staff Vehicle Entry workspace
-  if (!isAdmin) {
-    return (
-      <Suspense fallback={<ScreenFallback />}>
-        <StaffSimpleScreen />
-      </Suspense>
-    );
-  }
-
-  // 3. Authenticated Admin: Directed to complete Admin Console (with toggle to preview Staff screen)
-  if (adminViewMode === 'staff') {
-    return (
-      <Suspense fallback={<ScreenFallback />}>
-        <div className="relative">
-          <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 flex items-center justify-between text-xs text-amber-800 dark:text-amber-300 font-semibold sticky top-0 z-50">
-            <span>Viewing Staff Screen (Admin Test Mode)</span>
-            <button
-              onClick={() => setAdminViewMode('admin')}
-              className="px-2.5 py-1 bg-amber-500 text-slate-950 rounded font-bold hover:bg-amber-400 transition cursor-pointer"
-            >
-              Return to Admin Console
-            </button>
-          </div>
-          <StaffSimpleScreen />
-        </div>
-      </Suspense>
-    );
-  }
-
-  // Admin Console: Complete Admin Dashboard
   return (
     <Suspense fallback={<ScreenFallback />}>
-      <AdminDashboard onOpenStaffView={() => setAdminViewMode('staff')} />
+      <StaffLoginView />
     </Suspense>
   );
 };

@@ -92,11 +92,11 @@ export const PermitVerificationScreen = () => {
                 </h1>
                 <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white border shadow-xs ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
                   <ShieldCheck className="w-3 h-3" />
-                  <span>{effectiveLocationFilter === 'ALL' ? 'All Sites · Permit Team' : `${effectiveLocationFilter} · Permit Team`}</span>
+                  <span>{effectiveLocationFilter === 'ALL' ? 'All Sites · Operations Permit Verify' : `${effectiveLocationFilter} · Operations Permit Verify`}</span>
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-                Section 2 — Permit &amp; Duty Team Verification Workspace
+                Private Operations Dashboard · Permit &amp; Duty Team Verification Only
               </p>
             </div>
           </div>

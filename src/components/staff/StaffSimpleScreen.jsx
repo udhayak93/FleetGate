@@ -43,7 +43,6 @@ import {
   getSiteTableHeaderGradient
 } from '../../utils/siteTheme';
 import {
-  PermitVerificationSection,
   isPermitVerifiedMovement,
   requiresPermitVerification
 } from '../permit/PermitVerificationSection';
@@ -447,7 +446,6 @@ export const StaffSimpleScreen = () => {
     fetchActiveInsideByDate,
     assignMovementTeam,
     staffEditMovement,
-    verifyMovementPermit,
     revertMovementOut,
     addTeam,
     todayIST,
@@ -455,7 +453,7 @@ export const StaffSimpleScreen = () => {
     allowedSites = siteLocations,
     canAccessAllSites = false
   } = useLorryData();
-  const { login, logout, profile, isAdmin, canVerifyPermit } = useAuth();
+  const { login, logout, profile, isAdmin } = useAuth();
 
   // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
   const [locationScope, setLocationScope] = useState(activeLocation);
@@ -1745,11 +1743,11 @@ export const StaffSimpleScreen = () => {
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
-                  {isAllSitesView ? 'All Sites · Gate Security' : `${effectiveLocationFilter} · Gate Security`}
+                  {isAllSitesView ? 'All Sites · Operations IN & OUT' : `${effectiveLocationFilter} · Operations IN & OUT`}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-                Intelligent Gate Logistics & Fleet Transit Control
+                Private Operations Dashboard · Vehicle IN &amp; Vehicle OUT
               </p>
             </div>
           </div>
@@ -1968,28 +1966,21 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
-        {/* Quick Navigation Jump Pills (3 Sections + Analytics) */}
+        {/* Quick Navigation Jump Pills (Operations Staff Permitted Sections: IN & OUT) */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
           <a
             href="#lorry-entry-form"
             className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
             <Truck className="w-3.5 h-3.5 text-[#F07835]" />
-            <span>1. Vehicle IN</span>
-          </a>
-          <a
-            href="#permit-verification-section"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#12A89A] hover:border-[#12A89A]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#12A89A]" />
-            <span>2. Permit Verify</span>
+            <span>Vehicle IN</span>
           </a>
           <a
             href="#lorry-records-section"
             className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
           >
             <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
-            <span>3. Vehicle OUT ({displayedMovements.length})</span>
+            <span>Vehicle OUT ({displayedMovements.length})</span>
           </a>
           <a
             href="#staff-executive-dashboard"
@@ -2440,7 +2431,7 @@ export const StaffSimpleScreen = () => {
                         </span>
                       )
                     ) : (
-                      <span>SECTION 3 · RECORD OUT ({siteActiveLorries.length} Inside)</span>
+                      <span>VEHICLE OUT ({siteActiveLorries.length} Inside)</span>
                     )}
                   </>
                 )}
@@ -2448,21 +2439,6 @@ export const StaffSimpleScreen = () => {
             </div>
           </form>
         </div>
-
-        {/* =========================================================================
-            SECTION 2 — PERMIT / TEAM VERIFICATION
-            ========================================================================= */}
-        <PermitVerificationSection
-          movements={siteMovements}
-          teams={orderedTeams}
-          todayIST={todayIST}
-          canVerify={canVerifyPermit}
-          onVerifyPermit={verifyMovementPermit}
-          getMovementTripNumber={getMovementTripNumber}
-          selectedDate={selectedRecordsDate}
-          onDateChange={setSelectedRecordsDate}
-          title="Section 2 — Permit / Team Verification"
-        />
 
         {/* =========================================================================
             EXECUTIVE OPERATIONS DASHBOARD (Identical to Admin Console Overview)

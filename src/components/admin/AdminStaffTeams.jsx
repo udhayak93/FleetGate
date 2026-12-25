@@ -660,11 +660,6 @@ export const AdminStaffTeams = ({
                         }`}>
                           {s.role === 'user' ? 'USER (Read-Only)' : s.role === 'permit' ? 'PERMIT TEAM' : s.role}
                         </span>
-                        {s.role === 'staff' && s.can_verify_permit && (
-                          <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
-                            + Permit Verify Authorized
-                          </div>
-                        )}
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-700 dark:text-slate-300 font-semibold">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px]">
@@ -907,20 +902,6 @@ export const AdminStaffTeams = ({
                   </CustomSelect>
                 </div>
               </div>
-
-              {staffForm.role === 'staff' && (
-                <label className="flex items-center space-x-2 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(staffForm.can_verify_permit)}
-                    onChange={(e) => setStaffForm(prev => ({ ...prev, can_verify_permit: e.target.checked }))}
-                    className="w-4 h-4 rounded accent-emerald-600"
-                  />
-                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                    Authorize Permit Verification (Section 2 edit/confirm permission)
-                  </span>
-                </label>
-              )}
 
               {staffForm.role !== 'admin' && (
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
