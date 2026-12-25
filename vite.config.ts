@@ -45,7 +45,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     cors: true,
-    allowedHosts: true
+    allowedHosts: true,
+    proxy: {
+      '/api': `http://localhost:${process.env.API_PORT || 3001}`
+    }
   },
   preview: {
     host: '0.0.0.0',

@@ -3,6 +3,7 @@
 // Works on any network, any device. Always live on Render.com.
 // ==============================================================================
 import 'dotenv/config';
+import dotenv from 'dotenv';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -57,6 +58,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
 const DIST_DIR   = path.join(__dirname, 'dist');
 
+if (process.env.NODE_ENV !== 'production') {
+  dotenv.config({ path: path.join(__dirname, '.env.development.local'), quiet: true });
+}
+
 // ── Config ────────────────────────────────────────────────────────────────────
 const MONGODB_URI  = sanitizeMongoUri(process.env.MONGODB_URI);          // set in .env or Render env
 const DB_NAME      = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
@@ -68,8 +73,7 @@ const STAFF_IN_PASS = cleanEnvStr(process.env.STAFF_IN_PASS) || 'Staff@321';
 const AUTH_SECRET  = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
 
 if (!MONGODB_URI) {
-  console.error('❌  MONGODB_URI is not set. Please create a .env file or set the env var.');
-  process.exit(1);
+  console.error('❌  MONGODB_URI is not set. API routes will return 503 until it is configured (.env or env var).');
 }
 
 // ── MongoDB Connection ────────────────────────────────────────────────────────
@@ -917,6 +921,10 @@ async function handleAPI(req, res) {
       'Access-Control-Expose-Headers': 'ETag',
     });
     return res.end();
+  }
+
+  if (!MONGODB_URI) {
+    return json(res, 503, { success: false, error: 'Database not configured: MONGODB_URI is not set.' });
   }
 
   if (dbReadyPromise) {
@@ -2429,13 +2437,15 @@ const server = http.createServer(async (req, res) => {
 // ── Start ─────────────────────────────────────────────────────────────────────
 async function start() {
   // Begin DB connection immediately and bind HTTP port right away so static UI loads without delay
-  dbReadyPromise = connectDB();
-
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`\n🚛 FleetGate Server running on port ${PORT}`);
     console.log(`   Local:   http://localhost:${PORT}`);
     console.log(`   Network: http://0.0.0.0:${PORT}\n`);
   });
+
+  if (!MONGODB_URI) return;
+
+  dbReadyPromise = connectDB();
 
   await dbReadyPromise;
 
