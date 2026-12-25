@@ -2602,7 +2602,7 @@ export const StaffSimpleScreen = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] font-mono text-slate-400">#{idx + 1}</span>
+                          <span className="text-[10px] font-mono text-slate-400">#{displayedMovements.length - idx}</span>
                           <span className="font-mono font-black text-sm text-slate-900 dark:text-white">
                             {mov.plate_number}
                           </span>
@@ -2762,7 +2762,7 @@ export const StaffSimpleScreen = () => {
                     <StaffRecordRow
                       key={mov.id}
                       mov={mov}
-                      serialNumber={idx + 1}
+                      serialNumber={displayedMovements.length - idx}
                       todayIST={todayIST}
                       isRecentOutView={activeFilter === 'RECENT_OUT'}
                       tripNumber={getMovementTripNumber(mov)}
