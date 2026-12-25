@@ -28,9 +28,9 @@ export const StaffLoginView = () => {
       if (saved && saved.toLowerCase().trim() !== 'admin@gmail.com') {
         return saved;
       }
-      return 'staff@gmail.com';
+      return '';
     } catch {
-      return 'staff@gmail.com';
+      return '';
     }
   });
   const [password, setPassword] = useState('');
@@ -140,7 +140,6 @@ export const StaffLoginView = () => {
                   type="text"
                   required
                   autoComplete="username"
-                  placeholder="e.g. staff@gmail.com"
                   value={emailOrId}
                   onChange={(e) => setEmailOrId(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-[#24324D] bg-slate-50/70 dark:bg-[#1B2640] text-slate-900 dark:text-white placeholder-slate-400 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9] transition"
