@@ -511,6 +511,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const currentDeviceId = useMemo(() => getClientDeviceId(), []);
   const isMovementOutBlockedForStaff = useCallback((mov) => {
     if (!isStaffOutOnly || !mov) return false;
+    if (mov.created_by_staff_mode === 'in') return false;
     if (mov.created_by_staff_mode === 'out') return true;
     return Boolean(currentDeviceId && mov.created_device_id && mov.created_device_id === currentDeviceId);
   }, [isStaffOutOnly, currentDeviceId]);
