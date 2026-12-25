@@ -490,6 +490,9 @@ export const AuthProvider = ({ children }) => {
   const isPermanentAdmin = Boolean(isAdmin && !profile?.is_temporary_admin);
   const mustChangePassword = Boolean(profile?.must_change_password);
   const isStaff = Boolean(profile && profile.role === 'staff');
+  const staffMode = isStaff && (profile?.staff_mode === 'in' || profile?.staff_mode === 'out') ? profile.staff_mode : null;
+  const isStaffIn = Boolean(isStaff && staffMode === 'in');
+  const isStaffOut = Boolean(isStaff && staffMode === 'out');
   const isPermit = Boolean(profile && profile.role === 'permit');
   const isUser = Boolean(profile && profile.role === 'user');
   const canVerifyPermit = Boolean(
@@ -509,6 +512,9 @@ export const AuthProvider = ({ children }) => {
         isTemporaryAdmin,
         mustChangePassword,
         isStaff,
+        staffMode,
+        isStaffIn,
+        isStaffOut,
         isPermit,
         canVerifyPermit,
         isUser,

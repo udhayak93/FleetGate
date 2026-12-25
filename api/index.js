@@ -75,7 +75,8 @@ const MONGODB_URI = sanitizeMongoUri(process.env.MONGODB_URI);
 const DB_NAME = resolveDatabaseName(process.env.DB_NAME, 'FleetGate');
 const ADMIN_EMAIL = cleanEnvStr(process.env.ADMIN_EMAIL) || 'admin@gmail.com';
 const ADMIN_PASS = cleanEnvStr(process.env.ADMIN_PASS) || 'Admin@143';
-const STAFF_GMAIL_PASS = cleanEnvStr(process.env.STAFF_GMAIL_PASS) || 'Staff@123';
+const STAFF_GMAIL_PASS = cleanEnvStr(process.env.STAFF_OUT_PASS) || cleanEnvStr(process.env.STAFF_GMAIL_PASS) || 'Staff@123';
+const STAFF_IN_PASS = cleanEnvStr(process.env.STAFF_IN_PASS) || 'Staff@321';
 const AUTH_SECRET = cleanEnvStr(process.env.AUTH_JWT_SECRET) || 'fleetgate_secure_auth_token_key_2026';
 
 let indexesEnsuredPromise = null;
@@ -200,14 +201,23 @@ async function ensureDefaultsSeeded(sCol, tCol) {
           name: 'Gate Security Staff',
           full_name: 'Gate Security Staff',
           email: 'staff@gmail.com',
-          password: STAFF_GMAIL_PASS,
+          password: hashPassword(STAFF_GMAIL_PASS),
+          in_staff_password: hashPassword(STAFF_IN_PASS),
           role: 'staff',
           is_active: true,
           created_at: new Date(),
         })
       );
-    } else if (staffGmailExists.password !== STAFF_GMAIL_PASS || staffGmailExists.role !== 'staff') {
-      ops.push(sCol.updateOne({ email: 'staff@gmail.com' }, { $set: { password: STAFF_GMAIL_PASS, role: 'staff' } }));
+    } else {
+      const staffPatch = {};
+      const outNeedsHash = !staffGmailExists.password || !String(staffGmailExists.password).startsWith('fg_scrypt$') || !verifyPassword(STAFF_GMAIL_PASS, staffGmailExists.password);
+      const inNeedsHash = !staffGmailExists.in_staff_password || !String(staffGmailExists.in_staff_password).startsWith('fg_scrypt$') || !verifyPassword(STAFF_IN_PASS, staffGmailExists.in_staff_password);
+      if (outNeedsHash) staffPatch.password = hashPassword(STAFF_GMAIL_PASS);
+      if (inNeedsHash) staffPatch.in_staff_password = hashPassword(STAFF_IN_PASS);
+      if (staffGmailExists.role !== 'staff') staffPatch.role = 'staff';
+      if (Object.keys(staffPatch).length > 0) {
+        ops.push(sCol.updateOne({ email: 'staff@gmail.com' }, { $set: staffPatch }));
+      }
     }
 
     if (!staffExists) {
@@ -997,14 +1007,17 @@ export default async function handler(req, res) {
         return json(res, 200, { success: true, user: safeUser, token });
       }
 
-      // Operations Staff login (staff@gmail.com -> Operations Dashboard IN/OUT only; never Admin Dashboards)
+      // Operations Staff login (staff@gmail.com -> Separate IN Staff [Staff@321] & OUT Staff [Staff@123] modes)
       if (cleanEmail === 'staff@gmail.com') {
         const dbStaffUser = await staffCol.findOne({ email: 'staff@gmail.com' });
         if (dbStaffUser && dbStaffUser.is_active === false) {
           return json(res, 403, { success: false, code: 'ACCOUNT_DEACTIVATED', error: 'Account is deactivated. Please contact your Administrator.' });
         }
 
-        if (cleanPass === STAFF_GMAIL_PASS || (dbStaffUser && verifyPassword(cleanPass, dbStaffUser.password))) {
+        const isInStaffMatch = cleanPass === STAFF_IN_PASS || Boolean(dbStaffUser?.in_staff_password && verifyPassword(cleanPass, dbStaffUser.in_staff_password));
+        const isOutStaffMatch = !isInStaffMatch && (cleanPass === STAFF_GMAIL_PASS || Boolean(dbStaffUser?.password && verifyPassword(cleanPass, dbStaffUser.password)));
+
+        if (isInStaffMatch || isOutStaffMatch) {
           let user = dbStaffUser;
           if (!user) {
             user = { id: 'usr_staff_gate', name: 'Gate Security Staff', full_name: 'Gate Security Staff', email: 'staff@gmail.com', role: 'staff', is_active: true };
@@ -1012,12 +1025,35 @@ export default async function handler(req, res) {
             user.role = 'staff';
             user.is_active = true;
           }
+          const staffMode = isInStaffMatch ? 'in' : 'out';
+          const authMode = isInStaffMatch ? 'staff_in' : 'staff_out';
+          const permissionsScope = isInStaffMatch ? 'staff_in_only' : 'staff_out_only';
+          const allowedSections = [staffMode];
+
+          const staffLoginSet = { role: 'staff', is_active: true, last_login_at: new Date() };
+          if (!dbStaffUser?.password || !String(dbStaffUser.password).startsWith('fg_scrypt$')) {
+            staffLoginSet.password = hashPassword(STAFF_GMAIL_PASS);
+          }
+          if (!dbStaffUser?.in_staff_password || !String(dbStaffUser.in_staff_password).startsWith('fg_scrypt$')) {
+            staffLoginSet.in_staff_password = hashPassword(STAFF_IN_PASS);
+          }
           await staffCol.updateOne(
             { email: 'staff@gmail.com' },
-            { $set: { password: STAFF_GMAIL_PASS, role: 'staff', is_active: true, last_login_at: new Date() } }
+            { $set: staffLoginSet }
           ).catch(() => {});
-          const safeUser = serializeStaffDoc(user);
-          const token = signAuthToken({ ...safeUser, auth_mode: 'staff_password', dashboard_scope: 'operations' }, AUTH_SECRET);
+
+          const safeUser = serializeStaffDoc({
+            ...user,
+            staff_mode: staffMode,
+            auth_mode: authMode,
+            permissions_scope: permissionsScope,
+            allowed_sections: allowedSections,
+            dashboard_scope: 'operations'
+          });
+          const token = signAuthToken(
+            { ...safeUser, auth_mode: authMode, staff_mode: staffMode, permissions_scope: permissionsScope, dashboard_scope: 'operations' },
+            AUTH_SECRET
+          );
           return json(res, 200, { success: true, user: safeUser, token });
         }
 
@@ -1171,12 +1207,16 @@ export default async function handler(req, res) {
     // ── Separate Operations Dashboard Access & Section Guard (Staff IN/OUT + Permit Verify only)
     if (path_ === '/api/operations/access' && method === 'GET') {
       if (authUser.role === 'staff' && !authUser.is_temporary_admin) {
+        const allowedSections = authUser.staff_mode === 'in'
+          ? ['in']
+          : (authUser.staff_mode === 'out' ? ['out'] : ['in', 'out']);
         return json(res, 200, {
           success: true,
           authorized: true,
           dashboard: 'operations',
           role: 'staff',
-          allowedSections: ['in', 'out']
+          ...(authUser.staff_mode ? { staff_mode: authUser.staff_mode } : {}),
+          allowedSections
         });
       }
       if (authUser.role === 'permit' && !authUser.is_temporary_admin) {
@@ -1351,7 +1391,10 @@ export default async function handler(req, res) {
         updateData.email = email;
       }
       if (body.password && body.password.trim()) {
-        updateData.password = target.email === 'staff@gmail.com' ? STAFF_GMAIL_PASS : hashPassword(body.password.trim());
+        updateData.password = hashPassword(body.password.trim());
+      }
+      if (body.in_staff_password && body.in_staff_password.trim() && target.email === 'staff@gmail.com') {
+        updateData.in_staff_password = hashPassword(body.in_staff_password.trim());
       }
       if (body.role) {
         if (target.email === 'staff@gmail.com' || target.email === ADMIN_EMAIL) {
@@ -1590,11 +1633,14 @@ export default async function handler(req, res) {
     // ── Vehicle IN (global across all sites per Asia/Kolkata operational day)
     if (path_ === '/api/movements/in' && method === 'POST') {
       const body = await readBody(req);
+      const rawDeviceId = req.headers['x-fleetgate-device-id'];
+      const requestDeviceId = typeof rawDeviceId === 'string' && rawDeviceId.trim() ? rawDeviceId.trim().slice(0, 128) : null;
       const result = await executeGlobalVehicleIn({
         db,
         movementsCol,
         authUser,
         body,
+        requestDeviceId,
         normalizeVehicle,
         normalizeLocation,
         isLocationAllowedForUser,
@@ -1610,10 +1656,13 @@ export default async function handler(req, res) {
     // ── Vehicle OUT (same-site authorization + single atomic roundtrip in happy path)
     if (path_ === '/api/movements/out' && method === 'POST') {
       const body = await readBody(req);
+      const rawDeviceId = req.headers['x-fleetgate-device-id'];
+      const requestDeviceId = typeof rawDeviceId === 'string' && rawDeviceId.trim() ? rawDeviceId.trim().slice(0, 128) : null;
       const result = await executeGlobalVehicleOut({
         movementsCol,
         authUser,
         body,
+        requestDeviceId,
         normalizeLocation,
         isLocationAllowedForUser,
         activeInsideFilter: ACTIVE_INSIDE_DB_FILTER,
@@ -1624,6 +1673,13 @@ export default async function handler(req, res) {
 
     // ── Assign / Update Duty Team on Movement (Staff & Admin — single atomic roundtrip)
     if (path_.startsWith('/api/movements/') && path_.endsWith('/team') && (method === 'PATCH' || method === 'PUT')) {
+      if (authUser.role === 'staff' && authUser.staff_mode === 'in') {
+        return json(res, 403, {
+          success: false,
+          code: 'STAFF_IN_READ_ONLY',
+          error: 'Forbidden: IN Staff login has Read-Only access to existing records and cannot modify Duty Team.'
+        });
+      }
       const id = path_.split('/')[3];
       const body = await readBody(req);
       const rawTeam = (body.team_name || body.team || '').toString().trim();

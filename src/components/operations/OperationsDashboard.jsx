@@ -14,10 +14,13 @@ import { StaffSimpleScreen } from '../staff/StaffSimpleScreen';
  */
 export const OperationsDashboard = () => {
   const { profile, authToken, logout, isStaff, isPermit } = useAuth();
+  const staffFallbackSections = profile?.staff_mode === 'in'
+    ? ['in']
+    : (profile?.staff_mode === 'out' ? ['out'] : ['in', 'out']);
   const [accessState, setAccessState] = useState({
     checking: true,
     authorized: isStaff || isPermit,
-    allowedSections: isPermit ? ['permit'] : isStaff ? ['in', 'out'] : [],
+    allowedSections: isPermit ? ['permit'] : isStaff ? staffFallbackSections : [],
     error: null
   });
 
@@ -45,7 +48,7 @@ export const OperationsDashboard = () => {
           setAccessState({
             checking: false,
             authorized: true,
-            allowedSections: Array.isArray(data.allowedSections) ? data.allowedSections : (isPermit ? ['permit'] : ['in', 'out']),
+            allowedSections: Array.isArray(data.allowedSections) ? data.allowedSections : (isPermit ? ['permit'] : staffFallbackSections),
             error: null
           });
         } else if (res.status === 403 || res.status === 401) {
@@ -60,7 +63,7 @@ export const OperationsDashboard = () => {
           setAccessState({
             checking: false,
             authorized: isStaff || isPermit,
-            allowedSections: isPermit ? ['permit'] : ['in', 'out'],
+            allowedSections: isPermit ? ['permit'] : staffFallbackSections,
             error: null
           });
         }
@@ -69,7 +72,7 @@ export const OperationsDashboard = () => {
           setAccessState({
             checking: false,
             authorized: isStaff || isPermit,
-            allowedSections: isPermit ? ['permit'] : ['in', 'out'],
+            allowedSections: isPermit ? ['permit'] : staffFallbackSections,
             error: null
           });
         }
@@ -80,7 +83,7 @@ export const OperationsDashboard = () => {
     return () => {
       cancelled = true;
     };
-  }, [profile?.id, profile?.role, authToken, isStaff, isPermit]);
+  }, [profile?.id, profile?.role, profile?.staff_mode, authToken, isStaff, isPermit]);
 
   if (accessState.checking && !accessState.authorized) {
     return (
@@ -116,12 +119,12 @@ export const OperationsDashboard = () => {
     );
   }
 
-  // Render the SAME Staff Dashboard for both Operations Staff (Sections 1 & 3) and Permit Team (Section 2 only)
+  // Render the SAME Staff Dashboard for Operations Staff (mode-scoped Sections 1 / 3) and Permit Team (Section 2 only)
   if (
     (isPermit && accessState.allowedSections.includes('permit')) ||
-    (isStaff && accessState.allowedSections.includes('in') && accessState.allowedSections.includes('out'))
+    (isStaff && (accessState.allowedSections.includes('in') || accessState.allowedSections.includes('out')))
   ) {
-    return <StaffSimpleScreen />;
+    return <StaffSimpleScreen allowedSections={accessState.allowedSections} />;
   }
 
   return null;

@@ -28,6 +28,7 @@ import { CustomSelect } from '../common/CustomSelect';
 import { PermitVerificationSection } from '../permit/PermitVerificationSection';
 import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
+import { getClientDeviceId } from '../../utils/api';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
 
@@ -175,7 +176,9 @@ const StaffRecordRow = React.memo(({
   onStartStaffEdit,
   canRevokeOut = false,
   onRequestRevertOut,
-  isAdminActor = false
+  isAdminActor = false,
+  isReadOnlyRecords = false,
+  isOutBlockedSameOperator = false
 }) => {
   const isPending = mov.status === 'IN' && mov.is_active_inside;
   const needsPermit = !isAdminActor && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov);
@@ -237,12 +240,26 @@ const StaffRecordRow = React.memo(({
       {/* 3. OUT Button */}
       <td className="py-3.5 px-2.5 sm:px-3 text-center whitespace-nowrap">
         {isPending ? (
-          needsPermit ? (
+          isReadOnlyRecords ? (
+            <span
+              className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700"
+              title={`Read-only view for ${mov.plate_number}`}
+            >
+              Inside (Read-Only)
+            </span>
+          ) : needsPermit ? (
             <span
               className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700"
               title={`Awaiting Permit / Team Verification before OUT for ${mov.plate_number}`}
             >
               Awaiting Verify
+            </span>
+          ) : isOutBlockedSameOperator ? (
+            <span
+              className="inline-flex items-center justify-center px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60"
+              title={`Blocked: OUT Staff cannot perform OUT for vehicles recorded from the same OUT account or device (${mov.plate_number})`}
+            >
+              Same Device Blocked
             </span>
           ) : (
             <button
@@ -392,15 +409,17 @@ const StaffRecordRow = React.memo(({
             >
               {compactNum}
             </span>
-            <button
-              type="button"
-              onClick={() => onStartTeamEdit(mov)}
-              className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
-              title={`Edit Duty Team (${canonicalTeam})`}
-              aria-label={`Edit Duty Team for ${mov.plate_number}`}
-            >
-              <Pencil className="w-3 h-3" />
-            </button>
+            {!isReadOnlyRecords && (
+              <button
+                type="button"
+                onClick={() => onStartTeamEdit(mov)}
+                className="h-7 px-1.5 inline-flex items-center justify-center border-l border-blue-200/80 dark:border-slate-700 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-100/70 dark:hover:bg-blue-950/50 transition cursor-pointer"
+                title={`Edit Duty Team (${canonicalTeam})`}
+                aria-label={`Edit Duty Team for ${mov.plate_number}`}
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+            )}
           </div>
         )}
       </td>
@@ -429,7 +448,7 @@ const StaffRecordRow = React.memo(({
   );
 });
 
-export const StaffSimpleScreen = () => {
+export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const { 
     movements, 
     weeklySummaries = [],
@@ -467,9 +486,34 @@ export const StaffSimpleScreen = () => {
     allowedSites = siteLocations,
     canAccessAllSites = false
   } = useLorryData();
-  const { login, logout, profile, isAdmin, isStaff, isPermit } = useAuth();
+  const { login, logout, profile, isAdmin, isStaff, isPermit, staffMode, isStaffIn, isStaffOut } = useAuth();
   const isPermitTeamOnly = Boolean(isPermit || profile?.role === 'permit');
-  const canUseInOut = !isPermitTeamOnly && Boolean(isStaff || profile?.role === 'staff' || isAdmin);
+  const effectiveStaffMode = (isStaff || profile?.role === 'staff')
+    ? (staffMode || profile?.staff_mode || (Array.isArray(allowedSections) && allowedSections.length === 1 ? allowedSections[0] : null))
+    : null;
+  const isStaffInReadOnly = Boolean(!isAdmin && !isPermitTeamOnly && (isStaffIn || effectiveStaffMode === 'in'));
+  const isStaffOutOnly = Boolean(!isAdmin && !isPermitTeamOnly && (isStaffOut || effectiveStaffMode === 'out'));
+  const hasInSection = Boolean(
+    !isPermitTeamOnly && (
+      isAdmin ||
+      (Array.isArray(allowedSections) ? allowedSections.includes('in') : !isStaffOutOnly)
+    )
+  );
+  const hasOutSection = Boolean(
+    !isPermitTeamOnly && (
+      isAdmin ||
+      (Array.isArray(allowedSections) ? allowedSections.includes('out') : !isStaffInReadOnly)
+    )
+  );
+  const canUseInSection = Boolean(hasInSection && (isStaff || profile?.role === 'staff' || isAdmin));
+  const canPerformOutActions = Boolean(hasOutSection && !isStaffInReadOnly && (isStaff || profile?.role === 'staff' || isAdmin));
+  const canViewRecordsSection = Boolean(!isPermitTeamOnly && (canUseInSection || canPerformOutActions));
+  const currentDeviceId = useMemo(() => getClientDeviceId(), []);
+  const isMovementOutBlockedForStaff = useCallback((mov) => {
+    if (!isStaffOutOnly || !mov) return false;
+    if (mov.created_by_staff_mode === 'out') return true;
+    return Boolean(currentDeviceId && mov.created_device_id && mov.created_device_id === currentDeviceId);
+  }, [isStaffOutOnly, currentDeviceId]);
 
   // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
   const [locationScope, setLocationScope] = useState(activeLocation);
@@ -620,12 +664,13 @@ export const StaffSimpleScreen = () => {
   const [savedTeamMovId, setSavedTeamMovId] = useState(null);
 
   const handleStartTeamEdit = useCallback((mov) => {
+    if (isStaffInReadOnly || !canPerformOutActions) return;
     const canonical = getCanonicalTeamName(mov);
     setEditingTeamMovId(mov.id);
     setDraftTeamValue(canonical);
     setIsCustomTeamMode(false);
     setCustomTeamInput(getCompactTeamNumber(mov));
-  }, []);
+  }, [isStaffInReadOnly, canPerformOutActions]);
 
   const handleCancelTeamEdit = useCallback(() => {
     setEditingTeamMovId(null);
@@ -676,13 +721,14 @@ export const StaffSimpleScreen = () => {
   const [staffEditDbCheck, setStaffEditDbCheck] = useState({ checking: false, conflict: null });
 
   const canStaffEditMovement = useCallback((mov) => {
+    if (isStaffInReadOnly || !canPerformOutActions) return false;
     if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
     const movSite = mov.location || 'Site A';
     if (!allowedSitesSet.has(movSite)) return false;
     if (isAdmin) return true;
     const ownerId = mov.created_by_id || mov.staff_id || null;
     return Boolean(profile?.id && ownerId && ownerId === profile.id);
-  }, [allowedSitesSet, isAdmin, profile]);
+  }, [isStaffInReadOnly, canPerformOutActions, allowedSitesSet, isAdmin, profile]);
 
   const handleStartStaffEdit = useCallback((mov) => {
     if (!canStaffEditMovement(mov)) return;
@@ -903,12 +949,13 @@ export const StaffSimpleScreen = () => {
   const staffRevertLockRef = useRef(false);
 
   const canStaffRevokeOut = useCallback((mov) => {
+    if (isStaffInReadOnly || !canPerformOutActions) return false;
     if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
     if (mov.status === 'IN' && mov.is_active_inside) return false;
     if (!mov.exit_time && !mov.out_time) return false;
     const movSite = mov.location || 'Site A';
     return allowedSitesSet.has(movSite);
-  }, [allowedSitesSet]);
+  }, [isStaffInReadOnly, canPerformOutActions, allowedSitesSet]);
 
   const handleStartStaffRevertOut = useCallback((mov) => {
     if (!canStaffRevokeOut(mov)) return;
@@ -1137,7 +1184,7 @@ export const StaffSimpleScreen = () => {
   const globalMovementCount = movements.length;
   const liveSnapshotKey = `${globalActiveCount}:${globalMovementCount}`;
   useEffect(() => {
-    if (!canUseInOut || !isValidPlate || !compactLorryNumber) {
+    if (!canUseInSection || !isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
       return;
     }
@@ -1220,14 +1267,31 @@ export const StaffSimpleScreen = () => {
     }
   };
 
+  // IN Staff sees strictly their own IN records in Read-Only mode; OUT Staff / Admin see all site movements
+  const roleScopedMovements = useMemo(() => {
+    if (!isStaffInReadOnly) return siteMovements;
+    const myId = profile?.id ? String(profile.id) : null;
+    const myEmail = profile?.email ? String(profile.email).toLowerCase().trim() : null;
+    return siteMovements.filter((m) => {
+      if (m.created_by_staff_mode === 'out') return false;
+      const ownerEmail = (m.created_by_email || '').toLowerCase().trim();
+      const matchesIdentity = Boolean(
+        (myId && (m.created_by_id === myId || m.staff_id === myId)) ||
+        (myEmail && ownerEmail === myEmail)
+      );
+      if (!matchesIdentity) return false;
+      return true;
+    });
+  }, [isStaffInReadOnly, siteMovements, profile?.id, profile?.email]);
+
   // Strict Date-Wise Today's Lorry Filtering: match original IN entry IST date only
   // Overnight / older open INs remain in Inside Now & Quick OUT, never carried forward into Today's Lorry
   const staffDayMovements = useMemo(() => {
     if (selectedRecordsDate === 'ALL') {
-      return siteMovements;
+      return roleScopedMovements;
     }
 
-    return siteMovements.filter(m => {
+    return roleScopedMovements.filter(m => {
       try {
         const entryDate = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
         return entryDate === selectedRecordsDate;
@@ -1235,7 +1299,7 @@ export const StaffSimpleScreen = () => {
         return false;
       }
     });
-  }, [siteMovements, selectedRecordsDate]);
+  }, [roleScopedMovements, selectedRecordsDate]);
 
   // Targeted fetch for unexited records when viewing a non-today date (e.g. Yesterday) without fetching all history
   useEffect(() => {
@@ -1249,12 +1313,26 @@ export const StaffSimpleScreen = () => {
     }
   }, [selectedRecordsDate, todayIST, effectiveLocationFilter, fetchActiveInsideByDate]);
 
+  const roleScopedActiveLorries = useMemo(() => {
+    if (!isStaffInReadOnly) return siteActiveLorries;
+    const myId = profile?.id ? String(profile.id) : null;
+    const myEmail = profile?.email ? String(profile.email).toLowerCase().trim() : null;
+    return siteActiveLorries.filter((m) => {
+      if (m.created_by_staff_mode === 'out') return false;
+      const ownerEmail = (m.created_by_email || '').toLowerCase().trim();
+      return Boolean(
+        (myId && (m.created_by_id === myId || m.staff_id === myId)) ||
+        (myEmail && ownerEmail === myEmail)
+      );
+    });
+  }, [isStaffInReadOnly, siteActiveLorries, profile?.id, profile?.email]);
+
   const dateScopedActiveLorries = useMemo(() => {
     if (selectedRecordsDate === todayIST || selectedRecordsDate === 'ALL') {
-      return siteActiveLorries;
+      return roleScopedActiveLorries;
     }
     return staffDayMovements.filter(isMovementPendingOut);
-  }, [selectedRecordsDate, todayIST, siteActiveLorries, staffDayMovements]);
+  }, [selectedRecordsDate, todayIST, roleScopedActiveLorries, staffDayMovements]);
 
   const globalFirstSiteMap = useMemo(
     () => buildGlobalFirstEntrySiteMap(movements),
@@ -1326,8 +1404,8 @@ export const StaffSimpleScreen = () => {
     let list = staffDayMovements;
 
     if (activeFilter === 'RECENT_OUT') {
-      // Recent OUT: strictly completed OUT records across siteMovements, honoring date selection on OUT date, sorted latest OUT first
-      const completedPool = siteMovements.filter(
+      // Recent OUT: strictly completed OUT records across roleScopedMovements, honoring date selection on OUT date, sorted latest OUT first
+      const completedPool = roleScopedMovements.filter(
         m => !m.is_active_inside && m.status !== 'IN' && Boolean(m.exit_time || m.out_time)
       );
       if (selectedRecordsDate !== 'ALL') {
@@ -1455,7 +1533,7 @@ export const StaffSimpleScreen = () => {
   // Handle Lorry IN using exact mobile time + optional remarks
   const handleRecordIn = async (e) => {
     e.preventDefault();
-    if (!canUseInOut || submittingInRef.current || isSubmitting) return;
+    if (!canUseInSection || submittingInRef.current || isSubmitting) return;
     setErrorMsg(null);
     setLastSavedInTime(null);
     setLastSavedOutTime(null);
@@ -1523,7 +1601,11 @@ export const StaffSimpleScreen = () => {
 
   // Direct one-click Vehicle OUT using exact mobile time (enforces Permit Verification before OUT)
   const handleDirectRecordOut = useCallback(async (movement) => {
-    if (!canUseInOut || !movement || submittingOutRef.current || submittingInRef.current) return;
+    if (!canPerformOutActions || !movement || submittingOutRef.current || submittingInRef.current) return;
+    if (isMovementOutBlockedForStaff(movement)) {
+      setErrorMsg(`Blocked: OUT Staff cannot perform OUT for ${movement.plate_number} registered from the same OUT account or device.`);
+      return;
+    }
     if (!isAdmin && requiresPermitVerification(movement) && !isPermitVerifiedMovement(movement)) {
       setErrorMsg(`Permit / Team Verification must be completed for ${movement.plate_number} before recording OUT.`);
       return;
@@ -1628,12 +1710,20 @@ export const StaffSimpleScreen = () => {
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
                   {isPermitTeamOnly
                     ? (isAllSitesView ? 'All Sites · Permit Team' : `${effectiveLocationFilter} · Permit Team`)
+                    : isStaffInReadOnly
+                    ? (isAllSitesView ? 'All Sites · IN Staff (Read-Only)' : `${effectiveLocationFilter} · IN Staff (Read-Only)`)
+                    : isStaffOutOnly
+                    ? (isAllSitesView ? 'All Sites · OUT Staff' : `${effectiveLocationFilter} · OUT Staff`)
                     : (isAllSitesView ? 'All Sites · Operations IN & OUT' : `${effectiveLocationFilter} · Operations IN & OUT`)}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
                 {isPermitTeamOnly
                   ? 'Staff Dashboard · Section 2: Permit / Team Verification Only'
+                  : isStaffInReadOnly
+                  ? 'Staff Dashboard · Section 1: Vehicle IN + Read-Only Own IN Records'
+                  : isStaffOutOnly
+                  ? 'Staff Dashboard · Section 3: Vehicle OUT Operations Only'
                   : 'Staff Dashboard · Vehicle IN & Vehicle OUT'}
               </p>
             </div>
@@ -1715,7 +1805,7 @@ export const StaffSimpleScreen = () => {
                     ? 'text-[#0E8378] dark:text-[#4AE0D2] bg-[#12A89A]/12 border-[#12A89A]/30'
                     : 'text-[#235FC2] dark:text-[#7AB0FF] bg-[#3478E5]/12 border-[#3478E5]/25'
                 }`}>
-                  {profile?.full_name || (isPermitTeamOnly ? 'Permit Team' : 'Gate Staff')}
+                  {isPermitTeamOnly ? 'Permit Team' : isStaffInReadOnly ? 'IN Staff · Read-Only' : isStaffOutOnly ? 'OUT Staff' : (profile?.full_name || 'Gate Staff')}
                 </span>
                 <button
                   onClick={logout}
@@ -1868,23 +1958,27 @@ export const StaffSimpleScreen = () => {
 
         {/* Quick Navigation Jump Pills (Role-scoped inside the Single Staff Dashboard) */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
-          {canUseInOut && (
-            <>
-              <a
-                href="#lorry-entry-form"
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-              >
-                <Truck className="w-3.5 h-3.5 text-[#F07835]" />
-                <span>Section 1 · Vehicle IN</span>
-              </a>
-              <a
-                href="#lorry-records-section"
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-              >
-                <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
-                <span>Section 3 · Vehicle OUT ({displayedMovements.length})</span>
-              </a>
-            </>
+          {canUseInSection && (
+            <a
+              href="#lorry-entry-form"
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            >
+              <Truck className="w-3.5 h-3.5 text-[#F07835]" />
+              <span>Section 1 · Vehicle IN</span>
+            </a>
+          )}
+          {canViewRecordsSection && (
+            <a
+              href="#lorry-records-section"
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            >
+              <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
+              <span>
+                {isStaffInReadOnly
+                  ? `My IN Records · Read-Only (${displayedMovements.length})`
+                  : `Section 3 · Vehicle OUT (${displayedMovements.length})`}
+              </span>
+            </a>
           )}
           {isPermitTeamOnly && (
             <a
@@ -1897,8 +1991,8 @@ export const StaffSimpleScreen = () => {
           )}
         </div>
 
-        {/* SECTION 1 — LORRY IN ENTRY FORM (Operations Staff only — hidden & blocked for Permit Team) */}
-        {canUseInOut && (
+        {/* SECTION 1 — LORRY IN ENTRY FORM (IN Staff / Admin only — hidden & blocked for OUT Staff & Permit Team) */}
+        {canUseInSection && (
         <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
             ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
@@ -2308,9 +2402,9 @@ export const StaffSimpleScreen = () => {
         )}
 
         {/* =========================================================================
-            SECTION 3 — VEHICLE OUT & LORRY RECORDS TABLE (Operations Staff only)
+            SECTION 3 — VEHICLE OUT & LORRY RECORDS TABLE (Read-Only Own IN Records for IN Staff; OUT Operations for OUT Staff)
             ========================================================================= */}
-        {canUseInOut && (
+        {canViewRecordsSection && (
         <div id="lorry-records-section" className="w-full">
           <div ref={staffRecordsCardRef} data-gsap-reveal className="w-full min-w-0 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
           
@@ -2375,14 +2469,22 @@ export const StaffSimpleScreen = () => {
 
               {/* Quick OUT Picker & Date Navigation */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsQuickOutPickerOpen(true)}
-                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#3478E5] hover:bg-[#2968CC] text-white text-xs font-black shadow-xs transition cursor-pointer"
-                >
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  <span>Vehicle OUT ({siteActiveLorries.length})</span>
-                </button>
+                {canPerformOutActions && (
+                  <button
+                    type="button"
+                    onClick={() => setIsQuickOutPickerOpen(true)}
+                    className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#3478E5] hover:bg-[#2968CC] text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                    <span>Vehicle OUT ({siteActiveLorries.length})</span>
+                  </button>
+                )}
+                {isStaffInReadOnly && (
+                  <span className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-200/75 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 text-xs font-bold">
+                    <Lock className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <span>Read-Only My IN Records</span>
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={handlePrevRecordsDay}
@@ -2644,9 +2746,17 @@ export const StaffSimpleScreen = () => {
                         </div>
                       </div>
                       {isPending ? (
-                        (!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov)) ? (
+                        isStaffInReadOnly ? (
+                          <span className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-bold text-[10px] shrink-0">
+                            Inside (Read-Only)
+                          </span>
+                        ) : (!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov)) ? (
                           <span className="px-2 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
                             Awaiting Verify
+                          </span>
+                        ) : isMovementOutBlockedForStaff(mov) ? (
+                          <span className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
+                            Same Device Blocked
                           </span>
                         ) : (
                           <button
@@ -2703,7 +2813,7 @@ export const StaffSimpleScreen = () => {
                 <tr className="text-white font-bold uppercase text-[11px] sm:text-xs tracking-wider">
                   <th className="py-3 px-2.5 w-12 text-center">S.No</th>
                   <th className="py-3 px-3 sm:px-4">Lorry Number</th>
-                  <th className="py-3 px-2.5 sm:px-3 text-center">OUT</th>
+                  <th className="py-3 px-2.5 sm:px-3 text-center">{isStaffInReadOnly ? 'Status' : 'OUT'}</th>
                   <th className="py-3 px-3 sm:px-4">IN Time</th>
                   <th className="py-3 px-3 sm:px-4">OUT Time</th>
                   <th className="py-3 px-3 sm:px-4 text-center">Duty Team</th>
@@ -2794,6 +2904,8 @@ export const StaffSimpleScreen = () => {
                       canRevokeOut={canStaffRevokeOut(mov)}
                       onRequestRevertOut={handleStartStaffRevertOut}
                       isAdminActor={isAdmin}
+                      isReadOnlyRecords={isStaffInReadOnly}
+                      isOutBlockedSameOperator={isMovementOutBlockedForStaff(mov)}
                     />
                   ))
                 )}
@@ -2815,7 +2927,7 @@ export const StaffSimpleScreen = () => {
       </main>
 
             {/* ================= MODAL: QUICK OUT PICKER ================= */}
-{canUseInOut && isQuickOutPickerOpen && (
+{canPerformOutActions && isQuickOutPickerOpen && (
         <div ref={quickOutBackdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm">
           <div ref={quickOutPanelRef} className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
@@ -2888,6 +3000,10 @@ export const StaffSimpleScreen = () => {
                       {!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov) ? (
                         <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
                           Awaiting Verify
+                        </span>
+                      ) : isMovementOutBlockedForStaff(mov) ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold text-[10px] shrink-0">
+                          Same Device Blocked
                         </span>
                       ) : (
                         <button
