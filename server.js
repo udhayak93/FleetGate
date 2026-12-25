@@ -33,6 +33,7 @@ import {
   signAuthToken,
   normalizePermanentAdminIfAutoExpired,
   authenticateRequest,
+  revokeAllSessions,
   handleCreateTempAdmin,
   handleDeactivateTempAdmin,
   handleChangePassword
@@ -1106,6 +1107,23 @@ async function handleAPI(req, res) {
   if (path_ === '/api/auth/change-password' && method === 'POST') {
     const body = await readBody(req);
     const result = await handleChangePassword({ db, staffCol, authUser, body, authSecret: AUTH_SECRET });
+    return json(res, result.statusCode, result.payload);
+  }
+
+  // ── Global Force Logout across all FleetGate applications (Permanent Admin only)
+  if (path_ === '/api/auth/logout-all' && method === 'POST') {
+    if (authUser.role !== 'admin' || authUser.is_temporary_admin) {
+      return json(res, 403, { success: false, error: 'Forbidden: Only permanent Administrator privileges can perform this action.' });
+    }
+    const body = await readBody(req).catch(() => ({}));
+    const result = await revokeAllSessions({
+      db,
+      authUser,
+      reason: body?.reason ? String(body.reason).slice(0, 200) : undefined
+    });
+    if (result.statusCode === 200) {
+      broadcast('SESSION_REVOKED', { revoked_before_ms: result.payload.revoked_before_ms });
+    }
     return json(res, result.statusCode, result.payload);
   }
 

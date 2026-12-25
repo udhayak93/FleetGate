@@ -68,33 +68,60 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener('fleetgate_auth_expired', onExpired);
   }, [expireSession]);
 
-  // Verify active session with backend on load (enforces live role/site permissions and manual revocation)
+  // Verify active session with backend on load + tab focus/visibility (enforces global logout & live permissions)
   useEffect(() => {
     if (!authToken || !profile?.id) return;
     let cancelled = false;
-    apiFetch('/api/auth/verify')
-      .then(async (res) => {
-        if (cancelled) return;
-        const data = await res.json().catch(() => null);
-        if (res.status === 401) {
-          expireSession(data?.error || 'Session expired or invalid. Please sign in again.');
-          return;
-        }
-        if (res.ok && data?.success && data?.user) {
-          setProfile(prev => {
-            if (!prev) return data.user;
-            const merged = {
-              ...prev,
-              ...data.user,
-              full_name: data.user.full_name || data.user.name || prev.full_name
-            };
-            return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
-          });
-        }
-      })
-      .catch(() => {});
+    let lastCheckedAt = 0;
+
+    const verifyNow = (force = false) => {
+      const nowMs = Date.now();
+      if (!force && nowMs - lastCheckedAt < 10000) return;
+      lastCheckedAt = nowMs;
+      apiFetch('/api/auth/verify')
+        .then(async (res) => {
+          if (cancelled) return;
+          const data = await res.json().catch(() => null);
+          if (res.status === 401) {
+            expireSession(data?.error || 'Session expired or invalid. Please sign in again.');
+            return;
+          }
+          if (res.ok && data?.success && data?.user) {
+            setProfile(prev => {
+              if (!prev) return data.user;
+              const merged = {
+                ...prev,
+                ...data.user,
+                full_name: data.user.full_name || data.user.name || prev.full_name
+              };
+              return JSON.stringify(prev) === JSON.stringify(merged) ? prev : merged;
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    verifyNow(true);
+    const onFocus = () => verifyNow(false);
+    const onVis = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        verifyNow(false);
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', onFocus);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis);
+    }
     return () => {
       cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', onFocus);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVis);
+      }
     };
   }, [authToken, profile?.id, expireSession]);
 
@@ -289,6 +316,24 @@ export const AuthProvider = ({ children }) => {
     clearSessionDataCaches();
   };
 
+  const logoutAllSessions = async (reason = 'Administrator forced global logout across all applications') => {
+    try {
+      const res = await apiFetch('/api/auth/logout-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        expireSession('All FleetGate application sessions were logged out. Please sign in again.');
+        return { success: true, ...data };
+      }
+      return { success: false, error: data.error || 'Failed to log out all sessions.' };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  };
+
   // Staff / User Account Management (Admin only — update state directly from authoritative API response)
   const addStaff = async ({ full_name, email, password, role = 'staff', is_active = true, allowed_sites = null }) => {
     try {
@@ -474,6 +519,7 @@ export const AuthProvider = ({ children }) => {
         login,
         loginAsDemoUser,
         logout,
+        logoutAllSessions,
         refreshStaffList,
         addStaff,
         createTempAdmin,

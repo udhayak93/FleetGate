@@ -23,7 +23,8 @@ import {
   Loader2,
   Clock,
   MapPin,
-  ShieldAlert
+  ShieldAlert,
+  LogOut
 } from 'lucide-react';
 
 export const AdminStaffTeams = ({
@@ -43,9 +44,11 @@ export const AdminStaffTeams = ({
     updateStaff,
     deleteStaff,
     createTempAdmin,
-    deactivateTempAdmin
+    deactivateTempAdmin,
+    logoutAllSessions
   } = useAuth();
   const [subTab, setSubTab] = useState('TEAMS'); // 'TEAMS' | 'STAFF'
+  const [isLoggingOutAll, setIsLoggingOutAll] = useState(false);
 
   // Loading, Lock & Confirmation Feedback
   const [isSavingTeam, setIsSavingTeam] = useState(false);
@@ -447,6 +450,27 @@ export const AdminStaffTeams = ({
             </button>
           ) : (
             <div className="flex items-center space-x-2">
+              {isPermanentAdmin && (
+                <button
+                  type="button"
+                  disabled={isLoggingOutAll}
+                  onClick={async () => {
+                    if (!confirm('Force logout all active sessions across Executive, Admin, Operations Staff, Permit Team, and User screens?')) return;
+                    setIsLoggingOutAll(true);
+                    try {
+                      const res = await logoutAllSessions('Administrator triggered Logout All Devices');
+                      if (!res.success && res.error) alert(res.error);
+                    } finally {
+                      setIsLoggingOutAll(false);
+                    }
+                  }}
+                  className="flex items-center space-x-1.5 px-3 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer"
+                  title="Sign out all active users across every device and browser"
+                >
+                  <LogOut className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>{isLoggingOutAll ? 'Logging Out...' : 'Logout All Devices'}</span>
+                </button>
+              )}
               {isPermanentAdmin && (
                 <button
                   type="button"
