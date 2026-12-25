@@ -1498,8 +1498,9 @@ export const StaffSimpleScreen = () => {
         setLastSavedInTime({
           plate: normPlate,
           time: exactFormattedTime,
-          tripLabel: intendedTripLabel,
-          isSecondPlusTrip: intendedTripNumber > 1,
+          tripLabel: getTripLabel(res.movement?.trip_number || intendedTripNumber),
+          isSecondPlusTrip: (res.movement?.trip_number || intendedTripNumber) > 1 || res.movement?.requires_permit_verification === false,
+          requiresPermit: res.movement?.requires_permit_verification !== false,
           remarks: remarks.trim(),
           teamName: activeTeam ? activeTeam.name : 'Team 1'
         });
@@ -1777,6 +1778,15 @@ export const StaffSimpleScreen = () => {
               <span className="font-bold font-mono text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded">
                 {lastSavedInTime.time}
               </span>
+              {lastSavedInTime.requiresPermit === false ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-300/70 dark:border-sky-600/60">
+                  Permit Skipped (Repeat Trip) → Ready for Vehicle OUT
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-600/60">
+                  First Trip → Sent to Permit / Team Verification
+                </span>
+              )}
               {lastSavedInTime.remarks && (
                 <span className="text-xs text-slate-700 dark:text-slate-300 italic bg-slate-100 dark:bg-emerald-900/40 px-2 py-0.5 rounded border border-slate-200 dark:border-emerald-600/40">
                   Note: {lastSavedInTime.remarks}
@@ -2239,9 +2249,8 @@ export const StaffSimpleScreen = () => {
 
             </div>
 
-            {/* ACTION SECTION: IN Action (Left - Vibrant Orange) & OUT Section (Right - Royal Blue) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              {/* Left Button: RECORD IN */}
+            {/* ACTION SECTION: Vehicle IN Only (Trip 1 -> Permit Verification; Trip 2+ -> Direct to Vehicle OUT) */}
+            <div className="pt-1">
               <button
                 type="submit"
                 data-gsap-btn
@@ -2267,56 +2276,6 @@ export const StaffSimpleScreen = () => {
                   <span>RECORD IN ({getTripLabel(tripInfo.nextTripNumber)}){locationScope === 'ALL' ? ` • ${activeLocation}` : ''}</span>
                 ) : (
                   <span>RECORD IN{locationScope === 'ALL' ? ` (${activeLocation})` : ''}</span>
-                )}
-              </button>
-
-              {/* Right Button / Section 3: Vehicle OUT Section */}
-              <button
-                type="button"
-                data-gsap-btn
-                onClick={() => {
-                  const activeMov = duplicateCheck.activeMovement || duplicateCheck.movement;
-                  if (duplicateCheck.isInside && activeMov && duplicateCheck.canDirectOutHere) {
-                    handleDirectRecordOut(activeMov);
-                  } else {
-                    setIsQuickOutPickerOpen(true);
-                  }
-                }}
-                disabled={isSubmitting || (
-                  Boolean(duplicateCheck.isInside && duplicateCheck.canDirectOutHere && !isAdmin) &&
-                  Boolean(duplicateCheck.activeMovement || duplicateCheck.movement) &&
-                  requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) &&
-                  !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement)
-                )}
-                className={`w-full py-4 px-4 rounded-xl font-black text-sm uppercase tracking-wider flex items-center justify-center space-x-2 shadow-lg transition-all transform active:scale-98 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                  duplicateCheck.isInside && duplicateCheck.canDirectOutHere
-                    ? !isAdmin && requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) && !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement)
-                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-400 shadow-none'
-                      : 'bg-gradient-to-r from-[#3478E5] to-[#6555D9] hover:opacity-95 text-white shadow-[#3478E5]/30 ring-2 ring-[#3478E5]/50 animate-pulse'
-                    : 'bg-[#3478E5]/10 hover:bg-[#3478E5]/18 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-[#235FC2] dark:text-[#7AB0FF] border border-[#3478E5]/35 shadow-xs'
-                }`}
-              >
-                {duplicateCheck.isInside && duplicateCheck.canDirectOutHere && exitingMovementId === (duplicateCheck.activeMovement?.id || duplicateCheck.movement?.id) ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Saving OUT...</span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowUpRight className="w-5 h-5 stroke-[2.5]" />
-                    {duplicateCheck.isInside && duplicateCheck.canDirectOutHere ? (
-                      !isAdmin && requiresPermitVerification(duplicateCheck.activeMovement || duplicateCheck.movement) && !isPermitVerifiedMovement(duplicateCheck.activeMovement || duplicateCheck.movement) ? (
-                        <span>AWAITING PERMIT VERIFICATION — {lorryNumber}</span>
-                      ) : (
-                        <span>
-                          RECORD OUT — {lorryNumber}{' '}
-                          {duplicateCheck.isDifferentSite ? `(${duplicateCheck.existingSite})` : '(Ready to Exit)'}
-                        </span>
-                      )
-                    ) : (
-                      <span>VEHICLE OUT ({siteActiveLorries.length} Inside)</span>
-                    )}
-                  </>
                 )}
               </button>
             </div>
@@ -2407,8 +2366,16 @@ export const StaffSimpleScreen = () => {
                 )}
               </div>
 
-              {/* Date Navigation */}
-              <div className="flex items-center space-x-1.5">
+              {/* Quick OUT Picker & Date Navigation */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickOutPickerOpen(true)}
+                  className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#3478E5] hover:bg-[#2968CC] text-white text-xs font-black shadow-xs transition cursor-pointer"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>Vehicle OUT ({siteActiveLorries.length})</span>
+                </button>
                 <button
                   type="button"
                   onClick={handlePrevRecordsDay}

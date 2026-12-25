@@ -42,12 +42,20 @@ export function isActiveOpenInMovement(m) {
 
 export function isPermitVerifiedMovement(m) {
   if (!m) return false;
-  return String(m.permit_status || '').toUpperCase() === 'VERIFIED' || m.permit_verified === true;
+  const pStatus = String(m.permit_status || '').toUpperCase();
+  if (m.requires_permit_verification === false || pStatus === 'NOT_REQUIRED' || pStatus === 'SKIPPED') {
+    return true;
+  }
+  return pStatus === 'VERIFIED' || m.permit_verified === true;
 }
 
 export function requiresPermitVerification(m) {
   if (!m) return false;
-  return Boolean(m.requires_permit_verification) || m.permit_status !== undefined;
+  const pStatus = String(m.permit_status || '').toUpperCase();
+  if (m.requires_permit_verification === false || pStatus === 'NOT_REQUIRED' || pStatus === 'SKIPPED') {
+    return false;
+  }
+  return Boolean(m.requires_permit_verification) || pStatus === 'PENDING' || pStatus === 'VERIFIED';
 }
 
 /**
@@ -100,6 +108,7 @@ export const PermitVerificationSection = ({
     for (let i = 0; i < movements.length; i++) {
       const m = movements[i];
       if (!m || m.is_deleted) continue;
+      if (!requiresPermitVerification(m)) continue;
       const isVer = isPermitVerifiedMovement(m);
       const isOpen = isActiveOpenInMovement(m);
 

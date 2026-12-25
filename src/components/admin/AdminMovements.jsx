@@ -193,13 +193,18 @@ const MovementTableRow = React.memo(({
           <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(mov.location || 'Site A')}`}>
             {mov.location || 'Site A'}
           </span>
-          {(mov.requires_permit_verification || mov.permit_status) && (
+          {(mov.requires_permit_verification || (mov.permit_status && mov.permit_status !== 'NOT_REQUIRED')) && (
             <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
               mov.permit_status === 'VERIFIED' || mov.permit_verified
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
             }`}>
               {mov.permit_status === 'VERIFIED' || mov.permit_verified ? 'Permit OK' : 'Permit Pending'}
+            </span>
+          )}
+          {mov.permit_status === 'NOT_REQUIRED' && (
+            <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/30">
+              Trip 2+ Direct OUT
             </span>
           )}
         </div>
