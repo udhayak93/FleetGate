@@ -871,7 +871,7 @@ export const LorryDataProvider = ({ children }) => {
         }
 
         if (resRecent && resRecent.ok) {
-          const dataRecent = await resRecent.json();
+          const dataRecent = await resRecent.json().catch(() => ({}));
           if (seq !== syncRequestSeqRef.current) return;
 
           if (dataRecent?.success && Array.isArray(dataRecent.movements)) {
@@ -1009,7 +1009,7 @@ export const LorryDataProvider = ({ children }) => {
 
         if (resMovements && resMovements.ok) {
           const nextEtag = resMovements.headers?.get?.('etag') || null;
-          const data = await resMovements.json();
+          const data = await resMovements.json().catch(() => ({}));
           if (seq !== syncRequestSeqRef.current) return;
 
           if (data.success && Array.isArray(data.movements)) {
@@ -1601,7 +1601,7 @@ export const LorryDataProvider = ({ children }) => {
     try {
       const res = await apiFetch(`/api/movements/check-inside?plate=${encodeURIComponent(plateNumber)}&location=${encodeURIComponent(targetLoc)}&date=${encodeURIComponent(todayIST)}&scope=global`);
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (data.success) {
           const active = data.activeMovement ? normalizeMovementRecord(data.activeMovement) : null;
           const activeEntryDate = active ? (active._istDate || toISTDateStrFast(active.in_time || active.entry_time || active.created_at)) : '';
@@ -1991,7 +1991,7 @@ export const LorryDataProvider = ({ children }) => {
         body: JSON.stringify(payload)
       });
 
-      const result = await res.json();
+      const result = await res.json().catch(() => ({}));
       if (res.ok && result.success) {
         if (result.movement) {
           upsertMovementInState(result.movement);

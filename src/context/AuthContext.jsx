@@ -136,7 +136,7 @@ export const AuthProvider = ({ children }) => {
         return;
       }
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (data.success && Array.isArray(data.staff)) {
           setAllStaff(data.staff);
           return;
@@ -244,7 +244,7 @@ export const AuthProvider = ({ children }) => {
         body: JSON.stringify({ email: cleanEmail, password: cleanPass })
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success && data.user) {
         const safeUser = {
           ...data.user,
@@ -342,7 +342,7 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullName: full_name, email, password, role, isActive: is_active, allowed_sites })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };
@@ -368,7 +368,7 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fullName: full_name, email })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };
@@ -394,7 +394,7 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({})
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };
@@ -420,7 +420,7 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ currentPassword, newPassword })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };
@@ -447,7 +447,7 @@ export const AuthProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };
@@ -469,7 +469,7 @@ export const AuthProvider = ({ children }) => {
   const deleteStaff = async (id) => {
     try {
       const res = await apiFetch(`/api/staff/${id}`, { method: 'DELETE' });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
         expireSession(data?.error || 'Session expired. Please sign in again.');
         return { success: false, error: data?.error || 'Session expired.' };

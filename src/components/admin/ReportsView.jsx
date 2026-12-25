@@ -81,21 +81,21 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
       if (signal?.aborted) return;
 
       if (resDates && resDates.ok) {
-        const data = await resDates.json();
+        const data = await resDates.json().catch(() => ({}));
         if (data.dates && data.dates.length > 0) {
           setAvailableDates(data.dates);
         }
       }
 
       if (resWeekly && resWeekly.ok) {
-        const data = await resWeekly.json();
+        const data = await resWeekly.json().catch(() => ({}));
         if (data.summaries) {
           setSavedWeeklySummaries(data.summaries);
         }
       }
 
       if (resStatus && resStatus.ok) {
-        const data = await resStatus.json();
+        const data = await resStatus.json().catch(() => ({}));
         setStorageStatus(data.storageStatus);
       }
     } catch (err) {
@@ -120,7 +120,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     try {
       const res = await apiFetch('/api/reports/storage-status');
       if (res.ok) {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setStorageStatus(data.storageStatus);
       }
     } catch (err) {
@@ -233,7 +233,7 @@ export const ReportsView = ({ movements = [], onRefresh }) => {
     setMaintenanceMessage(null);
     try {
       const res = await apiFetch('/api/reports/maintenance', { method: 'POST' });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (data.success && data.result) {
         const { archivedWeeksCount, deletedCount, protectedPendingCount } = data.result;
         setMaintenanceMessage({

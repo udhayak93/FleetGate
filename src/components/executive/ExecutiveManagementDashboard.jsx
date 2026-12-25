@@ -151,7 +151,7 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
     if (!accessState.authorized) return;
     let cancelled = false;
     apiFetch('/api/reports/dates')
-      .then(r => (r.ok ? r.json() : null))
+      .then(r => (r.ok ? r.json().catch(() => null) : null))
       .then(data => {
         if (!cancelled && Array.isArray(data?.dates) && data.dates.length > 0) {
           setAvailableDates(data.dates);
