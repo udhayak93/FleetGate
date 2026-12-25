@@ -99,7 +99,7 @@ export const StaffLoginView = () => {
 
       {/* Main Login Card */}
       <div data-gsap-enter className="w-full max-w-md my-auto relative z-10">
-        <div className="relative overflow-hidden bg-white/95 dark:bg-[#131C31]/95 backdrop-blur-xl border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
+        <div className="relative overflow-hidden glass-surface bg-white/68 dark:bg-[#131C31]/58 backdrop-blur-xl border border-slate-200/90 dark:border-[#24324D] rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-200/50 dark:shadow-2xl dark:shadow-black/50 space-y-6">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#6555D9] via-[#3478E5] to-[#12A89A]" />
           
           {/* Card Header */}

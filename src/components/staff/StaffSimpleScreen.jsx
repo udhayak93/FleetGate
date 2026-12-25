@@ -1996,16 +1996,16 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
         {canUseInSection && (
         <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
-            ? 'bg-[#EFF6FF]/95 dark:bg-[#0C1C3A] border-2 border-[#2563EB]/50 dark:border-[#3B82F6]/45'
+            ? 'bg-[#EFF6FF]/65 dark:bg-[#0C1C3A]/54 border-2 border-[#2563EB]/50 dark:border-[#3B82F6]/45'
             : isSiteBEntry
-            ? 'bg-[#FDF7FF]/95 dark:bg-[#1E0F2C] border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
+            ? 'bg-[#FDF7FF]/65 dark:bg-[#1E0F2C]/54 border-2 border-[#B44BC2]/50 dark:border-[#B44BC2]/45'
             : isSiteCEntry
-            ? 'bg-[#F0FDF7]/95 dark:bg-[#0A251B] border-2 border-[#059669]/50 dark:border-[#10B981]/45'
+            ? 'bg-[#F0FDF7]/65 dark:bg-[#0A251B]/54 border-2 border-[#059669]/50 dark:border-[#10B981]/45'
             : isSiteDEntry
-            ? 'bg-[#F0FDFF]/95 dark:bg-[#08242E] border-2 border-[#0891B2]/50 dark:border-[#22D3EE]/45'
+            ? 'bg-[#F0FDFF]/65 dark:bg-[#08242E]/54 border-2 border-[#0891B2]/50 dark:border-[#22D3EE]/45'
             : isSiteEEntry
-            ? 'bg-[#FFFBEB]/95 dark:bg-[#291B07] border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
-            : 'bg-white/95 dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D]'
+            ? 'bg-[#FFFBEB]/65 dark:bg-[#291B07]/54 border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
+            : 'bg-white/65 dark:bg-[#131C31]/54 border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
             isSiteAEntry
