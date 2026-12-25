@@ -87,7 +87,7 @@ export const OperationsDashboard = () => {
 
   if (accessState.checking && !accessState.authorized) {
     return (
-      <div className="min-h-screen bg-[#FFF1F5] dark:bg-[#200811] flex flex-col items-center justify-center space-y-3 text-slate-600 dark:text-slate-300">
+      <div className="min-h-screen bg-[#EAECEF] dark:bg-[#14161A] flex flex-col items-center justify-center space-y-3 text-slate-600 dark:text-slate-300">
         <Loader2 className="w-7 h-7 animate-spin text-[#3478E5]" />
         <p className="text-xs font-bold uppercase tracking-wider">Verifying Operations Access...</p>
       </div>

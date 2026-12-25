@@ -27,22 +27,22 @@ body {
 
 html.light,
 html.light body {
-  background-color: #F5F6FA !important;
+  background-color: #EAECEF !important;
   background-image:
-    radial-gradient(900px 520px at 8% -4%, rgba(101, 85, 217, 0.13), transparent 62%),
-    radial-gradient(760px 480px at 94% 6%, rgba(18, 168, 154, 0.11), transparent 60%),
-    radial-gradient(840px 540px at 50% 105%, rgba(52, 120, 229, 0.09), transparent 62%);
+    radial-gradient(920px 520px at 10% -4%, rgba(255, 255, 255, 0.7), transparent 62%),
+    radial-gradient(780px 460px at 92% 8%, rgba(156, 163, 175, 0.2), transparent 60%),
+    radial-gradient(840px 520px at 50% 105%, rgba(209, 213, 219, 0.3), transparent 62%);
   background-attachment: fixed;
   color: #344054 !important;
 }
 
 html.dark,
 html.dark body {
-  background-color: #080E1C !important;
+  background-color: #14161A !important;
   background-image:
-    radial-gradient(980px 560px at 10% -6%, rgba(101, 85, 217, 0.22), transparent 60%),
-    radial-gradient(820px 520px at 92% 8%, rgba(37, 99, 235, 0.18), transparent 58%),
-    radial-gradient(900px 560px at 52% 104%, rgba(18, 168, 154, 0.14), transparent 62%);
+    radial-gradient(980px 540px at 10% -5%, rgba(161, 161, 170, 0.1), transparent 62%),
+    radial-gradient(800px 480px at 92% 10%, rgba(113, 113, 122, 0.09), transparent 60%),
+    radial-gradient(860px 520px at 48% 105%, rgba(82, 82, 91, 0.12), transparent 62%);
   background-attachment: fixed;
   color: #F1F5F9 !important;
 }
@@ -139,121 +139,71 @@ html.dark input[type="date"]::-webkit-calendar-picker-indicator {
    ========================================================================= */
 
 .glass-surface {
-  backdrop-filter: blur(20px) saturate(145%);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 30px rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 22px rgba(15, 23, 42, 0.05);
 }
 
 html.dark .glass-surface {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 32px rgba(2, 6, 23, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
 }
 
-/* Per-site ambient frosted glass backdrops */
+/* Neutral grey ambient frosted glass canvas across all sites */
 .fg-glass-canvas {
   background-attachment: fixed;
 }
-html.light .fg-canvas-all {
+html.light .fg-glass-canvas {
+  background-color: #EAECEF !important;
   background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(171, 39, 79, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(214, 51, 108, 0.12), transparent 60%),
-    radial-gradient(840px 520px at 50% 105%, rgba(101, 85, 217, 0.1), transparent 62%);
+    radial-gradient(920px 520px at 10% -4%, rgba(255, 255, 255, 0.7), transparent 62%),
+    radial-gradient(780px 460px at 92% 8%, rgba(156, 163, 175, 0.2), transparent 60%),
+    radial-gradient(840px 520px at 50% 105%, rgba(209, 213, 219, 0.3), transparent 62%);
 }
-html.dark .fg-canvas-all {
+html.dark .fg-glass-canvas {
+  background-color: #14161A !important;
   background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(171, 39, 79, 0.30), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(101, 85, 217, 0.22), transparent 60%),
-    radial-gradient(860px 520px at 48% 105%, rgba(214, 51, 108, 0.18), transparent 62%);
-}
-html.light .fg-canvas-a {
-  background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(37, 99, 235, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(56, 189, 248, 0.13), transparent 60%),
-    radial-gradient(840px 520px at 50% 105%, rgba(101, 85, 217, 0.1), transparent 62%);
-}
-html.dark .fg-canvas-a {
-  background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(37, 99, 235, 0.30), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(14, 165, 233, 0.22), transparent 60%),
-    radial-gradient(860px 520px at 48% 105%, rgba(101, 85, 217, 0.18), transparent 62%);
-}
-html.light .fg-canvas-b {
-  background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(180, 75, 194, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(225, 29, 72, 0.11), transparent 60%);
-}
-html.dark .fg-canvas-b {
-  background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(180, 75, 194, 0.28), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(225, 29, 72, 0.20), transparent 60%);
-}
-html.light .fg-canvas-c {
-  background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(5, 150, 105, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(13, 148, 136, 0.12), transparent 60%);
-}
-html.dark .fg-canvas-c {
-  background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(5, 150, 105, 0.28), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(13, 148, 136, 0.20), transparent 60%);
-}
-html.light .fg-canvas-d {
-  background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(8, 145, 178, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(6, 182, 212, 0.13), transparent 60%);
-}
-html.dark .fg-canvas-d {
-  background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(8, 145, 178, 0.28), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(37, 99, 235, 0.20), transparent 60%);
-}
-html.light .fg-canvas-e {
-  background-image:
-    radial-gradient(920px 520px at 10% -4%, rgba(217, 119, 6, 0.16), transparent 62%),
-    radial-gradient(780px 460px at 92% 8%, rgba(245, 158, 11, 0.12), transparent 60%);
-}
-html.dark .fg-canvas-e {
-  background-image:
-    radial-gradient(980px 540px at 10% -5%, rgba(217, 119, 6, 0.28), transparent 62%),
-    radial-gradient(800px 480px at 92% 10%, rgba(245, 158, 11, 0.18), transparent 60%);
+    radial-gradient(980px 540px at 10% -5%, rgba(161, 161, 170, 0.1), transparent 62%),
+    radial-gradient(800px 480px at 92% 10%, rgba(113, 113, 122, 0.09), transparent 60%),
+    radial-gradient(860px 520px at 48% 105%, rgba(82, 82, 91, 0.12), transparent 62%);
 }
 
-/* Global Glassmorphism Card, Sidebar & Modal Backgrounds (dark borders preserved) */
+/* Global Neutral Grey Glassmorphism with Light Blur (all border colors preserved) */
 @media screen {
-  html.light :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.bg-white, .bg-white\/95) {
-    background-color: rgba(255, 255, 255, 0.64) !important;
-    backdrop-filter: blur(18px) saturate(145%);
-    -webkit-backdrop-filter: blur(18px) saturate(145%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 8px 28px rgba(15, 23, 42, 0.06);
+  html.light :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.bg-white, .bg-white\/95, .bg-\[\#F5F6FA\]) {
+    background-color: rgba(243, 244, 246, 0.72) !important;
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 22px rgba(15, 23, 42, 0.05);
   }
   html.dark :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.dark\:bg-\[\#131C31\], .dark\:bg-\[\#131C31\]\/95, .dark\:bg-\[\#0F172A\], .dark\:bg-slate-900) {
-    background-color: rgba(15, 23, 42, 0.54) !important;
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 10px 30px rgba(2, 6, 23, 0.42);
+    background-color: rgba(34, 37, 43, 0.65) !important;
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
   }
   html.light :is(div, section):is(.rounded-2xl, .rounded-3xl).bg-slate-50 {
-    background-color: rgba(248, 250, 252, 0.62) !important;
-    backdrop-filter: blur(14px) saturate(135%);
-    -webkit-backdrop-filter: blur(14px) saturate(135%);
+    background-color: rgba(229, 231, 235, 0.66) !important;
+    backdrop-filter: blur(6px) saturate(115%);
+    -webkit-backdrop-filter: blur(6px) saturate(115%);
   }
   html.dark :is(div, section).bg-slate-50.dark\:bg-\[\#0F172A\],
   html.dark div.bg-slate-50.dark\:bg-\[\#0F172A\] {
-    background-color: rgba(15, 23, 42, 0.48) !important;
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    background-color: rgba(28, 31, 36, 0.62) !important;
+    backdrop-filter: blur(6px) saturate(115%);
+    -webkit-backdrop-filter: blur(6px) saturate(115%);
   }
-  /* Higher frosted opacity for floating modals & dropdowns */
+  /* Subtle frosted grey opacity for floating modals & dropdowns */
   html.light .fixed :is(div.rounded-3xl, div.rounded-2xl).bg-white,
   html.light div.z-50.rounded-2xl.bg-white {
-    background-color: rgba(255, 255, 255, 0.84) !important;
-    backdrop-filter: blur(22px) saturate(150%);
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    background-color: rgba(243, 244, 246, 0.88) !important;
+    backdrop-filter: blur(10px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
   }
   html.dark .fixed :is(div.rounded-3xl, div.rounded-2xl):is(.dark\:bg-slate-900, .dark\:bg-\[\#131C31\]),
   html.dark div.z-50.rounded-2xl.dark\:bg-\[\#131C31\] {
-    background-color: rgba(15, 23, 42, 0.78) !important;
-    backdrop-filter: blur(22px) saturate(155%);
-    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    background-color: rgba(32, 35, 41, 0.84) !important;
+    backdrop-filter: blur(10px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
   }
 }
 
