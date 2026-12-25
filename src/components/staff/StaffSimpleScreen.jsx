@@ -25,6 +25,7 @@ import {
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
+import { PermitVerificationSection } from '../permit/PermitVerificationSection';
 import { getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
@@ -459,13 +460,16 @@ export const StaffSimpleScreen = () => {
     assignMovementTeam,
     staffEditMovement,
     revertMovementOut,
+    verifyMovementPermit,
     addTeam,
     todayIST,
     yesterdayIST,
     allowedSites = siteLocations,
     canAccessAllSites = false
   } = useLorryData();
-  const { login, logout, profile, isAdmin } = useAuth();
+  const { login, logout, profile, isAdmin, isStaff, isPermit } = useAuth();
+  const isPermitTeamOnly = Boolean(isPermit || profile?.role === 'permit');
+  const canUseInOut = !isPermitTeamOnly && Boolean(isStaff || profile?.role === 'staff' || isAdmin);
 
   // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
   const [locationScope, setLocationScope] = useState(activeLocation);
@@ -1133,7 +1137,7 @@ export const StaffSimpleScreen = () => {
   const globalMovementCount = movements.length;
   const liveSnapshotKey = `${globalActiveCount}:${globalMovementCount}`;
   useEffect(() => {
-    if (!isValidPlate || !compactLorryNumber) {
+    if (!canUseInOut || !isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
       return;
     }
@@ -1444,7 +1448,7 @@ export const StaffSimpleScreen = () => {
   // Handle Lorry IN using exact mobile time + optional remarks
   const handleRecordIn = async (e) => {
     e.preventDefault();
-    if (submittingInRef.current || isSubmitting) return;
+    if (!canUseInOut || submittingInRef.current || isSubmitting) return;
     setErrorMsg(null);
     setLastSavedInTime(null);
     setLastSavedOutTime(null);
@@ -1511,7 +1515,7 @@ export const StaffSimpleScreen = () => {
 
   // Direct one-click Vehicle OUT using exact mobile time (enforces Permit Verification before OUT)
   const handleDirectRecordOut = useCallback(async (movement) => {
-    if (!movement || submittingOutRef.current || submittingInRef.current) return;
+    if (!canUseInOut || !movement || submittingOutRef.current || submittingInRef.current) return;
     if (!isAdmin && requiresPermitVerification(movement) && !isPermitVerifiedMovement(movement)) {
       setErrorMsg(`Permit / Team Verification must be completed for ${movement.plate_number} before recording OUT.`);
       return;
@@ -1614,11 +1618,15 @@ export const StaffSimpleScreen = () => {
                   }>GATE</span>
                 </h1>
                 <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border ${getSiteHeaderBadgeClass(effectiveLocationFilter)}`}>
-                  {isAllSitesView ? 'All Sites · Operations IN & OUT' : `${effectiveLocationFilter} · Operations IN & OUT`}
+                  {isPermitTeamOnly
+                    ? (isAllSitesView ? 'All Sites · Permit Team' : `${effectiveLocationFilter} · Permit Team`)
+                    : (isAllSitesView ? 'All Sites · Operations IN & OUT' : `${effectiveLocationFilter} · Operations IN & OUT`)}
                 </span>
               </div>
               <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium">
-                Private Operations Dashboard · Vehicle IN &amp; Vehicle OUT
+                {isPermitTeamOnly
+                  ? 'Staff Dashboard · Section 2: Permit / Team Verification Only'
+                  : 'Staff Dashboard · Vehicle IN & Vehicle OUT'}
               </p>
             </div>
           </div>
@@ -1694,8 +1702,12 @@ export const StaffSimpleScreen = () => {
               </div>
             ) : (
               <div className="flex items-center space-x-2">
-                <span className="text-xs text-[#235FC2] dark:text-[#7AB0FF] font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-[#3478E5]/12 border border-[#3478E5]/25">
-                  {profile?.full_name || 'Gate Staff'}
+                <span className={`text-xs font-bold hidden sm:inline px-2.5 py-1 rounded-lg border ${
+                  isPermitTeamOnly
+                    ? 'text-[#0E8378] dark:text-[#4AE0D2] bg-[#12A89A]/12 border-[#12A89A]/30'
+                    : 'text-[#235FC2] dark:text-[#7AB0FF] bg-[#3478E5]/12 border-[#3478E5]/25'
+                }`}>
+                  {profile?.full_name || (isPermitTeamOnly ? 'Permit Team' : 'Gate Staff')}
                 </span>
                 <button
                   onClick={logout}
@@ -1837,25 +1849,39 @@ export const StaffSimpleScreen = () => {
           </div>
         )}
 
-        {/* Quick Navigation Jump Pills (Operations Staff Permitted Sections: IN & OUT ONLY) */}
+        {/* Quick Navigation Jump Pills (Role-scoped inside the Single Staff Dashboard) */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs font-bold scrollbar-none">
-          <a
-            href="#lorry-entry-form"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <Truck className="w-3.5 h-3.5 text-[#F07835]" />
-            <span>Vehicle IN</span>
-          </a>
-          <a
-            href="#lorry-records-section"
-            className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
-          >
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
-            <span>Vehicle OUT ({displayedMovements.length})</span>
-          </a>
+          {canUseInOut && (
+            <>
+              <a
+                href="#lorry-entry-form"
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#F07835] hover:border-[#F07835]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+              >
+                <Truck className="w-3.5 h-3.5 text-[#F07835]" />
+                <span>Section 1 · Vehicle IN</span>
+              </a>
+              <a
+                href="#lorry-records-section"
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] text-slate-700 dark:text-slate-200 hover:text-[#3478E5] dark:hover:text-[#7AB0FF] hover:border-[#3478E5]/50 transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5 text-[#3478E5]" />
+                <span>Section 3 · Vehicle OUT ({displayedMovements.length})</span>
+              </a>
+            </>
+          )}
+          {isPermitTeamOnly && (
+            <a
+              href="#permit-verification-section"
+              className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#131C31] border border-[#12A89A]/40 text-[#0E8378] dark:text-[#4AE0D2] transition flex items-center space-x-1.5 shadow-2xs whitespace-nowrap"
+            >
+              <Shield className="w-3.5 h-3.5 text-[#12A89A]" />
+              <span>Section 2 · Permit / Team Verification</span>
+            </a>
+          )}
         </div>
 
-        {/* SECTION 1 — LORRY IN ENTRY FORM: LORRY NUMBER, DUTY TEAM, REMARKS, AND IN / OUT ACTIONS */}
+        {/* SECTION 1 — LORRY IN ENTRY FORM (Operations Staff only — hidden & blocked for Permit Team) */}
+        {canUseInOut && (
         <div id="lorry-entry-form" data-gsap-enter className={`relative overflow-hidden glass-surface rounded-3xl p-5 sm:p-6 shadow-sm transition-all ${
           isSiteAEntry
             ? 'bg-[#FFF5F7]/95 dark:bg-[#240B15] border-2 border-[#AB274F]/50 dark:border-[#AB274F]/50'
@@ -2296,10 +2322,29 @@ export const StaffSimpleScreen = () => {
             </div>
           </form>
         </div>
+        )}
 
         {/* =========================================================================
-            SECTION 3 — VEHICLE OUT & LORRY RECORDS TABLE (FULL WIDTH)
+            SECTION 2 — PERMIT / TEAM VERIFICATION (Inside Staff Dashboard — Permit Team only)
             ========================================================================= */}
+        {isPermitTeamOnly && (
+          <PermitVerificationSection
+            movements={siteMovements}
+            teams={orderedTeams}
+            todayIST={todayIST}
+            canVerify={true}
+            onVerifyPermit={verifyMovementPermit}
+            getMovementTripNumber={getMovementTripNumber}
+            selectedDate={selectedRecordsDate}
+            onDateChange={setSelectedRecordsDate}
+            title="Section 2 · Permit / Team Verification"
+          />
+        )}
+
+        {/* =========================================================================
+            SECTION 3 — VEHICLE OUT & LORRY RECORDS TABLE (Operations Staff only)
+            ========================================================================= */}
+        {canUseInOut && (
         <div id="lorry-records-section" className="w-full">
           <div ref={staffRecordsCardRef} data-gsap-reveal className="w-full min-w-0 bg-white dark:bg-[#131C31] border border-slate-200/90 dark:border-[#24324D] rounded-2xl overflow-hidden shadow-xs transition-colors">
           
@@ -2791,11 +2836,12 @@ export const StaffSimpleScreen = () => {
           )}
           </div>
         </div>
+        )}
 
       </main>
 
             {/* ================= MODAL: QUICK OUT PICKER ================= */}
-{isQuickOutPickerOpen && (
+{canUseInOut && isQuickOutPickerOpen && (
         <div ref={quickOutBackdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm">
           <div ref={quickOutPanelRef} className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">

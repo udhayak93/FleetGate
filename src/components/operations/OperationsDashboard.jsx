@@ -3,14 +3,13 @@ import { ShieldAlert, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/api';
 import { StaffSimpleScreen } from '../staff/StaffSimpleScreen';
-import { PermitVerificationScreen } from '../permit/PermitVerificationScreen';
 
 /**
- * Completely separate, private Operations Dashboard (/operations).
- * - Uses existing Operations Staff (staff@gmail.com) and Permit Team (permit@123) accounts.
+ * Unified Staff / Operations Workspace (/operations).
+ * - Uses existing Operations Staff (staff@gmail.com) and individual Permit Team (permit@123) accounts.
  * - Verifies role & permitted sections with the backend (/api/operations/access):
- *   * staff  -> Vehicle IN & Vehicle OUT sections ONLY (Permit Verification hidden & blocked)
- *   * permit -> Permit / Team Verification section ONLY (Vehicle IN & OUT hidden & blocked)
+ *   * staff  -> Staff Dashboard Sections 1 & 3 (Vehicle IN & Vehicle OUT; Permit section hidden & blocked)
+ *   * permit -> Same Staff Dashboard Section 2 ONLY (Permit / Team Verification; IN & OUT hidden & blocked)
  * - Blocks all other users (Admin/Management, Read-Only User, Temp Admin, unauthenticated).
  */
 export const OperationsDashboard = () => {
@@ -117,13 +116,11 @@ export const OperationsDashboard = () => {
     );
   }
 
-  // Permit Team: ONLY Permit / Team Verification Section (no Vehicle IN, no Vehicle OUT)
-  if (isPermit && accessState.allowedSections.includes('permit')) {
-    return <PermitVerificationScreen />;
-  }
-
-  // Operations Staff: ONLY Vehicle IN and Vehicle OUT Sections (no Permit Verification)
-  if (isStaff && accessState.allowedSections.includes('in') && accessState.allowedSections.includes('out')) {
+  // Render the SAME Staff Dashboard for both Operations Staff (Sections 1 & 3) and Permit Team (Section 2 only)
+  if (
+    (isPermit && accessState.allowedSections.includes('permit')) ||
+    (isStaff && accessState.allowedSections.includes('in') && accessState.allowedSections.includes('out'))
+  ) {
     return <StaffSimpleScreen />;
   }
 

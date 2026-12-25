@@ -9,18 +9,35 @@ import { getISTDateString, formatISTDisplayDate } from '../../utils/reportCalcul
 import { getSiteInlineBadgeClass } from '../../utils/siteTheme';
 import { CustomSelect } from '../common/CustomSelect';
 
-function formatShortISTTime(isoString, todayIST = '', movIstDate = '') {
+const GENERIC_PLATE_REGEX = /^[A-Z]{2} \d{2} [A-Z]{1,2} \d{4}$/;
+
+function isPlateValidAnyState(plate) {
+  const formatted = formatLorryNumber(plate || '');
+  return Boolean(formatted && (GENERIC_PLATE_REGEX.test(formatted) || isValidLorryNumber(formatted)));
+}
+
+function formatFullISTDateTime(isoString) {
   if (!isoString) return '-';
   try {
     const dt = new Date(isoString);
     if (isNaN(dt.getTime())) return '-';
-    if (todayIST && movIstDate && movIstDate !== todayIST) {
-      return format(dt, 'dd MMM, hh:mm a');
-    }
-    return format(dt, 'hh:mm a');
+    return format(dt, 'dd MMM yyyy, hh:mm a');
   } catch {
     return '-';
   }
+}
+
+export function isActiveOpenInMovement(m) {
+  if (!m || m.is_deleted) return false;
+  const exitTime = m.exit_time || m.out_time;
+  if (exitTime !== null && exitTime !== undefined && String(exitTime).trim() !== '') {
+    return false;
+  }
+  const status = String(m.status || '').trim().toUpperCase();
+  if (status === 'OUT' || status === 'EXITED' || status === 'COMPLETED') {
+    return false;
+  }
+  return m.is_active_inside === true || status === 'IN' || status === 'INSIDE';
 }
 
 export function isPermitVerifiedMovement(m) {
@@ -62,40 +79,71 @@ export const PermitVerificationSection = ({
 
   const dateFilter = selectedDate || todayIST;
 
-  const dateMovements = useMemo(() => {
-    if (!Array.isArray(movements)) return [];
-    const list = dateFilter === 'ALL'
-      ? movements
-      : movements.filter(m => {
-          if (!m) return false;
-          const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
-          return d === dateFilter;
-        });
-    return [...list].sort((a, b) => {
-      const ta = a?._entryMs || Date.parse(a?.entry_time || a?.in_time || a?.created_at || '') || 0;
-      const tb = b?._entryMs || Date.parse(b?.entry_time || b?.in_time || b?.created_at || '') || 0;
-      return tb - ta;
-    });
+  const { pendingPool, verifiedPool, allPool } = useMemo(() => {
+    const sortNewest = (arr) =>
+      [...arr].sort((a, b) => {
+        const ta = a?._entryMs || Date.parse(a?.entry_time || a?.in_time || a?.created_at || '') || 0;
+        const tb = b?._entryMs || Date.parse(b?.entry_time || b?.in_time || b?.created_at || '') || 0;
+        return tb - ta;
+      });
+
+    if (!Array.isArray(movements)) {
+      return { pendingPool: [], verifiedPool: [], allPool: [] };
+    }
+
+    // All eligible open IN movements awaiting Permit Verification (never hide cross-midnight open INs)
+    const pending = [];
+    const verified = [];
+    const allForDate = [];
+    const seenAllIds = new Set();
+
+    for (let i = 0; i < movements.length; i++) {
+      const m = movements[i];
+      if (!m || m.is_deleted) continue;
+      const isVer = isPermitVerifiedMovement(m);
+      const isOpen = isActiveOpenInMovement(m);
+
+      if (!isVer && isOpen) {
+        pending.push(m);
+        if (m.id && !seenAllIds.has(m.id)) {
+          seenAllIds.add(m.id);
+          allForDate.push(m);
+        }
+      }
+
+      const d = m._istDate || getISTDateString(m.entry_time || m.in_time || m.created_at);
+      const matchesDate = dateFilter === 'ALL' || d === dateFilter;
+      if (matchesDate) {
+        if (isVer) verified.push(m);
+        if (isVer || isOpen) {
+          if (m.id && !seenAllIds.has(m.id)) {
+            seenAllIds.add(m.id);
+            allForDate.push(m);
+          } else if (!m.id) {
+            allForDate.push(m);
+          }
+        }
+      }
+    }
+
+    return {
+      pendingPool: sortNewest(pending),
+      verifiedPool: sortNewest(verified),
+      allPool: sortNewest(allForDate)
+    };
   }, [movements, dateFilter]);
 
-  const counts = useMemo(() => {
-    let pending = 0;
-    let verified = 0;
-    for (let i = 0; i < dateMovements.length; i++) {
-      const m = dateMovements[i];
-      if (isPermitVerifiedMovement(m)) verified++;
-      else pending++;
-    }
-    return { pending, verified, all: dateMovements.length };
-  }, [dateMovements]);
+  const counts = useMemo(
+    () => ({
+      pending: pendingPool.length,
+      verified: verifiedPool.length,
+      all: allPool.length
+    }),
+    [pendingPool.length, verifiedPool.length, allPool.length]
+  );
 
   const filteredQueue = useMemo(() => {
-    let list = dateMovements;
-    if (statusTab === 'PENDING') {
-      list = list.filter(m => !isPermitVerifiedMovement(m));
-    } else if (statusTab === 'VERIFIED') {
-      list = list.filter(m => isPermitVerifiedMovement(m));
-    }
+    let list = statusTab === 'PENDING' ? pendingPool : statusTab === 'VERIFIED' ? verifiedPool : allPool;
     const q = searchQuery.trim().toUpperCase();
     if (q) {
       const compactQ = q.replace(/[^A-Z0-9]/g, '');
@@ -107,7 +155,7 @@ export const PermitVerificationSection = ({
       });
     }
     return list;
-  }, [dateMovements, statusTab, searchQuery]);
+  }, [pendingPool, verifiedPool, allPool, statusTab, searchQuery]);
 
   const openEditor = useCallback((mov) => {
     if (!canVerify || !mov) return;
@@ -130,8 +178,21 @@ export const PermitVerificationSection = ({
     setSaveError(null);
 
     const formatted = formatLorryNumber(draftPlate);
-    if (!isValidLorryNumber(formatted)) {
+    if (!isPlateValidAnyState(formatted)) {
       setSaveError('Please enter a valid vehicle number (e.g. TN 20 BV 4231).');
+      return;
+    }
+
+    const origFormatted = formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '');
+    const origTeam = editingMov.team_name || editingMov.team || 'Team 1';
+    const origNotes = String(editingMov.permit_notes || '').trim();
+    if (
+      isPermitVerifiedMovement(editingMov) &&
+      formatted === origFormatted &&
+      draftTeam === origTeam &&
+      draftNotes.trim() === origNotes
+    ) {
+      setSaveError('This movement is already Permit Verified. Change the Vehicle Number or Duty Team to save a correction.');
       return;
     }
 
@@ -163,7 +224,18 @@ export const PermitVerificationSection = ({
   };
 
   const formattedDraftPlate = formatLorryNumber(draftPlate);
-  const isDraftValid = isValidLorryNumber(formattedDraftPlate);
+  const isDraftValid = isPlateValidAnyState(formattedDraftPlate);
+  const isEditingAlreadyVerified = Boolean(editingMov && isPermitVerifiedMovement(editingMov));
+  const origEditingPlate = editingMov ? formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '') : '';
+  const origEditingTeam = editingMov ? (editingMov.team_name || editingMov.team || 'Team 1') : '';
+  const origEditingNotes = editingMov ? String(editingMov.permit_notes || '').trim() : '';
+  const hasEditingChanges = Boolean(
+    editingMov && (
+      formattedDraftPlate !== origEditingPlate ||
+      draftTeam !== origEditingTeam ||
+      draftNotes.trim() !== origEditingNotes
+    )
+  );
 
   return (
     <section
@@ -332,9 +404,8 @@ export const PermitVerificationSection = ({
               {filteredQueue.slice(0, 80).map((mov, idx) => {
                 const isVerified = isPermitVerifiedMovement(mov);
                 const tripNum = getMovementTripNumber ? getMovementTripNumber(mov) : (mov.trip_number || 1);
-                const istD = mov._istDate || getISTDateString(mov.entry_time || mov.in_time || mov.created_at);
-                const exitD = mov._exitIstDate || (mov.exit_time ? getISTDateString(mov.exit_time) : '');
                 const siteName = mov.location || 'Site A';
+                const vehicleTypeLabel = mov.vehicle_type || mov.wheel_type || '12 Wheel';
                 const plateHistory = Array.isArray(mov.plate_edit_history) ? mov.plate_edit_history : [];
                 const lastPlateEdit = plateHistory.length > 0 ? plateHistory[plateHistory.length - 1] : null;
 
@@ -355,11 +426,17 @@ export const PermitVerificationSection = ({
                         </span>
                         <span className={getTripBadgeStyle(tripNum)}>{getTripLabel(tripNum)}</span>
                       </div>
-                      <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center gap-2">
-                        <span>ID: {String(mov.id || '').slice(0, 12)}</span>
+                      <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2">
+                        <span>{vehicleTypeLabel}</span>
+                        <span>· ID: {String(mov.id || '').slice(0, 12)}</span>
+                        {mov.remarks && (
+                          <span className="italic text-slate-600 dark:text-slate-300 truncate max-w-[180px]">
+                            · {mov.remarks}
+                          </span>
+                        )}
                         {lastPlateEdit && (
                           <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
-                            Changed from {lastPlateEdit.old_plate}
+                            · Changed from {lastPlateEdit.old_plate}
                           </span>
                         )}
                       </div>
@@ -376,10 +453,10 @@ export const PermitVerificationSection = ({
                     </td>
                     <td className="py-3 px-3 font-mono whitespace-nowrap">
                       <div className="text-[#D15B1B] dark:text-[#FF9B62] font-bold">
-                        IN: {formatShortISTTime(mov.entry_time || mov.in_time, todayIST, istD)}
+                        IN: {formatFullISTDateTime(mov.entry_time || mov.in_time || mov.created_at)}
                       </div>
                       <div className="text-slate-500 dark:text-slate-400 text-[11px]">
-                        OUT: {mov.exit_time ? formatShortISTTime(mov.exit_time, todayIST, exitD) : 'Inside / Pending'}
+                        OUT: {mov.exit_time ? formatFullISTDateTime(mov.exit_time) : 'Inside / Awaiting OUT'}
                       </div>
                     </td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
@@ -414,7 +491,7 @@ export const PermitVerificationSection = ({
                           }`}
                         >
                           <Pencil className="w-3 h-3" />
-                          <span>{isVerified ? 'Edit / Re-Verify' : 'Verify & Confirm'}</span>
+                          <span>{isVerified ? 'Correct Plate / Team' : 'Verify & Confirm'}</span>
                         </button>
                       </td>
                     )}
@@ -463,13 +540,13 @@ export const PermitVerificationSection = ({
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Original IN Time:</span>
                 <span className="font-mono font-bold text-[#D15B1B] dark:text-[#FF9B62]">
-                  {formatShortISTTime(editingMov.entry_time || editingMov.in_time, '', 'SHOW_DATE')}
+                  {formatFullISTDateTime(editingMov.entry_time || editingMov.in_time || editingMov.created_at)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400">Associated OUT Time:</span>
                 <span className="font-mono font-bold text-[#235FC2] dark:text-[#7AB0FF]">
-                  {editingMov.exit_time ? formatShortISTTime(editingMov.exit_time, '', 'SHOW_DATE') : 'Pending Vehicle OUT'}
+                  {editingMov.exit_time ? formatFullISTDateTime(editingMov.exit_time) : 'Pending Vehicle OUT'}
                 </span>
               </div>
             </div>
@@ -564,7 +641,7 @@ export const PermitVerificationSection = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving || !isDraftValid}
+                  disabled={isSaving || !isDraftValid || (isEditingAlreadyVerified && !hasEditingChanges)}
                   className="px-4 py-2 bg-[#12A89A] hover:bg-[#0E8378] disabled:opacity-50 text-white font-black rounded-xl cursor-pointer inline-flex items-center space-x-1.5"
                 >
                   {isSaving ? (
@@ -575,7 +652,7 @@ export const PermitVerificationSection = ({
                   ) : (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Confirm &amp; Verify</span>
+                      <span>{isEditingAlreadyVerified ? 'Save Plate / Team Correction' : 'Confirm & Verify'}</span>
                     </>
                   )}
                 </button>
