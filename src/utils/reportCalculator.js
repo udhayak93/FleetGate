@@ -745,6 +745,8 @@ export function reconstructArchivedMovements(
         const exitRaw = rec.exit_time || rec.out_time || null;
         const hasExited = Boolean(exitRaw) && rec.status !== 'inside' && rec.status !== 'IN' && rec.is_active_inside !== true;
         const hr = getISTHour(ms);
+        const exitMs = exitRaw ? (typeof exitRaw === 'number' ? exitRaw : Date.parse(exitRaw)) : NaN;
+        const exitIstDate = !isNaN(exitMs) ? getISTDateString(exitMs) : '';
 
         archivedRows.push({
           id: rec.id || `arch_${compact}_${ms}`,
@@ -770,6 +772,8 @@ export function reconstructArchivedMovements(
           _istDate: dStr,
           _istHour: hr,
           _entryMs: ms,
+          _exitMs: !isNaN(exitMs) ? exitMs : 0,
+          _exitIstDate: exitIstDate,
           is_archived: true
         });
       }

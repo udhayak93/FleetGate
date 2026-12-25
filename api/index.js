@@ -45,7 +45,7 @@ import {
   executePermitVerification,
   syncMovementPlateInWeeklySummaries
 } from '../lib/movementEntryGuard.js';
-import { executeGetStats } from '../lib/movementStats.js';
+import { executeGetStats, invalidateStatsCache } from '../lib/movementStats.js';
 import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from '../lib/mongoUri.js';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
@@ -920,7 +920,7 @@ export default async function handler(req, res) {
     // ── Health
     if (path_ === '/api/health' && method === 'GET') {
       const { movementsCol } = await getDB();
-      const count = await movementsCol.countDocuments();
+      const count = await movementsCol.estimatedDocumentCount();
       return json(res, 200, {
         status: 'ok',
         service: 'FleetGate Vercel Edition',
@@ -947,7 +947,10 @@ export default async function handler(req, res) {
     // ── Auth Login
     if (path_ === '/api/auth/login' && method === 'POST') {
       const { db, staffCol } = await getDB();
-      await ensureDefaultsSeeded(staffCol, teamsCol);
+      if (!defaultsSeeded) {
+        await ensureDefaultsSeeded(staffCol, teamsCol);
+        defaultsSeeded = true;
+      }
       const { email, password } = await readBody(req);
       const cleanEmail = email?.toLowerCase?.().trim();
       const cleanPass = password?.trim();
@@ -1650,6 +1653,7 @@ export default async function handler(req, res) {
         serializeDoc,
         randomUUID
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1668,6 +1672,7 @@ export default async function handler(req, res) {
         activeInsideFilter: ACTIVE_INSIDE_DB_FILTER,
         serializeDoc
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1707,6 +1712,7 @@ export default async function handler(req, res) {
       );
       const updated = updatedRes?.value ?? updatedRes;
       if (!updated) return json(res, 404, { success: false, error: 'Not found' });
+      invalidateStatsCache();
       return json(res, 200, { success: true, movement: serializeDoc(updated) });
     }
 
@@ -1748,6 +1754,7 @@ export default async function handler(req, res) {
         findActiveInsideMovement,
         serializeDoc
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1783,6 +1790,7 @@ export default async function handler(req, res) {
         findActiveInsideMovement,
         serializeDoc
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1805,6 +1813,7 @@ export default async function handler(req, res) {
         serializeDoc,
         randomUUID
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1827,6 +1836,7 @@ export default async function handler(req, res) {
         serializeDoc,
         randomUUID
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1849,6 +1859,7 @@ export default async function handler(req, res) {
           findActiveInsideMovement,
           serializeDoc
         });
+        if (result.statusCode < 400) invalidateStatsCache();
         return json(res, result.statusCode, result.payload);
       }
 
@@ -1864,6 +1875,7 @@ export default async function handler(req, res) {
         findActiveInsideMovement,
         serializeDoc
       });
+      if (result.statusCode < 400) invalidateStatsCache();
       return json(res, result.statusCode, result.payload);
     }
 
@@ -1888,6 +1900,7 @@ export default async function handler(req, res) {
         });
       }
       const deleteRes = await movementsCol.deleteMany({ id: { $in: ids } });
+      invalidateStatsCache();
       return json(res, 200, { success: true, deletedCount: deleteRes.deletedCount });
     }
 
@@ -1911,6 +1924,7 @@ export default async function handler(req, res) {
         await movementsCol.updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
         restoredCount++;
       }
+      invalidateStatsCache();
       return json(res, 200, { success: true, restoredCount });
     }
 
@@ -1932,6 +1946,7 @@ export default async function handler(req, res) {
       });
       const delRes = await movementsCol.deleteOne({ id });
       if (!delRes.deletedCount) return json(res, 404, { success: false, error: 'Not found' });
+      invalidateStatsCache();
       return json(res, 200, { success: true, id });
     }
 
@@ -2240,6 +2255,7 @@ export default async function handler(req, res) {
           { entry_time: null, in_time: null, created_at: { $gte: startUtc, $lt: endUtc } }
         ]
       });
+      invalidateStatsCache();
 
       return json(res, 200, { success: true, cleared: resDel.deletedCount, date: todayISTStr });
     }
@@ -2248,6 +2264,7 @@ export default async function handler(req, res) {
     if (path_ === '/api/reset-all' && method === 'POST') {
       if (!requireAdmin()) return;
       await movementsCol.deleteMany({});
+      invalidateStatsCache();
       return json(res, 200, { success: true, message: 'All movements cleared' });
     }
 

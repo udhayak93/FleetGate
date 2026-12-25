@@ -170,6 +170,16 @@ function readValidatedMovementCache() {
   }
 }
 
+function computeWeeklyDigest(summaries) {
+  if (!Array.isArray(summaries) || summaries.length === 0) return '0';
+  let sig = `${summaries.length}`;
+  for (let i = 0; i < summaries.length; i++) {
+    const s = summaries[i];
+    sig += `|${s?.week_id || ''}:${s?.total_trips || 0}:${s?.archived_at || ''}`;
+  }
+  return sig;
+}
+
 function computeMovementsDigest(list) {
   if (!Array.isArray(list) || list.length === 0) return '0';
   let latestUpdate = '';
@@ -543,7 +553,7 @@ export const LorryDataProvider = ({ children }) => {
         }));
         lastPersistedCacheDigestRef.current = digest;
       } catch (_) {}
-    }, 300);
+    }, 1000);
     return () => clearTimeout(timer);
   }, [movements, isAuthenticated, profile?.id]);
 
@@ -832,7 +842,7 @@ export const LorryDataProvider = ({ children }) => {
               const dWeekly = await resWeekly.json().catch(() => null);
               if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
                 setWeeklySummaries(prev =>
-                  JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                  computeWeeklyDigest(prev) === computeWeeklyDigest(dWeekly.summaries) ? prev : dWeekly.summaries
                 );
               }
             })
@@ -1045,7 +1055,7 @@ export const LorryDataProvider = ({ children }) => {
                       const dWeekly = await resWeekly.json().catch(() => null);
                       if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
                         setWeeklySummaries(prev =>
-                          JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                          computeWeeklyDigest(prev) === computeWeeklyDigest(dWeekly.summaries) ? prev : dWeekly.summaries
                         );
                       }
                     })
@@ -1109,7 +1119,7 @@ export const LorryDataProvider = ({ children }) => {
                     const dWeekly = await resWeekly.json().catch(() => null);
                     if (dWeekly?.success && Array.isArray(dWeekly.summaries)) {
                       setWeeklySummaries(prev =>
-                        JSON.stringify(prev) === JSON.stringify(dWeekly.summaries) ? prev : dWeekly.summaries
+                        computeWeeklyDigest(prev) === computeWeeklyDigest(dWeekly.summaries) ? prev : dWeekly.summaries
                       );
                     }
                   })

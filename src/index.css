@@ -32,7 +32,6 @@ html.light body {
     radial-gradient(920px 520px at 10% -4%, rgba(255, 255, 255, 0.7), transparent 62%),
     radial-gradient(780px 460px at 92% 8%, rgba(156, 163, 175, 0.2), transparent 60%),
     radial-gradient(840px 520px at 50% 105%, rgba(209, 213, 219, 0.3), transparent 62%);
-  background-attachment: fixed;
   color: #344054 !important;
 }
 
@@ -43,7 +42,6 @@ html.dark body {
     radial-gradient(980px 540px at 10% -5%, rgba(161, 161, 170, 0.1), transparent 62%),
     radial-gradient(800px 480px at 92% 10%, rgba(113, 113, 122, 0.09), transparent 60%),
     radial-gradient(860px 520px at 48% 105%, rgba(82, 82, 91, 0.12), transparent 62%);
-  background-attachment: fixed;
   color: #F1F5F9 !important;
 }
 
@@ -148,9 +146,9 @@ html.dark .glass-surface {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
 }
 
-/* Neutral grey ambient frosted glass canvas across all sites */
+/* Neutral grey ambient frosted glass canvas across all sites (no fixed-attachment scroll repaint) */
 .fg-glass-canvas {
-  background-attachment: fixed;
+  background-attachment: scroll;
 }
 html.light .fg-glass-canvas {
   background-color: #EAECEF !important;
@@ -167,43 +165,43 @@ html.dark .fg-glass-canvas {
     radial-gradient(860px 520px at 48% 105%, rgba(82, 82, 91, 0.12), transparent 62%);
 }
 
-/* Global Neutral Grey Glassmorphism with Light Blur (all border colors & login page preserved) */
+/* Global Neutral Grey Glassmorphism with Light Blur (top-level surfaces only for 60fps compositing; all border colors & login page preserved) */
 @media screen {
   html.light :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.bg-white, .bg-white\/95, .bg-\[\#F5F6FA\]):not(.fg-login-page *) {
-    background-color: rgba(243, 244, 246, 0.72) !important;
-    backdrop-filter: blur(8px) saturate(120%);
-    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    background-color: rgba(243, 244, 246, 0.76) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 6px 22px rgba(15, 23, 42, 0.05);
   }
   html.dark :is(div, section, aside):is(.rounded-2xl, .rounded-3xl, .border-r):is(.dark\:bg-\[\#131C31\], .dark\:bg-\[\#131C31\]\/95, .dark\:bg-\[\#0F172A\], .dark\:bg-slate-900):not(.fg-login-page *) {
-    background-color: rgba(34, 37, 43, 0.65) !important;
-    backdrop-filter: blur(8px) saturate(120%);
-    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    background-color: rgba(34, 37, 43, 0.72) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.36);
   }
+  html.light :is(main > div, main > section, aside.border-r, header):is(.rounded-2xl, .rounded-3xl, .border-r, header):not(.fg-login-page *) {
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+  }
+  html.dark :is(main > div, main > section, aside.border-r, header):is(.rounded-2xl, .rounded-3xl, .border-r, header):not(.fg-login-page *) {
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+  }
   html.light :is(div, section):is(.rounded-2xl, .rounded-3xl).bg-slate-50:not(.fg-login-page *) {
-    background-color: rgba(229, 231, 235, 0.66) !important;
-    backdrop-filter: blur(6px) saturate(115%);
-    -webkit-backdrop-filter: blur(6px) saturate(115%);
+    background-color: rgba(229, 231, 235, 0.68) !important;
   }
   html.dark :is(div, section).bg-slate-50.dark\:bg-\[\#0F172A\]:not(.fg-login-page *),
   html.dark div.bg-slate-50.dark\:bg-\[\#0F172A\]:not(.fg-login-page *) {
-    background-color: rgba(28, 31, 36, 0.62) !important;
-    backdrop-filter: blur(6px) saturate(115%);
-    -webkit-backdrop-filter: blur(6px) saturate(115%);
+    background-color: rgba(28, 31, 36, 0.65) !important;
   }
   /* Subtle frosted grey opacity for floating modals & dropdowns */
   html.light .fixed :is(div.rounded-3xl, div.rounded-2xl).bg-white:not(.fg-login-page *),
   html.light div.z-50.rounded-2xl.bg-white:not(.fg-login-page *) {
     background-color: rgba(243, 244, 246, 0.88) !important;
-    backdrop-filter: blur(10px) saturate(125%);
-    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
   html.dark .fixed :is(div.rounded-3xl, div.rounded-2xl):is(.dark\:bg-slate-900, .dark\:bg-\[\#131C31\]):not(.fg-login-page *),
   html.dark div.z-50.rounded-2xl.dark\:bg-\[\#131C31\]:not(.fg-login-page *) {
-    background-color: rgba(32, 35, 41, 0.84) !important;
-    backdrop-filter: blur(10px) saturate(125%);
-    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    background-color: rgba(32, 35, 41, 0.86) !important;
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
 }
 
@@ -212,7 +210,7 @@ html.dark .fg-glass-canvas {
 }
 
 .kpi-card-hover {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .kpi-card-hover:hover {

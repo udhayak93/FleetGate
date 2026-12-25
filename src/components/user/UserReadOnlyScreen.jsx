@@ -200,6 +200,11 @@ export const UserReadOnlyScreen = () => {
   const [selectedTripFilter, setSelectedTripFilter] = useState('ALL');
   const [teamFilter, setTeamFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [visibleLimit, setVisibleLimit] = useState(40);
   const [selectedVehicleHistoryPlate, setSelectedVehicleHistoryPlate] = useState(null);
   const userMainRef = useRef(null);
@@ -207,7 +212,7 @@ export const UserReadOnlyScreen = () => {
   const userTbodyRef = useRef(null);
   useDashboardMotion(userMainRef, []);
   useViewTransition(userRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}`);
-  useTableRowReveal(userTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}_${searchQuery}`);
+  useTableRowReveal(userTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${teamFilter}_${debouncedSearchQuery}`);
 
   useEffect(() => {
     setVisibleLimit(40);
@@ -330,7 +335,7 @@ export const UserReadOnlyScreen = () => {
       });
     }
 
-    const q = searchQuery.trim().toUpperCase();
+    const q = debouncedSearchQuery.trim().toUpperCase();
     if (q) {
       const compactQ = q.replace(/[^A-Z0-9]/g, '');
       list = list.filter(m => {
@@ -345,7 +350,7 @@ export const UserReadOnlyScreen = () => {
       list = [...list].sort((a, b) => getMovementMsFast(b, false) - getMovementMsFast(a, false));
     }
     return list;
-  }, [dayMovements, siteMovements, selectedRecordsDate, todayIST, activeFilter, selectedTripFilter, teamFilter, searchQuery, dayVehicleTripCounts, effectiveLocationFilter, tripTiers]);
+  }, [dayMovements, siteMovements, selectedRecordsDate, todayIST, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery, dayVehicleTripCounts, effectiveLocationFilter, tripTiers]);
 
   const visibleMovements = useMemo(() => displayedMovements.slice(0, visibleLimit), [displayedMovements, visibleLimit]);
 

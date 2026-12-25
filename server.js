@@ -50,7 +50,7 @@ import {
   executePermitVerification,
   syncMovementPlateInWeeklySummaries
 } from './lib/movementEntryGuard.js';
-import { executeGetStats } from './lib/movementStats.js';
+import { executeGetStats, invalidateStatsCache } from './lib/movementStats.js';
 import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from './lib/mongoUri.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -925,7 +925,7 @@ async function handleAPI(req, res) {
 
   // ── Health
   if (path_ === '/api/health' && method === 'GET') {
-    const count = await movementsCol.countDocuments();
+    const count = await movementsCol.estimatedDocumentCount();
     return json(res, 200, {
       status: 'ok',
       service: 'FleetGate MongoDB Edition',
@@ -1747,6 +1747,7 @@ async function handleAPI(req, res) {
       randomUUID
     });
     if (result.statusCode === 201 && result.payload?.movement) {
+      invalidateStatsCache();
       broadcast('movement_update', { type: 'entry', movement: result.payload.movement });
     }
     return json(res, result.statusCode, result.payload);
@@ -1768,6 +1769,7 @@ async function handleAPI(req, res) {
       serializeDoc
     });
     if (result.statusCode === 200 && result.payload?.movement && !result.payload.idempotent) {
+      invalidateStatsCache();
       broadcast('movement_update', { type: 'exit', movement: result.payload.movement });
     }
     return json(res, result.statusCode, result.payload);
@@ -1810,6 +1812,7 @@ async function handleAPI(req, res) {
     const updated = updatedRes?.value ?? updatedRes;
     if (!updated) return json(res, 404, { success: false, error: 'Not found' });
     const serialized = serializeDoc(updated);
+    invalidateStatsCache();
     broadcast('movement_update', { type: 'update', movement: serialized });
     broadcast('SYNC', { entity: 'movements' });
     return json(res, 200, { success: true, movement: serialized });
@@ -1919,6 +1922,7 @@ async function handleAPI(req, res) {
       randomUUID
     });
     if (result.statusCode === 200 && result.payload?.movement) {
+      invalidateStatsCache();
       broadcast('movement_update', { type: 'update', movement: result.payload.movement });
       broadcast('SYNC', { entity: 'movements' });
     }
@@ -1945,6 +1949,7 @@ async function handleAPI(req, res) {
       randomUUID
     });
     if (result.statusCode === 200 && result.payload?.movement) {
+      invalidateStatsCache();
       broadcast('movement_update', { type: 'update', movement: result.payload.movement });
       broadcast('SYNC', { entity: 'movements' });
     }
@@ -1971,6 +1976,7 @@ async function handleAPI(req, res) {
         serializeDoc
       });
       if (result.statusCode === 200 && result.payload?.movement) {
+        invalidateStatsCache();
         broadcast('movement_update', { type: 'update', movement: result.payload.movement });
         broadcast('SYNC', { entity: 'movements' });
       }
@@ -1990,6 +1996,7 @@ async function handleAPI(req, res) {
       serializeDoc
     });
     if (result.statusCode === 200 && result.payload?.movement) {
+      invalidateStatsCache();
       broadcast('movement_update', { type: 'update', movement: result.payload.movement });
     }
     return json(res, result.statusCode, result.payload);
@@ -2016,6 +2023,7 @@ async function handleAPI(req, res) {
       });
     }
     const deleteRes = await movementsCol.deleteMany({ id: { $in: ids } });
+    invalidateStatsCache();
     broadcast('movement_update', { type: 'batch_delete', ids });
     return json(res, 200, { success: true, deletedCount: deleteRes.deletedCount });
   }
@@ -2040,6 +2048,7 @@ async function handleAPI(req, res) {
       await movementsCol.updateOne({ id: doc.id }, { $set: doc }, { upsert: true });
       restoredCount++;
     }
+    invalidateStatsCache();
     broadcast('SYNC', { entity: 'movements' });
     return json(res, 200, { success: true, restoredCount });
   }
@@ -2062,6 +2071,7 @@ async function handleAPI(req, res) {
     });
     const delRes = await movementsCol.deleteOne({ id });
     if (!delRes.deletedCount) return json(res, 404, { success: false, error: 'Not found' });
+    invalidateStatsCache();
     broadcast('movement_update', { type: 'delete', id });
     return json(res, 200, { success: true, id });
   }
@@ -2316,6 +2326,7 @@ async function handleAPI(req, res) {
       ]
     });
     const clearedCount = resDel.deletedCount;
+    invalidateStatsCache();
 
     broadcast('movement_update', { type: 'clear_today', cleared: clearedCount, date: todayISTStr });
     return json(res, 200, { success: true, cleared: clearedCount, date: todayISTStr });
@@ -2325,6 +2336,7 @@ async function handleAPI(req, res) {
   if (path_ === '/api/reset-all' && method === 'POST') {
     if (!requireAdmin()) return;
     await movementsCol.deleteMany({});
+    invalidateStatsCache();
     broadcast('movement_update', { type: 'reset' });
     return json(res, 200, { success: true, message: 'All movements cleared' });
   }

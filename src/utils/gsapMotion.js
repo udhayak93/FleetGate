@@ -378,15 +378,16 @@ export function useTableRowReveal(tbodyRef, triggerKey, maxRows = 16) {
   const isFirstRef = useRef(true);
 
   useLayoutEffect(() => {
+    if (!isFirstRef.current) return;
     const tbody = tbodyRef?.current;
     if (!tbody || prefersReducedMotion()) return;
 
     const allRows = Array.from(tbody.querySelectorAll('tr'));
     if (allRows.length === 0) return;
 
-    const cappedRows = allRows.slice(0, maxRows);
-    const initialFrom = isFirstRef.current ? { opacity: 0.55, y: 5 } : { opacity: 0.72, y: 3 };
     isFirstRef.current = false;
+    const cappedRows = allRows.slice(0, maxRows);
+    const initialFrom = { opacity: 0.65, y: 4 };
 
     const tween = gsap.fromTo(
       cappedRows,

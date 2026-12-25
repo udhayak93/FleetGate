@@ -428,10 +428,11 @@ function getISTDateStringFast(dateInput) {
  */
 export function buildKnownVehiclesList(movementRecords = [], todayIST = '', registeredVehicles = []) {
   const map = new Map();
+  const seenGlobalVisitKeys = new Set();
 
   for (let i = 0; i < (movementRecords || []).length; i++) {
     const m = movementRecords[i];
-    if (!m) continue;
+    if (!m || m.is_deleted) continue;
 
     // Require IN/entry timestamp; ignore standalone OUT-only rows lacking entry timestamps
     const entryTime = m.entry_time || m.in_time || (!m.exit_time && !m.out_time ? m.created_at : null);
@@ -443,54 +444,48 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
     const compact = rawCompact && /^[A-Z0-9]+$/.test(rawCompact)
       ? rawCompact
       : (rawCompact || plate).toUpperCase().replace(/[^A-Z0-9]/g, '');
-    const digits = extractTrailingDigits(compact);
     if (!compact || compact.length < 4) continue;
 
     const entryMs = typeof m._entryMs === 'number' && m._entryMs > 0
       ? m._entryMs
       : (typeof entryTime === 'number' ? entryTime : Date.parse(entryTime));
     const visitKey = m.id
-      ? `id:${m.id}`
+      ? `${compact}:${m.id}`
       : (m.client_op_id
-          ? `op:${m.client_op_id}`
-          : (!isNaN(entryMs) ? `ts:${compact}:${entryMs}` : `idx:${i}`));
+          ? `${compact}:op:${m.client_op_id}`
+          : (!isNaN(entryMs) ? `${compact}:ts:${entryMs}` : `${compact}:i:${i}`));
 
     const entryDate = m._istDate || getISTDateStringFast(entryTime);
     const isTodayMov = Boolean(todayIST && entryDate === todayIST);
-    const prefix = compact.slice(0, 2);
-    const state = /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN';
-    const displayPlate = plate;
 
     let existing = map.get(compact);
     if (!existing) {
+      const prefix = compact.slice(0, 2);
       existing = {
-        plate: displayPlate,
+        plate,
         compact,
-        digits: digits || '',
-        state,
+        digits: extractTrailingDigits(compact) || '',
+        state: /^[A-Z]{2}$/.test(prefix) ? prefix : 'TN',
         isToday: false,
         totalTripsToday: 0,
         totalVisits: 0,
         lastSeen: entryTime,
         _lastSeenMs: isNaN(entryMs) ? 0 : entryMs,
-        _visitKeys: new Set(),
-        _todayVisitKeys: new Set(),
         transporter: m.transporter || m.transporter_name || ''
       };
       map.set(compact, existing);
     } else if (!isNaN(entryMs) && entryMs > existing._lastSeenMs) {
       existing._lastSeenMs = entryMs;
       existing.lastSeen = entryTime;
-      existing.plate = displayPlate;
+      existing.plate = plate;
     }
 
-    if (!existing._visitKeys.has(visitKey)) {
-      existing._visitKeys.add(visitKey);
-      existing.totalVisits = existing._visitKeys.size;
-      if (isTodayMov && !existing._todayVisitKeys.has(visitKey)) {
-        existing._todayVisitKeys.add(visitKey);
+    if (!seenGlobalVisitKeys.has(visitKey)) {
+      seenGlobalVisitKeys.add(visitKey);
+      existing.totalVisits += 1;
+      if (isTodayMov) {
         existing.isToday = true;
-        existing.totalTripsToday = existing._todayVisitKeys.size;
+        existing.totalTripsToday += 1;
       }
     }
   }
@@ -507,7 +502,7 @@ export function buildKnownVehiclesList(movementRecords = [], todayIST = '', regi
     }
   }
 
-  return Array.from(map.values()).map(({ _visitKeys, _todayVisitKeys, _lastSeenMs, ...rest }) => rest);
+  return Array.from(map.values());
 }
 
 /**
@@ -575,8 +570,8 @@ export function getLast4VehicleSuggestions(input = '', knownVehicles = [], prefe
     const vB = typeof b.totalVisits === 'number' ? b.totalVisits : 0;
     if (vA !== vB) return vB - vA;
 
-    const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
-    const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
+    const tA = typeof a._lastSeenMs === 'number' ? a._lastSeenMs : (a.lastSeen ? Date.parse(a.lastSeen) || 0 : 0);
+    const tB = typeof b._lastSeenMs === 'number' ? b._lastSeenMs : (b.lastSeen ? Date.parse(b.lastSeen) || 0 : 0);
     return tB - tA;
   });
 
@@ -664,8 +659,8 @@ export function findMatchingVehicleByLastDigits(input, knownVehicles = [], prefe
     const vB = typeof b.totalVisits === 'number' ? b.totalVisits : 0;
     if (vA !== vB) return vB - vA;
 
-    const tA = a.lastSeen ? new Date(a.lastSeen).getTime() : 0;
-    const tB = b.lastSeen ? new Date(b.lastSeen).getTime() : 0;
+    const tA = typeof a._lastSeenMs === 'number' ? a._lastSeenMs : (a.lastSeen ? Date.parse(a.lastSeen) || 0 : 0);
+    const tB = typeof b._lastSeenMs === 'number' ? b._lastSeenMs : (b.lastSeen ? Date.parse(b.lastSeen) || 0 : 0);
     return tB - tA;
   });
 

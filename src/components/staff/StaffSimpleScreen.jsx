@@ -460,6 +460,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     teams = [],
     states = [],
     tripTiers = [],
+    stats,
     checkLorryInsideStatus, 
     verifyLorryInsideStatusInDB,
     getLorryTripInfo, 
@@ -1029,17 +1030,21 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     } catch (_) {}
   }, []);
 
+  const cachedRegisteredVehicles = useMemo(() => {
+    try {
+      return getRegisteredVehicles();
+    } catch (_) {
+      return [];
+    }
+  }, []);
+
   // Comprehensive vehicle history for smart lookup (>= 1 distinct IN visit, counting live + archived history across Site A & B)
   const knownVehicles = useMemo(() => {
-    let regList = [];
-    try {
-      regList = getRegisteredVehicles();
-    } catch (_) {}
     const sourceMovements = Array.isArray(historicalMovements) && historicalMovements.length > 0
       ? historicalMovements
       : (movements || []);
-    return buildKnownVehiclesList(sourceMovements, todayIST, regList);
-  }, [historicalMovements, movements, todayIST]);
+    return buildKnownVehiclesList(sourceMovements, todayIST, cachedRegisteredVehicles);
+  }, [historicalMovements, movements, todayIST, cachedRegisteredVehicles]);
 
   const last4SuggestionState = useMemo(
     () =>
@@ -1182,8 +1187,9 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const [dbInsideState, setDbInsideState] = useState(null);
   const lastVerifiedRef = useRef({ key: '', ts: 0 });
   const globalActiveCount = activeLorries.length;
-  const globalMovementCount = movements.length;
-  const liveSnapshotKey = `${globalActiveCount}:${globalMovementCount}`;
+  const todayInCount = Number(stats?.today_in || 0);
+  const todayOutCount = Number(stats?.today_out || 0);
+  const liveSnapshotKey = `${globalActiveCount}:${todayInCount}:${todayOutCount}`;
   useEffect(() => {
     if (!canUseInSection || !isValidPlate || !compactLorryNumber) {
       setDbInsideState(null);
@@ -1222,7 +1228,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isValidPlate, compactLorryNumber, lorryNumber, activeLocation, todayIST, liveSnapshotKey, verifyLorryInsideStatusInDB]);
+  }, [canUseInSection, isValidPlate, compactLorryNumber, lorryNumber, activeLocation, todayIST, liveSnapshotKey, verifyLorryInsideStatusInDB]);
 
   const duplicateCheck = useMemo(() => {
     if (!isValidPlate || !compactLorryNumber) {
@@ -1253,7 +1259,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     }
     // Never flash a stale local warning before DB verification finishes
     return { isInside: false, isBlocked: false, activeMovement: null, movement: null, existingSite: null, entryDateDisplay: '', entryTime: '', isDifferentSite: false, canDirectOutHere: false };
-  }, [isValidPlate, compactLorryNumber, todayIST, activeLocation, locationScope, dbInsideState, globalActiveCount, globalMovementCount, allowedSitesSet]);
+  }, [isValidPlate, compactLorryNumber, todayIST, activeLocation, locationScope, dbInsideState, liveSnapshotKey, allowedSitesSet]);
 
   // Check trip history for the entered lorry at the active location (intimation for 2nd Trip, 3rd Trip, etc.)
   const tripInfo = getLorryTripInfo(lorryNumber, activeLocation);
