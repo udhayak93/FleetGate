@@ -244,7 +244,7 @@ export const PermitVerificationSection = ({
         const finalSite = updated.location || draftSite;
         setSaveSuccess(
           finalSite === 'UNIQUE' || finalSite === 'Site UNIQUE'
-            ? `Routed ${updated.plate_number || formatted} to UNIQUE (Permit-Free · Ready for Direct OUT)`
+            ? `Routed ${updated.plate_number || formatted} to UNIQUE (Priority Authorization · Ready for Direct OUT)`
             : `Verified ${updated.plate_number || formatted} · ${finalSite} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`
         );
         setEditingMov(null);
@@ -412,7 +412,7 @@ export const PermitVerificationSection = ({
           <div>
             <div>Permit Verification Access Disabled by Administrator</div>
             <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300 mt-0.5">
-              Permit Team verification actions are currently paused until re-enabled by a Permanent Admin. UNIQUE direct OUT workflows remain unaffected.
+              Permit Team verification actions are currently paused until re-enabled by a Permanent Admin. UNIQUE Priority Authorization workflows remain unaffected.
             </div>
           </div>
         </div>
@@ -666,13 +666,13 @@ export const PermitVerificationSection = ({
                 >
                   {availableSites.map(siteOpt => (
                     <option key={siteOpt} value={siteOpt}>
-                      {siteOpt === 'UNIQUE' || siteOpt === 'Site UNIQUE' ? 'UNIQUE (Permit-Free Direct OUT)' : siteOpt}
+                      {siteOpt === 'UNIQUE' || siteOpt === 'Site UNIQUE' ? 'UNIQUE (Priority Authorization · Direct OUT)' : siteOpt}
                     </option>
                   ))}
                 </CustomSelect>
                 {draftSite === 'UNIQUE' || draftSite === 'Site UNIQUE' ? (
                   <p className="text-[11px] text-[#6F4E37] dark:text-[#DEC2AC] font-semibold mt-1">
-                    UNIQUE is permit-free: saving assigns UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
+                    UNIQUE uses Priority Authorization: saving assigns UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
                   </p>
                 ) : draftSite !== (editingMov.location || 'Site A') ? (
                   <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
@@ -750,7 +750,7 @@ export const PermitVerificationSection = ({
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>
                         {draftSite === 'UNIQUE' || draftSite === 'Site UNIQUE'
-                          ? 'Route to UNIQUE (Permit-Free)'
+                          ? 'Route to UNIQUE (Priority Authorization)'
                           : isEditingAlreadyVerified
                           ? 'Save Plate / Site / Team Update'
                           : 'Confirm & Verify'}

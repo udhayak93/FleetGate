@@ -216,7 +216,11 @@ const StaffRecordRow = React.memo(({
           <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(siteName)}`}>
             {siteName}
           </span>
-          {requiresPermitVerification(mov) && (
+          {(siteName === 'UNIQUE' || siteName === 'Site UNIQUE') ? (
+            <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-[#6F4E37]/15 dark:bg-[#6F4E37]/30 text-[#6F4E37] dark:text-[#DEC2AC] border-[#6F4E37]/35 dark:border-[#9B7256]/55">
+              Priority Authorization
+            </span>
+          ) : requiresPermitVerification(mov) ? (
             <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
               isPermitVerifiedMovement(mov)
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
@@ -224,7 +228,7 @@ const StaffRecordRow = React.memo(({
             }`}>
               {isPermitVerifiedMovement(mov) ? 'Permit OK' : 'Permit Pending'}
             </span>
-          )}
+          ) : null}
           {canEditLimited && (
             <button
               type="button"
@@ -1595,11 +1599,13 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       if (!res.success) {
         setErrorMsg(res.error || 'Failed to record entry.');
       } else {
+        const savedLoc = res.movement?.location || activeLocation;
         setLastSavedInTime({
           plate: normPlate,
           time: exactFormattedTime,
           tripLabel: getTripLabel(res.movement?.trip_number || intendedTripNumber),
           isSecondPlusTrip: res.movement?.requires_permit_verification === false,
+          isSiteUnique: savedLoc === 'UNIQUE' || savedLoc === 'Site UNIQUE',
           requiresPermit: res.movement?.requires_permit_verification !== false,
           remarks: remarks.trim(),
           teamName: activeTeam ? activeTeam.name : 'Team 1'
@@ -1889,7 +1895,11 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
               <span className="font-bold font-mono text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded">
                 {lastSavedInTime.time}
               </span>
-              {lastSavedInTime.requiresPermit === false ? (
+              {lastSavedInTime.isSiteUnique ? (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-[#6F4E37]/15 dark:bg-[#6F4E37]/30 text-[#6F4E37] dark:text-[#DEC2AC] border border-[#6F4E37]/35 dark:border-[#9B7256]/55">
+                  Priority Authorization → Ready for Vehicle OUT
+                </span>
+              ) : lastSavedInTime.requiresPermit === false ? (
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 border border-sky-300/70 dark:border-sky-600/60">
                   Permit Skipped (Repeat Trip) → Ready for Vehicle OUT
                 </span>
@@ -2043,7 +2053,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
             </span>
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               {isSiteUniqueEntry
-                ? 'Workflow: IN Entry → Direct Vehicle OUT (Permit-Free)'
+                ? 'Workflow: IN Entry → Priority Authorization → Direct Vehicle OUT'
                 : 'Workflow: IN Entry → Permit Verification → Vehicle OUT'}
             </span>
           </div>
@@ -2747,7 +2757,11 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                           <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${getSiteInlineBadgeClass(siteName)}`}>
                             {siteName}
                           </span>
-                          {requiresPermitVerification(mov) && (
+                          {(siteName === 'UNIQUE' || siteName === 'Site UNIQUE') ? (
+                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border bg-[#6F4E37]/15 dark:bg-[#6F4E37]/30 text-[#6F4E37] dark:text-[#DEC2AC] border-[#6F4E37]/35 dark:border-[#9B7256]/55">
+                              Priority Authorization
+                            </span>
+                          ) : requiresPermitVerification(mov) ? (
                             <span className={`text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded border ${
                               isPermitVerifiedMovement(mov)
                                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
@@ -2755,7 +2769,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                             }`}>
                               {isPermitVerifiedMovement(mov) ? 'Permit OK' : 'Permit Pending'}
                             </span>
-                          )}
+                          ) : null}
                           <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#3478E5]/12 text-[#235FC2] dark:text-[#7AB0FF]">
                             Team {compactNum}
                           </span>

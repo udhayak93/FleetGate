@@ -203,7 +203,7 @@ const MovementTableRow = React.memo(({
           </span>
           {(mov.location || 'Site A') === 'UNIQUE' || (mov.location || 'Site A') === 'Site UNIQUE' ? (
             <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-[#6F4E37]/15 dark:bg-[#6F4E37]/30 text-[#6F4E37] dark:text-[#DEC2AC] border-[#6F4E37]/35 dark:border-[#9B7256]/55">
-              Permit-Free (UNIQUE)
+              Priority Authorization
             </span>
           ) : (mov.requires_permit_verification || (mov.permit_status && mov.permit_status !== 'NOT_REQUIRED')) ? (
             <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
@@ -2147,7 +2147,7 @@ export const AdminMovements = ({
                   >
                     {siteLocations.map(loc => (
                       <option key={loc} value={loc}>
-                        {loc === 'UNIQUE' || loc === 'Site UNIQUE' ? 'UNIQUE (Permit-Free)' : loc}
+                        {loc === 'UNIQUE' || loc === 'Site UNIQUE' ? 'UNIQUE (Priority Authorization)' : loc}
                       </option>
                     ))}
                   </CustomSelect>
@@ -2169,7 +2169,7 @@ export const AdminMovements = ({
               {editForm.location !== editForm.initialLocation && (
                 <p className="text-[11px] font-semibold text-[#6F4E37] dark:text-[#DEC2AC]">
                   {editForm.location === 'UNIQUE' || editForm.location === 'Site UNIQUE'
-                    ? 'Switching to UNIQUE marks this record Permit-Free on the same Movement ID (preserving timestamps).'
+                    ? 'Switching to UNIQUE assigns Priority Authorization on the same Movement ID (preserving timestamps).'
                     : `Updating site to ${editForm.location} on the same Movement ID without creating duplicate records or altering timestamps.`}
                 </p>
               )}

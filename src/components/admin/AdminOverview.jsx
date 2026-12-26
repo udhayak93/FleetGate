@@ -674,7 +674,7 @@ export const AdminOverview = memo(({
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
               <span>UNIQUE only</span>
-              <span className="text-[#6F4E37] dark:text-[#DEC2AC] font-bold font-mono">Permit-Free</span>
+              <span className="text-[#6F4E37] dark:text-[#DEC2AC] font-bold font-mono">Priority Authorization</span>
             </div>
           </div>
         ) : (
