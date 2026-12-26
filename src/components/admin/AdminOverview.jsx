@@ -19,6 +19,7 @@ import {
 import {
   buildGlobalFirstEntrySiteMap,
   countGlobalScopedUniqueVehicles,
+  splitGlobalUniqueVehicleCounts,
   formatISTDisplayDate,
   getISTDateString,
   normalizePlate,
@@ -307,12 +308,13 @@ export const AdminOverview = memo(({
       }
     }
 
-    // Date-filtered metrics across Sites A–E
+    // Date-filtered metrics across Sites A–E + Site UNIQUE
     let siteACount = 0;
     let siteBCount = 0;
     let siteCCount = 0;
     let siteDCount = 0;
     let siteECount = 0;
+    let siteUniqueCount = 0;
     let reconciledCompleted = 0;
     let reconciledPending = 0;
     for (let i = 0; i < filteredMovements.length; i++) {
@@ -332,6 +334,7 @@ export const AdminOverview = memo(({
       else if (locNorm === 'Site C') siteCCount++;
       else if (locNorm === 'Site D') siteDCount++;
       else if (locNorm === 'Site E') siteECount++;
+      else if (locNorm === 'Site UNIQUE') siteUniqueCount++;
       else siteACount++;
 
       const plate = getFastCompactPlate(m);
@@ -368,7 +371,10 @@ export const AdminOverview = memo(({
       if (c >= 2) multiTripVehiclesCount++;
     });
 
-    const dailyVehiclesCount = countGlobalScopedUniqueVehicles(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
+    const uniqueSplit = splitGlobalUniqueVehicleCounts(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
+    const dailyVehiclesCount = locationFilter === 'ALL'
+      ? uniqueSplit.aToEUniqueCount
+      : uniqueSplit.scopedUniqueCount;
     const totalFiltered = filteredMovements.length;
     const completionPct = totalFiltered > 0 ? Number(((reconciledCompleted / totalFiltered) * 100).toFixed(1)) : 0;
 
@@ -376,6 +382,8 @@ export const AdminOverview = memo(({
       stats: {
         totalRegisteredVehicles: dailyVehiclesCount,
         dailyVehiclesCount,
+        aToEUniqueCount: uniqueSplit.aToEUniqueCount,
+        woUniqueCount: uniqueSplit.woUniqueCount,
         inEntries,
         outEntries,
         insideNow,
@@ -390,7 +398,8 @@ export const AdminOverview = memo(({
         siteBCount,
         siteCCount,
         siteDCount,
-        siteECount
+        siteECount,
+        siteUniqueCount
       },
       teamPerformance: Array.from(teamMap.values()).sort(compareTeamEntries),
       overstayVehicles: overstay
@@ -553,7 +562,7 @@ export const AdminOverview = memo(({
             <AnimatedNumber value={stats.dailyVehiclesCount} />
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>Unique count</span>
+            <span>{locationFilter === 'ALL' ? 'Sites A–E only' : 'Unique count'}</span>
             <span className="font-bold text-[#6555D9] dark:text-[#A599FF]">
               {dateRangePreset === 'TODAY'
                 ? 'Today'
@@ -640,33 +649,62 @@ export const AdminOverview = memo(({
           </div>
         </div>
 
-        {/* KPI 4: PENDING OUT — Golden Yellow (#D7A52E) */}
-        <div
-          data-gsap-kpi
-          data-gsap-card
-          onClick={() => {
-            onSelectFilter?.('INSIDE');
-            onNavigateToMovements?.();
-          }}
-          style={{ borderTop: '3px solid #D7A52E' }}
-          className={`bg-gradient-to-b from-[#D7A52E]/12 to-white dark:from-[#D7A52E]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
-        >
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[11px] font-black uppercase tracking-wider text-[#9E720E] dark:text-[#F4CE6A]">
-              Pending OUT
-            </span>
-            <span className="w-7 h-7 rounded-lg bg-[#D7A52E] text-white flex items-center justify-center shadow-xs">
-              <Clock className="w-4 h-4" />
-            </span>
+        {/* KPI 4: ALL SITES -> W/O UNIQUE VEHICLE COUNT | INDIVIDUAL SITES -> PENDING OUT */}
+        {locationFilter === 'ALL' ? (
+          <div
+            data-gsap-kpi
+            data-gsap-card
+            onClick={() => {
+              onSelectFilter?.('ALL');
+              onNavigateToMovements?.();
+            }}
+            style={{ borderTop: '3px solid #D7A52E' }}
+            className={`bg-gradient-to-b from-[#D7A52E]/12 to-white dark:from-[#D7A52E]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#9E720E] dark:text-[#F4CE6A]">
+                W/O Unique Vehicle Count
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-[#D7A52E] text-white flex items-center justify-center shadow-xs shrink-0">
+                <TipperTruckIcon className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
+              <AnimatedNumber value={stats.woUniqueCount} />
+            </div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+              <span>Site UNIQUE only</span>
+              <span className="text-[#9E720E] dark:text-[#F4CE6A] font-bold font-mono">Permit-Free</span>
+            </div>
           </div>
-          <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
-            <AnimatedNumber value={stats.pendingOut} />
+        ) : (
+          <div
+            data-gsap-kpi
+            data-gsap-card
+            onClick={() => {
+              onSelectFilter?.('INSIDE');
+              onNavigateToMovements?.();
+            }}
+            style={{ borderTop: '3px solid #D7A52E' }}
+            className={`bg-gradient-to-b from-[#D7A52E]/12 to-white dark:from-[#D7A52E]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#9E720E] dark:text-[#F4CE6A]">
+                Pending OUT
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-[#D7A52E] text-white flex items-center justify-center shadow-xs">
+                <Clock className="w-4 h-4" />
+              </span>
+            </div>
+            <div className="text-2xl sm:text-3xl font-black font-mono text-[#344054] dark:text-slate-100">
+              <AnimatedNumber value={stats.pendingOut} />
+            </div>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
+              <span>Open movements</span>
+              <span className="text-[#9E720E] dark:text-[#F4CE6A] font-bold font-mono">Queue</span>
+            </div>
           </div>
-          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>Open movements</span>
-            <span className="text-[#9E720E] dark:text-[#F4CE6A] font-bold font-mono">Queue</span>
-          </div>
-        </div>
+        )}
 
         {/* KPI 5: TOTAL TRIPS — Royal Blue (#3478E5) */}
         <div
@@ -725,9 +763,12 @@ export const AdminOverview = memo(({
             <span title="Site C"><span className="text-[10px] font-bold text-[#3478E5] dark:text-[#7AB0FF]">C:</span><AnimatedNumber value={stats.siteCCount} /></span>
             <span title="Site D"><span className="text-[10px] font-bold text-[#F07835] dark:text-[#FF9B62]">D:</span><AnimatedNumber value={stats.siteDCount} /></span>
             <span title="Site E"><span className="text-[10px] font-bold text-[#B44BC2] dark:text-[#DC84E8]">E:</span><AnimatedNumber value={stats.siteECount} /></span>
+            {locationFilter === 'ALL' && (
+              <span title="Site UNIQUE"><span className="text-[10px] font-bold text-[#5142C4] dark:text-[#A599FF]">U:</span><AnimatedNumber value={stats.siteUniqueCount} /></span>
+            )}
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>Sites A · B · C · D · E</span>
+            <span>{locationFilter === 'ALL' ? 'A–E + Site UNIQUE' : 'Sites A–E & UNIQUE'}</span>
             <span className="text-[#E65372] dark:text-[#FF859E] font-bold font-mono">{stats.multiTripVehiclesCount} Multi</span>
           </div>
         </div>

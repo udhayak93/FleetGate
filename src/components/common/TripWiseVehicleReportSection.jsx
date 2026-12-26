@@ -259,14 +259,14 @@ export const TripWiseVehicleReportSection = ({
           </div>
 
           {/* Search Box */}
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
               placeholder="Search vehicle number..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs font-mono bg-slate-50 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] text-slate-900 dark:text-white focus:outline-none focus:border-[#3478E5]"
+              className="w-full min-h-[42px] pl-10 pr-4 py-2 rounded-xl text-sm font-mono bg-slate-50 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] text-slate-900 dark:text-white focus:outline-none focus:border-[#3478E5]"
             />
           </div>
         </div>

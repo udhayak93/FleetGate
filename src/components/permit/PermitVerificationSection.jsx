@@ -1,13 +1,21 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ShieldCheck, CheckCircle2, Clock, Search, Users, Pencil, X,
+  ShieldCheck, ShieldOff, CheckCircle2, Clock, Search, Users, Pencil, X,
   Loader2, AlertCircle, History, MapPin, Truck
 } from 'lucide-react';
 import { format } from 'date-fns';
-import { formatLorryNumber, isValidLorryNumber, getTripBadgeStyle, getTripLabel } from '../../utils/vehicleFormatter';
+import {
+  formatLorryNumber,
+  isValidLorryNumber,
+  normalizeVehicleTyping,
+  applyCursorSafePlateInput,
+  getTripBadgeStyle,
+  getTripLabel
+} from '../../utils/vehicleFormatter';
 import { getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
-import { getSiteInlineBadgeClass } from '../../utils/siteTheme';
+import { ALL_SITES, getSiteInlineBadgeClass } from '../../utils/siteTheme';
+import { useLorryData } from '../../context/LorryDataContext';
 import { CustomSelect } from '../common/CustomSelect';
 
 const GENERIC_PLATE_REGEX = /^[A-Z]{2} \d{2} [A-Z]{1,2} \d{4}$/;
@@ -76,11 +84,18 @@ export const PermitVerificationSection = ({
   onDateChange,
   title = 'Section 2 — Permit / Team Verification'
 }) => {
+  const { siteLocations = ALL_SITES, permitAccessEnabled = true } = useLorryData();
+  const availableSites = useMemo(
+    () => (Array.isArray(siteLocations) && siteLocations.length > 0 ? siteLocations : ALL_SITES),
+    [siteLocations]
+  );
+
   const [statusTab, setStatusTab] = useState('PENDING'); // 'PENDING' | 'VERIFIED' | 'ALL'
   const [searchQuery, setSearchQuery] = useState('');
   const [editingMov, setEditingMov] = useState(null);
   const [draftPlate, setDraftPlate] = useState('');
   const [draftTeam, setDraftTeam] = useState('');
+  const [draftSite, setDraftSite] = useState('Site A');
   const [draftNotes, setDraftNotes] = useState('');
   const [saveError, setSaveError] = useState(null);
   const [saveSuccess, setSaveSuccess] = useState(null);
@@ -168,13 +183,14 @@ export const PermitVerificationSection = ({
   }, [pendingPool, verifiedPool, allPool, statusTab, searchQuery]);
 
   const openEditor = useCallback((mov) => {
-    if (!canVerify || !mov) return;
+    if (!canVerify || !mov || !permitAccessEnabled) return;
     setEditingMov(mov);
     setDraftPlate(formatLorryNumber(mov.plate_number || mov.vehicle_number || '') || (mov.plate_number || ''));
     setDraftTeam(mov.team_name || mov.team || teams[0]?.name || 'Team 1');
+    setDraftSite(mov.location || 'Site A');
     setDraftNotes(mov.permit_notes || '');
     setSaveError(null);
-  }, [canVerify, teams]);
+  }, [canVerify, permitAccessEnabled, teams]);
 
   const closeEditor = useCallback(() => {
     if (isSaving) return;
@@ -185,6 +201,10 @@ export const PermitVerificationSection = ({
   const handleConfirmVerify = async (e) => {
     e.preventDefault();
     if (!editingMov || !canVerify || !onVerifyPermit || isSaving) return;
+    if (!permitAccessEnabled) {
+      setSaveError('Permit Verification is currently disabled by Administrator.');
+      return;
+    }
     setSaveError(null);
 
     const formatted = formatLorryNumber(draftPlate);
@@ -195,14 +215,16 @@ export const PermitVerificationSection = ({
 
     const origFormatted = formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '');
     const origTeam = editingMov.team_name || editingMov.team || 'Team 1';
+    const origSite = editingMov.location || 'Site A';
     const origNotes = String(editingMov.permit_notes || '').trim();
     if (
       isPermitVerifiedMovement(editingMov) &&
       formatted === origFormatted &&
       draftTeam === origTeam &&
+      draftSite === origSite &&
       draftNotes.trim() === origNotes
     ) {
-      setSaveError('This movement is already Permit Verified. Change the Vehicle Number or Duty Team to save a correction.');
+      setSaveError('This movement is already Permit Verified. Change the Vehicle Number, Destination Site, or Duty Team to save an update.');
       return;
     }
 
@@ -213,13 +235,17 @@ export const PermitVerificationSection = ({
         plate_number: formatted,
         team_name: draftTeam,
         team_id: matchedTeam?.id ?? editingMov.team_id ?? '',
+        location: draftSite,
         permit_notes: draftNotes.trim(),
         expected_updated_at: editingMov.updated_at || null
       });
       if (res?.success) {
         const updated = res.movement || {};
+        const finalSite = updated.location || draftSite;
         setSaveSuccess(
-          `Verified ${updated.plate_number || formatted} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`
+          finalSite === 'Site UNIQUE'
+            ? `Routed ${updated.plate_number || formatted} to Site UNIQUE (Permit-Free · Ready for Direct OUT)`
+            : `Verified ${updated.plate_number || formatted} · ${finalSite} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`
         );
         setEditingMov(null);
         setTimeout(() => setSaveSuccess(null), 5000);
@@ -238,11 +264,13 @@ export const PermitVerificationSection = ({
   const isEditingAlreadyVerified = Boolean(editingMov && isPermitVerifiedMovement(editingMov));
   const origEditingPlate = editingMov ? formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '') : '';
   const origEditingTeam = editingMov ? (editingMov.team_name || editingMov.team || 'Team 1') : '';
+  const origEditingSite = editingMov ? (editingMov.location || 'Site A') : 'Site A';
   const origEditingNotes = editingMov ? String(editingMov.permit_notes || '').trim() : '';
   const hasEditingChanges = Boolean(
     editingMov && (
       formattedDraftPlate !== origEditingPlate ||
       draftTeam !== origEditingTeam ||
+      draftSite !== origEditingSite ||
       draftNotes.trim() !== origEditingNotes
     )
   );
@@ -355,28 +383,40 @@ export const PermitVerificationSection = ({
             </button>
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
+              onChange={(e) => applyCursorSafePlateInput(e, setSearchQuery, normalizeVehicleTyping)}
               placeholder="Search plate / last 4 digits..."
-              className="w-full pl-8 pr-8 py-1.5 rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0B1120] text-xs font-mono font-bold uppercase text-slate-900 dark:text-white focus:outline-none focus:border-[#12A89A]"
+              className="w-full min-h-[42px] pl-10 pr-9 py-2 rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0B1120] text-sm font-mono font-bold uppercase text-slate-900 dark:text-white focus:outline-none focus:border-[#12A89A]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 aria-label="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
         </div>
       </div>
+
+      {!permitAccessEnabled && (
+        <div className="mx-4 mt-3 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200 text-xs font-bold flex items-start space-x-2.5">
+          <ShieldOff className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+          <div>
+            <div>Permit Verification Access Disabled by Administrator</div>
+            <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300 mt-0.5">
+              Permit Team verification actions are currently paused until re-enabled by a Permanent Admin. Site UNIQUE direct OUT workflows remain unaffected.
+            </div>
+          </div>
+        </div>
+      )}
 
       {saveSuccess && (
         <div className="mx-4 mt-3 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-400/50 text-emerald-800 dark:text-emerald-200 text-xs font-bold flex items-center justify-between">
@@ -494,14 +534,18 @@ export const PermitVerificationSection = ({
                         <button
                           type="button"
                           onClick={() => openEditor(mov)}
-                          className={`inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
-                            isVerified
-                              ? 'bg-slate-100 dark:bg-[#1B2640] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#24324D] hover:border-[#6555D9]'
-                              : 'bg-[#12A89A] hover:bg-[#0E8378] text-white shadow-xs'
+                          disabled={!permitAccessEnabled}
+                          title={!permitAccessEnabled ? 'Permit Access disabled by Administrator' : undefined}
+                          className={`inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl text-xs font-black transition ${
+                            !permitAccessEnabled
+                              ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 border border-slate-300 dark:border-slate-700 cursor-not-allowed'
+                              : isVerified
+                              ? 'bg-slate-100 dark:bg-[#1B2640] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#24324D] hover:border-[#6555D9] cursor-pointer'
+                              : 'bg-[#12A89A] hover:bg-[#0E8378] text-white shadow-xs cursor-pointer'
                           }`}
                         >
                           <Pencil className="w-3 h-3" />
-                          <span>{isVerified ? 'Correct Plate / Team' : 'Verify & Confirm'}</span>
+                          <span>{isVerified ? 'Correct Plate / Site / Team' : 'Verify & Confirm'}</span>
                         </button>
                       </td>
                     )}
@@ -543,7 +587,7 @@ export const PermitVerificationSection = ({
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#6555D9]" />
-                  <span>Site (Preserved):</span>
+                  <span>Current Gate Site:</span>
                 </span>
                 <strong className="font-bold">{editingMov.location || 'Site A'}</strong>
               </div>
@@ -560,6 +604,17 @@ export const PermitVerificationSection = ({
                 </span>
               </div>
             </div>
+
+            {editingMov.permit_revoked && (
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200 space-y-0.5">
+                <div className="font-black uppercase text-[10px] tracking-wider">
+                  Verification Revoked by {editingMov.permit_revoked_by || 'Admin'}
+                </div>
+                {editingMov.permit_revoke_reason && (
+                  <div className="text-[11px] font-medium">Reason: {editingMov.permit_revoke_reason}</div>
+                )}
+              </div>
+            )}
 
             {saveError && (
               <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-start space-x-2">
@@ -578,7 +633,11 @@ export const PermitVerificationSection = ({
                   <input
                     type="text"
                     value={draftPlate}
-                    onChange={(e) => setDraftPlate(formatLorryNumber(e.target.value))}
+                    onChange={(e) => applyCursorSafePlateInput(e, setDraftPlate, normalizeVehicleTyping)}
+                    onBlur={() => {
+                      const clean = formatLorryNumber(draftPlate);
+                      if (clean) setDraftPlate(clean);
+                    }}
                     placeholder="TN 20 BV 4231"
                     className={`w-full pl-9 pr-3 py-2.5 rounded-xl border-2 bg-white dark:bg-[#0B1120] font-mono text-sm font-black uppercase tracking-wider focus:outline-none ${
                       isDraftValid
@@ -593,6 +652,33 @@ export const PermitVerificationSection = ({
                     Correcting {editingMov.plate_number} → {formattedDraftPlate || draftPlate} across IN, OUT, History &amp; Reports.
                   </p>
                 )}
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1 uppercase text-[11px] tracking-wider flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#6555D9]" />
+                  <span>Destination Site</span>
+                </label>
+                <CustomSelect
+                  value={draftSite}
+                  onChange={(e) => setDraftSite(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0B1120] font-bold"
+                >
+                  {availableSites.map(siteOpt => (
+                    <option key={siteOpt} value={siteOpt}>
+                      {siteOpt === 'Site UNIQUE' ? 'Site UNIQUE (Permit-Free Direct OUT)' : siteOpt}
+                    </option>
+                  ))}
+                </CustomSelect>
+                {draftSite === 'Site UNIQUE' ? (
+                  <p className="text-[11px] text-indigo-600 dark:text-indigo-300 font-semibold mt-1">
+                    Site UNIQUE is permit-free: saving assigns Site UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
+                  </p>
+                ) : draftSite !== (editingMov.location || 'Site A') ? (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                    Routing to {draftSite} &amp; verifying on same Movement ID (timestamps preserved).
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -651,7 +737,7 @@ export const PermitVerificationSection = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving || !isDraftValid || (isEditingAlreadyVerified && !hasEditingChanges)}
+                  disabled={isSaving || !permitAccessEnabled || !isDraftValid || (isEditingAlreadyVerified && !hasEditingChanges)}
                   className="px-4 py-2 bg-[#12A89A] hover:bg-[#0E8378] disabled:opacity-50 text-white font-black rounded-xl cursor-pointer inline-flex items-center space-x-1.5"
                 >
                   {isSaving ? (
@@ -662,7 +748,13 @@ export const PermitVerificationSection = ({
                   ) : (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{isEditingAlreadyVerified ? 'Save Plate / Team Correction' : 'Confirm & Verify'}</span>
+                      <span>
+                        {draftSite === 'Site UNIQUE'
+                          ? 'Route to Site UNIQUE (Permit-Free)'
+                          : isEditingAlreadyVerified
+                          ? 'Save Plate / Site / Team Update'
+                          : 'Confirm & Verify'}
+                      </span>
                     </>
                   )}
                 </button>

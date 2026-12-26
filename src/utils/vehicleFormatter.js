@@ -694,3 +694,48 @@ export function findMatchingVehicleByLastDigits(input, knownVehicles = [], prefe
 
   return { is4DigitQuery: false, matches: [] };
 }
+
+/**
+ * Normalizes vehicle-plate keystrokes WITHOUT re-bucketing or dropping digits/letters mid-string.
+ * Only uppercases ASCII letters and strips disallowed symbols during live editing.
+ */
+export function normalizeVehicleTyping(rawValue) {
+  if (!rawValue) return '';
+  return String(rawValue)
+    .toUpperCase()
+    .replace(/-/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, '');
+}
+
+/**
+ * React-controlled cursor-preserving input handler for vehicle plate inputs.
+ * Prevents React caret jumps to the end when inserting, backspacing, deleting,
+ * selecting/replacing, or pasting anywhere inside the plate string.
+ */
+export function applyCursorSafePlateInput(e, onUpdateValue, transformFn = normalizeVehicleTyping) {
+  const input = e?.target;
+  const rawVal = input?.value ?? '';
+  const selStart = typeof input?.selectionStart === 'number' ? input.selectionStart : rawVal.length;
+  const selEnd = typeof input?.selectionEnd === 'number' ? input.selectionEnd : selStart;
+
+  const normalize = typeof transformFn === 'function' ? transformFn : normalizeVehicleTyping;
+  const nextVal = normalize(rawVal);
+
+  const beforeCursor = rawVal.slice(0, selStart);
+  const keptBefore = normalize(beforeCursor);
+  const targetStart = Math.min(nextVal.length, keptBefore.length);
+  const selectionSpan = Math.max(0, selEnd - selStart);
+  const targetEnd = Math.min(nextVal.length, targetStart + selectionSpan);
+
+  onUpdateValue(nextVal, { nextVal, rawVal, targetStart, targetEnd });
+
+  if (input && typeof input.setSelectionRange === 'function' && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      try {
+        if (typeof document !== 'undefined' && document.activeElement === input) {
+          input.setSelectionRange(targetStart, targetEnd);
+        }
+      } catch (_) {}
+    });
+  }
+}

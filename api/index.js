@@ -43,6 +43,7 @@ import {
   executeAdminMovementUpdate,
   executeStaffLimitedEdit,
   executePermitVerification,
+  executeRevokePermitVerification,
   syncMovementPlateInWeeklySummaries
 } from '../lib/movementEntryGuard.js';
 import { executeGetStats, invalidateStatsCache } from '../lib/movementStats.js';
@@ -463,6 +464,7 @@ function normalizeLocation(val) {
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
   if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
+  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'Site UNIQUE';
   return trimmed;
 }
 
@@ -1197,6 +1199,7 @@ export default async function handler(req, res) {
       (path_ === '/api/movements/check-inside' && method === 'GET') ||
       (path_ === '/api/teams' && method === 'GET') ||
       (path_ === '/api/states' && method === 'GET') ||
+      (path_ === '/api/settings/permit-access' && method === 'GET') ||
       (path_.startsWith('/api/movements/') && path_.endsWith('/permit-verify') && (method === 'PATCH' || method === 'PUT'));
 
     if (authUser.role === 'permit' && !isPermitAllowedRoute) {
@@ -1817,6 +1820,26 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
+    // ── Admin Revoke Permit Verification (Permanent Admin only — returns verified Site A-E vehicle to PENDING)
+    const revokePermitMatch = path_.match(/^\/api\/movements\/([^/]+)\/revoke-permit$/);
+    if (revokePermitMatch && (method === 'POST' || method === 'PATCH' || method === 'PUT')) {
+      if (!requirePermanentAdmin()) return;
+      const id = decodeURIComponent(revokePermitMatch[1]);
+      const body = await readBody(req);
+      const result = await executeRevokePermitVerification({
+        db,
+        movementsCol,
+        id,
+        authUser,
+        body,
+        normalizeLocation,
+        serializeDoc,
+        randomUUID
+      });
+      if (result.statusCode < 400) invalidateStatsCache();
+      return json(res, result.statusCode, result.payload);
+    }
+
     // ── Staff Limited Edit (Site & Vehicle Number only — authenticated owner + allowedSites + audit)
     const staffEditMatch = path_.match(/^\/api\/movements\/([^/]+)\/staff-edit$/);
     if (staffEditMatch && (method === 'PATCH' || method === 'PUT')) {
@@ -1864,6 +1887,7 @@ export default async function handler(req, res) {
       }
 
       const result = await executeAdminMovementUpdate({
+        db,
         movementsCol,
         id,
         authUser,
@@ -2186,6 +2210,51 @@ export default async function handler(req, res) {
       const id = path_.split('/')[3];
       await teamsCol.deleteOne({ id });
       return json(res, 200, { success: true, message: 'Team deleted' });
+    }
+
+    // ── Permit Access Control Setting (Global Enable/Disable Permit Verification for Permit Team)
+    if (path_ === '/api/settings/permit-access' && method === 'GET') {
+      const doc = await db.collection('settings').findOne({ key: 'permit_access_control' });
+      const enabled = doc && doc.enabled !== undefined ? Boolean(doc.enabled) : true;
+      return json(res, 200, {
+        success: true,
+        enabled,
+        updated_at: doc?.updated_at ? new Date(doc.updated_at).toISOString() : null,
+        updated_by: doc?.updated_by || null
+      });
+    }
+
+    if (path_ === '/api/settings/permit-access' && method === 'PUT') {
+      if (!requirePermanentAdmin()) return;
+      const body = await readBody(req);
+      if (body?.enabled === undefined) {
+        return json(res, 400, { success: false, error: 'enabled boolean is required' });
+      }
+      const nextEnabled = Boolean(body.enabled);
+      const now = new Date();
+      const actor = `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`;
+      await db.collection('settings').updateOne(
+        { key: 'permit_access_control' },
+        {
+          $set: {
+            key: 'permit_access_control',
+            enabled: nextEnabled,
+            updated_at: now,
+            updated_by: actor
+          }
+        },
+        { upsert: true }
+      );
+      await recordServerAuditLog(db, {
+        timestamp: now,
+        actor,
+        actor_email: authUser.email || '',
+        action: nextEnabled ? 'PERMIT_ACCESS_ENABLED' : 'PERMIT_ACCESS_DISABLED',
+        target: 'PERMIT_VERIFICATION_SYSTEM',
+        details: `Administrator ${actor} ${nextEnabled ? 'enabled' : 'disabled'} Permit Team verification access.`,
+        severity: nextEnabled ? 'info' : 'warning'
+      });
+      return json(res, 200, { success: true, enabled: nextEnabled, updated_at: now.toISOString(), updated_by: actor });
     }
 
     // ── Trip Tiers Configuration: Get & Update (default 1st–5th trips)

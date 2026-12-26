@@ -3,7 +3,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { VEHICLE_TYPES, MOVEMENT_PURPOSES, GATES } from '../../constants';
 import { X, ArrowDownRight, AlertTriangle, CheckCircle, User, FileText, Gauge, ChevronDown } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { formatLorryNumber, buildKnownVehiclesList, findMatchingVehicleByLastDigits, getLast4VehicleSuggestions } from '../../utils/vehicleFormatter';
+import { formatLorryNumber, normalizeVehicleTyping, applyCursorSafePlateInput, buildKnownVehiclesList, findMatchingVehicleByLastDigits, getLast4VehicleSuggestions } from '../../utils/vehicleFormatter';
 import { CustomSelect } from '../common/CustomSelect';
 
 export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
@@ -83,7 +83,8 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
     } catch (_) {}
   };
 
-  const handlePlateChange = (val) => {
+  const handlePlateChange = (e) => {
+    const val = typeof e === 'string' ? e : (e?.target?.value ?? '');
     if (!val || val.trim() === '' || val.trim() === 'TN') {
       setPlateNumber('TN ');
       return;
@@ -96,12 +97,11 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
       setPlateNumber(match.bestMatch.plate);
       return;
     }
-    let raw = val.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!raw.startsWith('TN')) {
-      raw = 'TN' + raw;
+    if (typeof e === 'string') {
+      setPlateNumber(normalizeVehicleTyping(val));
+      return;
     }
-    const formatted = formatLorryNumber(raw);
-    setPlateNumber(formatted === 'TN' ? 'TN ' : formatted);
+    applyCursorSafePlateInput(e, setPlateNumber, normalizeVehicleTyping);
   };
 
   if (!isOpen) return null;
@@ -238,7 +238,11 @@ export const RecordInModal = ({ isOpen, onClose, prefilledPlate = '' }) => {
                       e.target.setSelectionRange(3, 3);
                     }
                   }}
-                  onChange={(e) => handlePlateChange(e.target.value)}
+                  onChange={handlePlateChange}
+                  onBlur={() => {
+                    const clean = formatLorryNumber(plateNumber);
+                    if (clean && clean !== 'TN') setPlateNumber(clean);
+                  }}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm font-mono font-bold uppercase tracking-wider text-emerald-300 placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
                 />
               </div>

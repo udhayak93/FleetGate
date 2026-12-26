@@ -2,7 +2,12 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { format, isToday } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
-import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicleFormatter';
+import {
+  formatStrictLorryNumber,
+  isValidLorryNumber,
+  normalizeVehicleTyping,
+  applyCursorSafePlateInput
+} from '../../utils/vehicleFormatter';
 import { logAuditEvent } from '../../utils/auditLogger';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
@@ -30,6 +35,8 @@ import {
   X,
   Filter,
   ShieldCheck,
+  ShieldOff,
+  MapPin,
   Printer,
   Check,
   Loader2
@@ -134,6 +141,7 @@ const MovementTableRow = React.memo(({
   onCancelEditTeam,
   onQuickCheckout,
   onRequestRevertOut,
+  onRequestRevokePermit,
   onOpenGatePass,
   onStartEditMovement,
   onRequestDelete,
@@ -193,20 +201,29 @@ const MovementTableRow = React.memo(({
           <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(mov.location || 'Site A')}`}>
             {mov.location || 'Site A'}
           </span>
-          {(mov.requires_permit_verification || (mov.permit_status && mov.permit_status !== 'NOT_REQUIRED')) && (
+          {(mov.location || 'Site A') === 'Site UNIQUE' ? (
+            <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/30">
+              Permit-Free (UNIQUE)
+            </span>
+          ) : (mov.requires_permit_verification || (mov.permit_status && mov.permit_status !== 'NOT_REQUIRED')) ? (
             <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${
               mov.permit_status === 'VERIFIED' || mov.permit_verified
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                : mov.permit_revoked
+                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
             }`}>
-              {mov.permit_status === 'VERIFIED' || mov.permit_verified ? 'Permit OK' : 'Permit Pending'}
+              {mov.permit_status === 'VERIFIED' || mov.permit_verified
+                ? 'Permit OK'
+                : mov.permit_revoked
+                ? 'Permit Revoked'
+                : 'Permit Pending'}
             </span>
-          )}
-          {mov.permit_status === 'NOT_REQUIRED' && (
+          ) : mov.permit_status === 'NOT_REQUIRED' ? (
             <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/30">
               Trip 2+ Direct OUT
             </span>
-          )}
+          ) : null}
         </div>
       </td>
 
@@ -357,6 +374,19 @@ const MovementTableRow = React.memo(({
                 </button>
               )}
 
+              {(mov.location || 'Site A') !== 'Site UNIQUE' &&
+                (String(mov.permit_status || '').toUpperCase() === 'VERIFIED' || mov.permit_verified === true) && (
+                <button
+                  type="button"
+                  onClick={() => onRequestRevokePermit?.(mov)}
+                  className="px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
+                  title="Revoke Permit Verification (returns to Permit Pending & blocks OUT until re-verified)"
+                >
+                  <ShieldOff className="w-3 h-3" />
+                  <span>Revoke Permit</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => onOpenGatePass(mov)}
@@ -469,6 +499,8 @@ export const AdminMovements = ({
   const [editForm, setEditForm] = useState({
     plateNumber: '',
     team: 'Team 1',
+    location: 'Site A',
+    initialLocation: 'Site A',
     entryTime: '',
     exitTime: '',
     initialEntryTime: '',
@@ -490,12 +522,18 @@ export const AdminMovements = ({
   const manualInLockRef = useRef(false);
   const editLockRef = useRef(false);
 
-  // Admin Revoke OUT & Recently Deleted (Last 10) States
+  // Admin Revoke OUT, Revoke Permit Verification & Recently Deleted (Last 10) States
   const [revertingMovement, setRevertingMovement] = useState(null);
   const [revertReason, setRevertReason] = useState('');
   const [isRevertingOut, setIsRevertingOut] = useState(false);
   const [revertError, setRevertError] = useState(null);
   const revertLockRef = useRef(false);
+
+  const [revokingPermitMovement, setRevokingPermitMovement] = useState(null);
+  const [revokePermitReason, setRevokePermitReason] = useState('');
+  const [isRevokingPermit, setIsRevokingPermit] = useState(false);
+  const [revokePermitError, setRevokePermitError] = useState(null);
+  const revokePermitLockRef = useRef(false);
 
   const [isRecentlyDeletedOpen, setIsRecentlyDeletedOpen] = useState(false);
   const [restoringDeletedRecord, setRestoringDeletedRecord] = useState(null);
@@ -523,7 +561,7 @@ export const AdminMovements = ({
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
   // Reactive IST Date String & configured site list
-  const { todayIST, siteLocations = ALL_SITES, getMovementTripNumber } = useLorryData();
+  const { todayIST, siteLocations = ALL_SITES, getMovementTripNumber, revokePermitVerification } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -748,10 +786,13 @@ export const AdminMovements = ({
   const handleStartEditMovement = useCallback((mov) => {
     const istEntryLocal = toISTDateTimeLocalValue(mov.entry_time || mov.in_time);
     const istExitLocal = toISTDateTimeLocalValue(mov.exit_time || mov.out_time);
+    const origLoc = mov.location || 'Site A';
     setEditingMovement(mov);
     setEditForm({
       plateNumber: mov.plate_number,
       team: mov.team_name || mov.team || 'Team 1',
+      location: origLoc,
+      initialLocation: origLoc,
       entryTime: istEntryLocal,
       exitTime: istExitLocal,
       initialEntryTime: istEntryLocal,
@@ -771,6 +812,12 @@ export const AdminMovements = ({
     setRevertError(null);
     setRevertReason('');
     setRevertingMovement(mov);
+  }, []);
+
+  const handleRequestRevokePermit = useCallback((mov) => {
+    setRevokePermitError(null);
+    setRevokePermitReason('');
+    setRevokingPermitMovement(mov);
   }, []);
 
   const handleConfirmRevertOut = async () => {
@@ -797,6 +844,35 @@ export const AdminMovements = ({
     } finally {
       setIsRevertingOut(false);
       revertLockRef.current = false;
+    }
+  };
+
+  const handleConfirmRevokePermit = async () => {
+    if (!revokingPermitMovement || revokePermitLockRef.current || !revokePermitVerification) return;
+    revokePermitLockRef.current = true;
+    setIsRevokingPermit(true);
+    setRevokePermitError(null);
+
+    try {
+      const res = await revokePermitVerification(revokingPermitMovement.id, revokePermitReason.trim());
+      if (res?.success) {
+        logAuditEvent({
+          action: 'PERMIT_VERIFICATION_REVOKED',
+          target: revokingPermitMovement.plate_number,
+          details: `Admin revoked Permit Verification for #${revokingPermitMovement.id} (${revokingPermitMovement.location || 'Site A'}). Reason: ${revokePermitReason.trim() || 'Admin override'}`,
+          severity: 'warning'
+        });
+        setDeleteSuccessMsg(
+          `Permit Verification revoked for ${revokingPermitMovement.plate_number}. Returned to Permit Pending (OUT blocked until re-verified).`
+        );
+        setRevokingPermitMovement(null);
+        setRevokePermitReason('');
+      } else {
+        setRevokePermitError(res?.error || 'Failed to revoke Permit Verification.');
+      }
+    } finally {
+      setIsRevokingPermit(false);
+      revokePermitLockRef.current = false;
     }
   };
 
@@ -1061,6 +1137,11 @@ export const AdminMovements = ({
     if (editForm.team !== origTeam) {
       updates.team = editForm.team;
       updates.team_name = editForm.team;
+    }
+
+    if (editForm.location && editForm.location !== editForm.initialLocation) {
+      updates.location = editForm.location;
+      updates.entry_gate = editForm.location;
     }
 
     const trimmedRemarks = editForm.remarks.trim();
@@ -1448,8 +1529,8 @@ export const AdminMovements = ({
         
         {/* Row 1: Search & Date Presets */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6555D9]/70 dark:text-[#A599FF]" />
+          <div className="relative flex-1 sm:max-w-xl">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6555D9]/70 dark:text-[#A599FF] pointer-events-none" />
             <input
               type="text"
               placeholder="Search by vehicle plate number, remarks, or load..."
@@ -1458,7 +1539,7 @@ export const AdminMovements = ({
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9]"
+              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D] text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 focus:border-[#6555D9]"
             />
           </div>
 
@@ -1692,6 +1773,7 @@ export const AdminMovements = ({
                     onCancelEditTeam={handleCancelEditTeam}
                     onQuickCheckout={handleQuickCheckout}
                     onRequestRevertOut={handleRequestRevertOut}
+                    onRequestRevokePermit={handleRequestRevokePermit}
                     onOpenGatePass={onOpenGatePass}
                     onStartEditMovement={handleStartEditMovement}
                     onRequestDelete={handleRequestDelete}
@@ -1915,8 +1997,12 @@ export const AdminMovements = ({
                   type="text"
                   placeholder="e.g. TN 20 BV 4231 or AP 21 BV 1234"
                   value={manualInForm.plateNumber}
-                  onChange={(e) => setManualInForm({ ...manualInForm, plateNumber: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                  onChange={(e) =>
+                    applyCursorSafePlateInput(e, (val) =>
+                      setManualInForm(prev => ({ ...prev, plateNumber: val }))
+                    )
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                   required
                 />
               </div>
@@ -2037,24 +2123,55 @@ export const AdminMovements = ({
                 <input
                   type="text"
                   value={editForm.plateNumber}
-                  onChange={(e) => setEditForm({ ...editForm, plateNumber: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm"
+                  onChange={(e) =>
+                    applyCursorSafePlateInput(e, (val) =>
+                      setEditForm(prev => ({ ...prev, plateNumber: val }))
+                    )
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm"
                   required
                 />
               </div>
 
-              <div>
-                <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Duty Team</label>
-                <CustomSelect
-                  value={editForm.team}
-                  onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
-                >
-                  {orderedTeams.map(t => (
-                    <option key={t.id} value={t.name}>{t.name}</option>
-                  ))}
-                </CustomSelect>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#6555D9]" />
+                    <span>Destination Site</span>
+                  </label>
+                  <CustomSelect
+                    value={editForm.location}
+                    onChange={(e) => setEditForm({ ...editForm, location: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-bold"
+                  >
+                    {siteLocations.map(loc => (
+                      <option key={loc} value={loc}>
+                        {loc === 'Site UNIQUE' ? 'Site UNIQUE (Permit-Free)' : loc}
+                      </option>
+                    ))}
+                  </CustomSelect>
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Duty Team</label>
+                  <CustomSelect
+                    value={editForm.team}
+                    onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                  >
+                    {orderedTeams.map(t => (
+                      <option key={t.id} value={t.name}>{t.name}</option>
+                    ))}
+                  </CustomSelect>
+                </div>
               </div>
+              {editForm.location !== editForm.initialLocation && (
+                <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                  {editForm.location === 'Site UNIQUE'
+                    ? 'Switching to Site UNIQUE marks this record Permit-Free on the same Movement ID (preserving timestamps).'
+                    : `Updating site to ${editForm.location} on the same Movement ID without creating duplicate records or altering timestamps.`}
+                </p>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -2441,6 +2558,100 @@ export const AdminMovements = ({
                   <>
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Confirm Revoke OUT</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── REVOKE PERMIT VERIFICATION CONFIRMATION MODAL (ADMIN ONLY) ── */}
+      {revokingPermitMovement && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center mx-auto mb-3">
+              {isRevokingPermit ? <Loader2 className="w-6 h-6 animate-spin" /> : <ShieldOff className="w-6 h-6" />}
+            </div>
+            <h3 className="text-base font-black text-center">Revoke Permit Verification?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              This will return <strong className="font-mono text-slate-900 dark:text-white">{revokingPermitMovement.plate_number}</strong> to{' '}
+              <strong className="text-amber-600 dark:text-amber-400">Permit Pending State</strong>. Operations Staff OUT will be blocked until Permit Team verifies it again. Original verification details remain preserved in audit history.
+            </p>
+
+            <div className="mt-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Movement ID:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">{String(revokingPermitMovement.id || '').slice(0, 14)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Site &amp; Duty Team:</span>
+                <span className="font-bold">{revokingPermitMovement.location || 'Site A'} • {revokingPermitMovement.team_name || revokingPermitMovement.team || 'Team 1'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Verified By:</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {revokingPermitMovement.permit_verified_by || 'Permit Team'}
+                </span>
+              </div>
+              {revokingPermitMovement.permit_verified_at && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Verified At:</span>
+                  <span className="font-mono text-slate-700 dark:text-slate-300">
+                    {formatMovementISTDisplay(revokingPermitMovement.permit_verified_at)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Revocation Reason <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Incorrect vehicle / re-check permit documents"
+                value={revokePermitReason}
+                onChange={(e) => {
+                  setRevokePermitReason(e.target.value);
+                  if (revokePermitError) setRevokePermitError(null);
+                }}
+                disabled={isRevokingPermit}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+              />
+            </div>
+
+            {revokePermitError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                {revokePermitError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => { setRevokingPermitMovement(null); setRevokePermitError(null); setRevokePermitReason(''); }}
+                disabled={isRevokingPermit}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRevokePermit}
+                disabled={isRevokingPermit || !revokePermitReason.trim()}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5"
+              >
+                {isRevokingPermit ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Revoking...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldOff className="w-3.5 h-3.5" />
+                    <span>Confirm Revoke</span>
                   </>
                 )}
               </button>

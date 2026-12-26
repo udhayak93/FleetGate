@@ -5,7 +5,9 @@ import { format } from 'date-fns';
 import { 
   formatLorryNumber, 
   formatStrictLorryNumber, 
-  isValidLorryNumber, 
+  isValidLorryNumber,
+  normalizeVehicleTyping,
+  applyCursorSafePlateInput,
   getTripLabel, 
   getTripBadgeStyle,
   getTripColorConfig,
@@ -522,12 +524,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const isSiteCView = effectiveLocationFilter === 'Site C';
   const isSiteDView = effectiveLocationFilter === 'Site D';
   const isSiteEView = effectiveLocationFilter === 'Site E';
+  const isSiteUniqueView = effectiveLocationFilter === 'Site UNIQUE';
   const isAllSitesView = effectiveLocationFilter === 'ALL';
   const isSiteAEntry = activeLocation === 'Site A';
   const isSiteBEntry = activeLocation === 'Site B';
   const isSiteCEntry = activeLocation === 'Site C';
   const isSiteDEntry = activeLocation === 'Site D';
   const isSiteEEntry = activeLocation === 'Site E';
+  const isSiteUniqueEntry = activeLocation === 'Site UNIQUE';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
@@ -753,18 +757,37 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     setStaffEditError(null);
   }, []);
 
-  const handleStaffEditPlateChange = useCallback((val) => {
+  const handleStaffEditPlateChange = useCallback((eventOrVal) => {
     setStaffEditError(null);
+    const val = typeof eventOrVal === 'string' ? eventOrVal : (eventOrVal?.target?.value ?? '');
     if (!val || val.trim() === '' || val.trim() === staffEditState) {
       setStaffEditPlate(`${staffEditState} `);
+      const inputEl = typeof eventOrVal !== 'string' ? eventOrVal?.target : null;
+      if (inputEl && typeof inputEl.setSelectionRange === 'function' && typeof requestAnimationFrame === 'function') {
+        const prefixLen = `${staffEditState} `.length;
+        requestAnimationFrame(() => {
+          try {
+            if (document.activeElement === inputEl) inputEl.setSelectionRange(prefixLen, prefixLen);
+          } catch (_) {}
+        });
+      }
       return;
     }
-    const formatted = formatStrictLorryNumber(val, staffEditState);
-    const detected = extractStateFromPlate(formatted, staffEditState);
-    if (detected !== staffEditState && activeStates.some(s => s.code === detected)) {
-      setStaffEditState(detected);
+
+    const applyNormalized = (normalizedVal) => {
+      const stateMatch = normalizedVal.match(/^([A-Z]{2})(?:\s|$)/);
+      if (stateMatch && stateMatch[1] !== staffEditState && activeStates.some(s => s.code === stateMatch[1])) {
+        setStaffEditState(stateMatch[1]);
+      }
+      setStaffEditPlate(normalizedVal);
+    };
+
+    if (typeof eventOrVal === 'string') {
+      applyNormalized(normalizeVehicleTyping(val));
+      return;
     }
-    setStaffEditPlate(formatted === staffEditState ? `${staffEditState} ` : formatted);
+
+    applyCursorSafePlateInput(eventOrVal, applyNormalized, normalizeVehicleTyping);
   }, [staffEditState, activeStates]);
 
   const staffEditFormattedPlate = useMemo(
@@ -1111,34 +1134,39 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     setLorryNumber(`${selectedState} `);
   };
 
-  const handleLorryNumberChange = (val) => {
+  const handleLorryNumberChange = (eventOrVal) => {
+    const val = typeof eventOrVal === 'string' ? eventOrVal : (eventOrVal?.target?.value ?? '');
     if (!val || val.trim() === '' || val.trim() === selectedState) {
       setLorryNumber(`${selectedState} `);
       setAutoMatchedNotice(null);
-      return;
-    }
-
-    // Check if user is typing trailing digits (1..4) without series letters for any known vehicle (>= 1 IN visit)
-    const matchResult = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState, {
-      minVisits: 1,
-      dismissedPlates: removedSuggestions
-    });
-
-    if (matchResult.is4DigitQuery || matchResult.isPartialQuery) {
-      setAutoMatchedNotice(null);
-      setLorryNumber(`${selectedState} ${matchResult.digits}`);
+      const inputEl = typeof eventOrVal !== 'string' ? eventOrVal?.target : null;
+      if (inputEl && typeof inputEl.setSelectionRange === 'function' && typeof requestAnimationFrame === 'function') {
+        const prefixLen = `${selectedState} `.length;
+        requestAnimationFrame(() => {
+          try {
+            if (document.activeElement === inputEl) inputEl.setSelectionRange(prefixLen, prefixLen);
+          } catch (_) {}
+        });
+      }
       return;
     }
 
     setAutoMatchedNotice(null);
 
-    // Normal full plate entry for 1st trip or manual editing
-    const formatted = formatStrictLorryNumber(val, selectedState);
-    const detectedState = extractStateFromPlate(formatted, selectedState);
-    if (detectedState !== selectedState && activeStates.some(s => s.code === detectedState)) {
-      setSelectedState(detectedState);
+    const applyNormalized = (normalizedVal) => {
+      const stateMatch = normalizedVal.match(/^([A-Z]{2})(?:\s|$)/);
+      if (stateMatch && stateMatch[1] !== selectedState && activeStates.some(s => s.code === stateMatch[1])) {
+        setSelectedState(stateMatch[1]);
+      }
+      setLorryNumber(normalizedVal);
+    };
+
+    if (typeof eventOrVal === 'string') {
+      applyNormalized(normalizeVehicleTyping(val));
+      return;
     }
-    setLorryNumber(formatted === selectedState ? `${selectedState} ` : formatted);
+
+    applyCursorSafePlateInput(eventOrVal, applyNormalized, normalizeVehicleTyping);
   };
 
   // Available recent dates from live operational movements (for empty-state date navigation)
@@ -1680,6 +1708,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 ? 'from-[#0891B2] to-[#06B6D4] border-[#0891B2]/40 shadow-[#0891B2]/25'
                 : isSiteEView
                 ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
+                : isSiteUniqueView
+                ? 'from-[#4F46E5] to-[#6366F1] border-[#4F46E5]/40 shadow-[#4F46E5]/25'
                 : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
               <TipperTruckIcon className="w-5 h-5 text-white" />
@@ -1698,6 +1728,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       ? 'text-[#0891B2] dark:text-[#22D3EE]'
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
+                      : isSiteUniqueView
+                      ? 'text-[#4F46E5] dark:text-[#818CF8]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
@@ -1996,6 +2028,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
             ? 'border-2 border-[#0891B2]/50 dark:border-[#22D3EE]/45'
             : isSiteEEntry
             ? 'border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
+            : isSiteUniqueEntry
+            ? 'border-2 border-[#4F46E5]/50 dark:border-[#6366F1]/45'
             : 'border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
@@ -2009,6 +2043,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
               ? 'from-[#0891B2] via-[#06B6D4] to-[#2563EB]'
               : isSiteEEntry
               ? 'from-[#D97706] via-[#F59E0B] to-[#F07835]'
+              : isSiteUniqueEntry
+              ? 'from-[#4F46E5] via-[#6366F1] to-[#12A89A]'
               : 'from-[#F07835] via-[#6555D9] to-[#3478E5]'
           }`} />
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2016,7 +2052,9 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
               <span>Section 1 · Vehicle IN Entry ({activeLocation})</span>
             </span>
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              Workflow: IN Entry → Permit Verification → Vehicle OUT
+              {isSiteUniqueEntry
+                ? 'Workflow: IN Entry → Direct Vehicle OUT (Permit-Free)'
+                : 'Workflow: IN Entry → Permit Verification → Vehicle OUT'}
             </span>
           </div>
           <form onSubmit={handleRecordIn} className="space-y-4">
@@ -2087,8 +2125,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                         e.target.setSelectionRange(3, 3);
                       }
                     }}
-                    onChange={(e) => handleLorryNumberChange(e.target.value)}
-                    className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-2.5 sm:px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                    onChange={handleLorryNumberChange}
+                    onBlur={() => {
+                      const formatted = formatStrictLorryNumber(lorryNumber, selectedState);
+                      if (isValidLorryNumber(formatted)) {
+                        setLorryNumber(formatted);
+                      }
+                    }}
+                    className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
                   />
                 </div>
 
@@ -2565,23 +2609,23 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 </div>
 
                 {/* Lorry Search Field */}
-                <div className="relative flex items-center w-full sm:w-60 shrink-0">
-                  <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 pointer-events-none" />
+                <div className="relative flex items-center w-full sm:w-80 shrink-0">
+                  <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 pointer-events-none" />
                   <input
                     type="text"
                     placeholder="Search Lorry (e.g. 5432)"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
-                    className="w-full bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 rounded-xl pl-8 pr-8 py-1.5 text-xs font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 shadow-2xs transition-colors"
+                    onChange={(e) => applyCursorSafePlateInput(e, setSearchQuery, normalizeVehicleTyping)}
+                    className="w-full min-h-[42px] bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-blue-500 rounded-xl pl-10 pr-9 py-2 text-sm font-mono font-bold uppercase tracking-wider text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 shadow-2xs transition-colors"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-2.5 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                      className="absolute right-3 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
                       title="Clear search"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
@@ -2943,13 +2987,13 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
 
             {siteActiveLorries.length > 0 && (
               <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#3478E5]" />
+                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3478E5] pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Filter by plate number..."
                   value={quickOutSearch}
-                  onChange={(e) => setQuickOutSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#3478E5]"
+                  onChange={(e) => applyCursorSafePlateInput(e, setQuickOutSearch, normalizeVehicleTyping)}
+                  className="w-full min-h-[42px] pl-10 pr-4 py-2 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#3478E5]"
                 />
               </div>
             )}
@@ -3209,7 +3253,13 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                     disabled={isSavingStaffEdit}
                     placeholder={`${staffEditState} 20 BV 4231`}
                     value={staffEditPlate}
-                    onChange={(e) => handleStaffEditPlateChange(e.target.value)}
+                    onChange={handleStaffEditPlateChange}
+                    onBlur={() => {
+                      const formatted = formatStrictLorryNumber(staffEditPlate, staffEditState);
+                      if (isValidLorryNumber(formatted)) {
+                        setStaffEditPlate(formatted);
+                      }
+                    }}
                     className="w-full min-w-0 bg-white dark:bg-slate-950 px-3 py-2.5 text-base font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-emerald-300 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none"
                     aria-label="Edit Vehicle Number"
                   />

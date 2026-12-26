@@ -129,6 +129,7 @@ export function buildGlobalFirstEntrySiteMap(globalMovements = []) {
     if (!compact) continue;
 
     const site = normalizeSiteName(m.location);
+    if (site === 'Site UNIQUE') continue;
     const prev = firstSiteMap.get(compact);
     if (!prev || entryMs < prev.entryMs || (entryMs === prev.entryMs && site.localeCompare(prev.site) < 0)) {
       firstSiteMap.set(compact, { site, entryMs });
@@ -138,12 +139,13 @@ export function buildGlobalFirstEntrySiteMap(globalMovements = []) {
 }
 
 /**
- * Counts unique vehicles in a filtered movement subset using global first-ever entry site rules:
- * - All Sites: counts each distinct normalized vehicle once across Sites A-E.
- * - Specific Site X: assigns 1 only to vehicles whose earliest valid IN across Sites A-E was Site X.
+ * Splits distinct unique vehicle counts across Sites A-E vs Site UNIQUE for a movement subset.
+ * - Sites A-E unique count excludes Site UNIQUE vehicles.
+ * - W/O Unique Vehicle Count equals distinct vehicles visiting Site UNIQUE only.
  */
-export function countGlobalScopedUniqueVehicles(filteredMovements = [], siteFilter = 'ALL', globalFirstSiteMap = null) {
-  const uniquePlates = new Set();
+export function splitGlobalUniqueVehicleCounts(filteredMovements = [], siteFilter = 'ALL', globalFirstSiteMap = null) {
+  const aToEPlates = new Set();
+  const uniqueSitePlates = new Set();
   for (let i = 0; i < (filteredMovements || []).length; i++) {
     const m = filteredMovements[i];
     if (!m || m.is_deleted) continue;
@@ -151,30 +153,56 @@ export function countGlobalScopedUniqueVehicles(filteredMovements = [], siteFilt
     const compact = m.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate)
       ? m.compact_plate
       : normalizePlate(rawPlate);
-    if (compact) uniquePlates.add(compact);
+    if (!compact) continue;
+    const site = normalizeSiteName(m.location);
+    if (site === 'Site UNIQUE') {
+      uniqueSitePlates.add(compact);
+    } else {
+      aToEPlates.add(compact);
+    }
   }
 
   const normalizedFilter = siteFilter && String(siteFilter).toUpperCase() !== 'ALL'
     ? normalizeSiteName(siteFilter)
     : 'ALL';
 
-  if (normalizedFilter === 'ALL') {
-    return uniquePlates.size;
-  }
-
   const resolvedMap =
     globalFirstSiteMap instanceof Map
       ? globalFirstSiteMap
       : buildGlobalFirstEntrySiteMap(filteredMovements);
 
-  let count = 0;
-  uniquePlates.forEach((compact) => {
-    const firstEntry = resolvedMap.get(compact);
-    if (firstEntry && firstEntry.site === normalizedFilter) {
-      count += 1;
-    }
-  });
-  return count;
+  let aToECount = aToEPlates.size;
+  if (normalizedFilter !== 'ALL' && normalizedFilter !== 'Site UNIQUE') {
+    aToECount = 0;
+    aToEPlates.forEach((compact) => {
+      const firstEntry = resolvedMap.get(compact);
+      if (firstEntry && firstEntry.site === normalizedFilter) {
+        aToECount += 1;
+      }
+    });
+  } else if (normalizedFilter === 'Site UNIQUE') {
+    aToECount = 0;
+  }
+
+  const woUniqueCount = (normalizedFilter === 'ALL' || normalizedFilter === 'Site UNIQUE')
+    ? uniqueSitePlates.size
+    : 0;
+
+  return {
+    aToEUniqueCount: aToECount,
+    woUniqueCount,
+    scopedUniqueCount: normalizedFilter === 'Site UNIQUE' ? woUniqueCount : aToECount
+  };
+}
+
+/**
+ * Counts unique vehicles in a filtered movement subset using global first-ever entry site rules:
+ * - All Sites: counts each distinct normalized vehicle once across Sites A-E (excluding Site UNIQUE).
+ * - Site UNIQUE: counts distinct normalized vehicles visiting Site UNIQUE.
+ * - Specific Site A-E: assigns 1 only to vehicles whose earliest valid IN across Sites A-E was Site X.
+ */
+export function countGlobalScopedUniqueVehicles(filteredMovements = [], siteFilter = 'ALL', globalFirstSiteMap = null) {
+  return splitGlobalUniqueVehicleCounts(filteredMovements, siteFilter, globalFirstSiteMap).scopedUniqueCount;
 }
 
 /**
@@ -644,6 +672,7 @@ export function normalizeSiteName(val) {
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
   if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
+  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'Site UNIQUE';
   return trimmed;
 }
 
@@ -922,7 +951,12 @@ export function calculateTripWiseVehicleReport(movements = [], options = {}) {
 
   const isGlobalAllSites = targetSite === 'ALL';
   const countMatchingUnique = (list) => {
-    if (isGlobalAllSites) return list.length;
+    if (isGlobalAllSites) {
+      return list.filter(item => Array.isArray(item.sites) && item.sites.some(s => s !== 'Site UNIQUE')).length;
+    }
+    if (targetSite === 'Site UNIQUE') {
+      return list.length;
+    }
     let cnt = 0;
     for (let i = 0; i < list.length; i++) {
       const compact = list[i]?.compact;
@@ -939,8 +973,10 @@ export function calculateTripWiseVehicleReport(movements = [], options = {}) {
     totalUniqueVehicles: countMatchingUnique(indexedRows),
     grandTotalTrips: filteredTotalTrips,
     unfilteredUniqueVehicles: isGlobalAllSites
-      ? byVehicle.size
-      : Array.from(byVehicle.keys()).filter(c => resolvedFirstSiteMap.get(c)?.site === targetSite).length,
+      ? countMatchingUnique(indexedRows)
+      : (targetSite === 'Site UNIQUE'
+          ? byVehicle.size
+          : Array.from(byVehicle.keys()).filter(c => resolvedFirstSiteMap.get(c)?.site === targetSite).length),
     unfilteredGrandTotalTrips: grandTotalTrips,
     siteTotals,
     siteFilter: targetSite,

@@ -6,7 +6,7 @@ import { resolveDefaultTeamForSite } from '../../utils/teamOrder';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { CustomSelect } from '../common/CustomSelect';
-import { formatStrictLorryNumber, isValidLorryNumber } from '../../utils/vehicleFormatter';
+import { formatStrictLorryNumber, isValidLorryNumber, normalizeVehicleTyping, applyCursorSafePlateInput } from '../../utils/vehicleFormatter';
 import { 
   ArrowDownLeft, 
   ArrowUpRight, 
@@ -459,7 +459,11 @@ export const StaffEntryScreen = () => {
                     required
                     placeholder="e.g. TN 20 BV 4231"
                     value={inPlateNumber}
-                    onChange={(e) => setInPlateNumber(e.target.value.toUpperCase())}
+                    onChange={(e) => applyCursorSafePlateInput(e, setInPlateNumber, normalizeVehicleTyping)}
+                    onBlur={() => {
+                      const formatted = formatStrictLorryNumber(inPlateNumber);
+                      if (isValidLorryNumber(formatted)) setInPlateNumber(formatted);
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 font-mono font-black text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                   />
                   <span className="text-[10px] text-slate-400 block">Strict TN State format (e.g. TN 20 BV 4231)</span>
@@ -631,14 +635,14 @@ export const StaffEntryScreen = () => {
                 <label className="font-bold text-slate-700 dark:text-slate-300 uppercase text-[11px] tracking-wider">
                   Select Vehicle Currently Inside:
                 </label>
-                <div className="relative w-full sm:w-72">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <div className="relative w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     placeholder="Quick search plate or driver..."
                     value={outSearchQuery}
                     onChange={(e) => setOutSearchQuery(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium"
+                    className="w-full min-h-[42px] pl-10 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-medium"
                   />
                 </div>
               </div>
@@ -832,14 +836,14 @@ export const StaffEntryScreen = () => {
                   ))}
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     placeholder="Search plate..."
                     value={tableSearchQuery}
                     onChange={(e) => setTableSearchQuery(e.target.value)}
-                    className="pl-7 pr-3 py-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-medium"
+                    className="w-full min-h-[42px] pl-10 pr-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium"
                   />
                 </div>
               </div>

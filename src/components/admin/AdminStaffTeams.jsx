@@ -1,6 +1,7 @@
 // src/components/admin/AdminStaffTeams.jsx
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useLorryData } from '../../context/LorryDataContext';
 import { logAuditEvent } from '../../utils/auditLogger';
 import { CustomSelect } from '../common/CustomSelect';
 import { sortTeamsInOrder } from '../../utils/teamOrder';
@@ -14,6 +15,8 @@ import {
   CheckCircle2,
   X, 
   Shield, 
+  ShieldOff,
+  ShieldCheck,
   Key, 
   Mail, 
   AlertTriangle,
@@ -26,6 +29,114 @@ import {
   ShieldAlert,
   LogOut
 } from 'lucide-react';
+
+function PermitAccessControlCard({ isPermanentAdmin, onStatusChange }) {
+  const { permitAccessEnabled = true, permitAccessMeta = null, togglePermitAccess } = useLorryData();
+  const [isToggling, setIsToggling] = React.useState(false);
+  const [errorMsg, setErrorMsg] = React.useState(null);
+
+  const handleToggle = async () => {
+    if (!isPermanentAdmin || !togglePermitAccess || isToggling) return;
+    const nextState = !permitAccessEnabled;
+    setErrorMsg(null);
+    setIsToggling(true);
+    try {
+      const res = await togglePermitAccess(
+        nextState,
+        nextState ? 'Re-enabled Permit Verification by Administrator' : 'Paused Permit Verification by Administrator'
+      );
+      if (res?.success) {
+        onStatusChange?.(
+          nextState
+            ? 'Permit Verification access ENABLED for Permit Team across Sites A–E.'
+            : 'Permit Verification access DISABLED for Permit Team (Site UNIQUE remains permit-free).'
+        );
+      } else {
+        setErrorMsg(res?.error || 'Failed to update Permit Access control.');
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Error updating Permit Access setting.');
+    } finally {
+      setIsToggling(false);
+    }
+  };
+
+  return (
+    <div className={`rounded-2xl border p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+      permitAccessEnabled
+        ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300/80 dark:border-emerald-800/60'
+        : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-300/80 dark:border-rose-800/70'
+    }`}>
+      <div className="flex items-start space-x-3">
+        <div className={`p-2.5 rounded-xl border shrink-0 ${
+          permitAccessEnabled
+            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+            : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+        }`}>
+          {permitAccessEnabled ? <ShieldCheck className="w-5 h-5" /> : <ShieldOff className="w-5 h-5" />}
+        </div>
+        <div className="space-y-0.5 text-xs">
+          <div className="flex items-center flex-wrap gap-2">
+            <span className="font-black text-slate-900 dark:text-white uppercase tracking-wider">
+              Permit Team Verification Control
+            </span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+              permitAccessEnabled
+                ? 'bg-emerald-600 text-white'
+                : 'bg-rose-600 text-white'
+            }`}>
+              {permitAccessEnabled ? 'Enabled' : 'Disabled'}
+            </span>
+          </div>
+          <p className="text-slate-600 dark:text-slate-300 font-medium">
+            {permitAccessEnabled
+              ? 'Permit Team members can verify Site A–E pending arrivals and correct plates. Site UNIQUE always stays permit-free.'
+              : 'Permit Team verification actions are locked across Sites A–E until restored. Site UNIQUE direct OUT stays active.'}
+          </p>
+          {permitAccessMeta?.updated_by_name && (
+            <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+              Last updated by {permitAccessMeta.updated_by_name}
+              {permitAccessMeta.updated_at ? ` · ${new Date(permitAccessMeta.updated_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+            </p>
+          )}
+          {errorMsg && (
+            <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">{errorMsg}</p>
+          )}
+        </div>
+      </div>
+
+      {isPermanentAdmin && (
+        <button
+          type="button"
+          onClick={handleToggle}
+          disabled={isToggling}
+          className={`shrink-0 px-4 py-2 rounded-xl font-black text-xs shadow-sm transition cursor-pointer inline-flex items-center justify-center space-x-1.5 disabled:opacity-50 ${
+            permitAccessEnabled
+              ? 'bg-rose-600 hover:bg-rose-500 text-white'
+              : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+          }`}
+        >
+          {isToggling ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Updating...</span>
+            </>
+          ) : permitAccessEnabled ? (
+            <>
+              <ShieldOff className="w-3.5 h-3.5" />
+              <span>Disable Permit Access</span>
+            </>
+          ) : (
+            <>
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Restore Permit Access</span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export const AdminStaffTeams = ({
   teams = [],
@@ -613,6 +724,7 @@ export const AdminStaffTeams = ({
       {/* ── SUB-TAB 2: STAFF USER ACCOUNTS ── */}
       {subTab === 'STAFF' && (
         <div className="space-y-4">
+          <PermitAccessControlCard isPermanentAdmin={isPermanentAdmin} onStatusChange={setActionSuccessMsg} />
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs sm:text-sm border-collapse">

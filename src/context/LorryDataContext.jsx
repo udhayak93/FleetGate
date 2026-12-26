@@ -34,7 +34,7 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
-export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E'];
+export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E', 'Site UNIQUE'];
 
 export function normalizeSiteLocation(val) {
   const trimmed = String(val || '').trim();
@@ -45,6 +45,7 @@ export function normalizeSiteLocation(val) {
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
   if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
+  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'Site UNIQUE';
   return trimmed;
 }
 
@@ -503,6 +504,10 @@ export const LorryDataProvider = ({ children }) => {
     return normalized;
   }, []);
 
+  // Global Permit Team verification access control (Admin-managed toggle synced via /api/settings/permit-access)
+  const [permitAccessEnabled, setPermitAccessEnabled] = useState(true);
+  const [permitAccessMeta, setPermitAccessMeta] = useState({ updated_at: null, updated_by: null });
+
   // Undo Snapshot for recovery when Clear Today's Data or Reset All is triggered
   const [undoSnapshot, setUndoSnapshot] = useState(() => {
     try {
@@ -828,6 +833,20 @@ export const LorryDataProvider = ({ children }) => {
             })
             .catch(() => {});
         }
+
+        apiFetch('/api/settings/permit-access', fetchOpts)
+          .then(async (resPermitCfg) => {
+            if (!resPermitCfg || !resPermitCfg.ok || seq !== syncRequestSeqRef.current) return;
+            const dCfg = await resPermitCfg.json().catch(() => null);
+            if (dCfg?.success && typeof dCfg.enabled === 'boolean') {
+              setPermitAccessEnabled(dCfg.enabled);
+              setPermitAccessMeta({
+                updated_at: dCfg.updated_at || null,
+                updated_by: dCfg.updated_by || null
+              });
+            }
+          })
+          .catch(() => {});
       }
 
       // ── STAGE 1 COLD LOAD: Fetch active inside + single generous initial slice (covers busy 500-trip days without waterfall) ──
@@ -2083,8 +2102,8 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
-  // Permit / Team Verification + Atomic Vehicle Number Synchronization
-  const verifyMovementPermit = async (movementId, { plate_number, team_name, team_id, permit_notes, expected_updated_at } = {}) => {
+  // Permit / Team Verification + Atomic Vehicle Number & Destination Site Synchronization
+  const verifyMovementPermit = async (movementId, { plate_number, team_name, team_id, location, permit_notes, expected_updated_at } = {}) => {
     if (!isAuthenticated || !authToken) {
       return { success: false, error: 'Authentication required for Permit Verification.' };
     }
@@ -2119,6 +2138,9 @@ export const LorryDataProvider = ({ children }) => {
       }
       if (team_id !== undefined) {
         payload.team_id = team_id;
+      }
+      if (location !== undefined && String(location).trim() !== '') {
+        payload.location = normalizeSiteLocation(location);
       }
       if (permit_notes !== undefined) {
         payload.permit_notes = String(permit_notes || '').trim();
@@ -2162,6 +2184,7 @@ export const LorryDataProvider = ({ children }) => {
                     plate_number: applied.plate_number,
                     vehicle_number: applied.compact_plate || applied.vehicle_number,
                     compact_plate: applied.compact_plate,
+                    location: applied.location || r.location,
                     team: applied.team,
                     team_name: applied.team_name,
                     permit_status: applied.permit_status,
@@ -2221,6 +2244,72 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: result.error || 'Failed to revoke completed OUT record.' };
     } catch (err) {
       return { success: false, error: err.message || 'Network error while revoking OUT.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+    }
+  };
+
+  const togglePermitAccess = async (nextEnabled) => {
+    if (!profile || profile.role !== 'admin' || profile.is_temporary_admin) {
+      return { success: false, error: 'Forbidden: Only a permanent Administrator can modify Permit Access Control.' };
+    }
+    try {
+      const res = await apiFetch('/api/settings/permit-access', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify({ enabled: Boolean(nextEnabled) })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success) {
+        setPermitAccessEnabled(Boolean(result.enabled));
+        setPermitAccessMeta({
+          updated_at: result.updated_at || new Date().toISOString(),
+          updated_by: result.updated_by || profile.email || profile.name
+        });
+        return { success: true, enabled: Boolean(result.enabled) };
+      }
+      return { success: false, error: result.error || 'Failed to update Permit Access setting.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error updating Permit Access.' };
+    }
+  };
+
+  const revokePermitVerification = async (movementId, reason = '') => {
+    if (!profile || profile.role !== 'admin' || profile.is_temporary_admin) {
+      return { success: false, error: 'Forbidden: Only a permanent Administrator can revoke Permit Verification.' };
+    }
+    if (!movementId) {
+      return { success: false, error: 'Movement ID is required.' };
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) {
+      return { success: false, error: 'A revocation reason is required.' };
+    }
+    const opKey = `revoke_permit_${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Permit revocation already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+    try {
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/revoke-permit`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify({ reason: cleanReason })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success && result.movement) {
+        const applied = upsertMovementInState(result.movement);
+        return { success: true, movement: applied || result.movement, auditLog: result.auditLog || null };
+      }
+      return { success: false, error: result.error || 'Failed to revoke Permit Verification.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while revoking Permit Verification.' };
     } finally {
       inFlightOpsRef.current.delete(opKey);
     }
@@ -2842,6 +2931,10 @@ export const LorryDataProvider = ({ children }) => {
     updateMovement,
     staffEditMovement,
     verifyMovementPermit,
+    permitAccessEnabled,
+    permitAccessMeta,
+    togglePermitAccess,
+    revokePermitVerification,
     revertMovementOut,
     deletedMovements,
     isLoadingDeleted,
@@ -2907,6 +3000,8 @@ export const LorryDataProvider = ({ children }) => {
     getMovementTripNumber,
     undoSnapshot,
     tripTiers,
+    permitAccessEnabled,
+    permitAccessMeta,
     authToken,
     profile
   ]);

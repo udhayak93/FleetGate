@@ -128,6 +128,7 @@ export const UserReadOnlyScreen = () => {
   const isSiteCView = effectiveLocationFilter === 'Site C';
   const isSiteDView = effectiveLocationFilter === 'Site D';
   const isSiteEView = effectiveLocationFilter === 'Site E';
+  const isSiteUniqueView = effectiveLocationFilter === 'Site UNIQUE';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   const siteMovements = useMemo(() => {
@@ -461,6 +462,8 @@ export const UserReadOnlyScreen = () => {
                       ? 'text-[#0891B2] dark:text-[#22D3EE]'
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
+                      : isSiteUniqueView
+                      ? 'text-[#4F46E5] dark:text-[#818CF8]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
@@ -701,22 +704,22 @@ export const UserReadOnlyScreen = () => {
                   </button>
                 </div>
 
-                <div className="relative flex items-center w-full sm:w-56">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />
+                <div className="relative flex items-center w-full sm:w-80">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none" />
                   <input
                     type="text"
                     placeholder="Search Lorry (e.g. 5432)"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value.toUpperCase())}
-                    className="w-full bg-white dark:bg-[#0B1120] border border-slate-300 dark:border-[#24324D] rounded-xl pl-8 pr-8 py-1.5 text-xs font-mono font-bold uppercase text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
+                    className="w-full min-h-[42px] bg-white dark:bg-[#0B1120] border border-slate-300 dark:border-[#24324D] rounded-xl pl-10 pr-9 py-2 text-sm font-mono font-bold uppercase text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6555D9]/30"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="absolute right-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   )}
                 </div>
