@@ -51,12 +51,7 @@ export const PermitVerificationScreen = () => {
     }
   }, [todayIST]);
 
-  const effectiveLocationFilter =
-    locationScope === 'ALL' && canAccessAllSites
-      ? 'ALL'
-      : allowedSites.includes(locationScope)
-      ? locationScope
-      : activeLocation;
+  const effectiveLocationFilter = canAccessAllSites ? 'ALL' : (allowedSites[0] || 'Site A');
 
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
   const orderedTeams = useMemo(() => sortTeamsInOrder(teams), [teams]);
@@ -97,36 +92,12 @@ export const PermitVerificationScreen = () => {
           <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
             <div
               role="group"
-              aria-label="Select Gate Location"
-              className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+              aria-label="Permit Queue Location Scope"
+              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
             >
-              {canAccessAllSites && (
-                <button
-                  type="button"
-                  onClick={() => setLocationScope('ALL')}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                    locationScope === 'ALL'
-                      ? getSitePillActiveClass('ALL')
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  All Sites
-                </button>
-              )}
-              {allowedSites.map((loc) => (
-                <button
-                  key={loc}
-                  type="button"
-                  onClick={() => setLocationScope(loc)}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                    locationScope === loc
-                      ? getSitePillActiveClass(loc)
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {loc}
-                </button>
-              ))}
+              <span className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap ${getSitePillActiveClass(effectiveLocationFilter)}`}>
+                {effectiveLocationFilter === 'ALL' ? 'All Sites' : effectiveLocationFilter}
+              </span>
             </div>
 
             <ThemeToggle className="w-9 h-9" />

@@ -509,9 +509,11 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const canViewRecordsSection = Boolean(!isPermitTeamOnly && (canUseInSection || canPerformOutActions));
   const isMovementOutBlockedForStaff = useCallback(() => false, []);
 
-  // Persistent Site view scope: 'ALL' | 'Site A' | ... | 'Site UNIQUE' (restricted by allowedSites / canAccessAllSites)
-  const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
-  const effectiveLocationFilter = locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation);
+  // Persistent Site view scope: 'ALL' | 'Site A' | ... | 'UNIQUE' (Permit Team always operates on All Sites queue)
+  const effectiveLocationFilter = isPermitTeamOnly
+    ? (canAccessAllSites ? 'ALL' : (allowedSites[0] || 'Site A'))
+    : (locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation));
+  const effectiveScopeLabel = effectiveLocationFilter === 'ALL' ? 'All Sites' : effectiveLocationFilter;
   const isSiteAView = effectiveLocationFilter === 'Site A';
   const isSiteBView = effectiveLocationFilter === 'Site B';
   const isSiteCView = effectiveLocationFilter === 'Site C';
@@ -529,20 +531,18 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
 
   // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
   const siteMovements = useMemo(() => {
-    if (locationScope === 'ALL' && canAccessAllSites) {
+    if (effectiveLocationFilter === 'ALL') {
       return (movements || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
     }
-    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
-    return (movements || []).filter(m => (m.location || 'Site A') === targetLoc);
-  }, [movements, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
+    return (movements || []).filter(m => (m.location || 'Site A') === effectiveLocationFilter);
+  }, [movements, effectiveLocationFilter, allowedSitesSet]);
 
   const siteActiveLorries = useMemo(() => {
-    if (locationScope === 'ALL' && canAccessAllSites) {
+    if (effectiveLocationFilter === 'ALL') {
       return (activeLorries || []).filter(m => allowedSitesSet.has(m.location || 'Site A'));
     }
-    const targetLoc = allowedSitesSet.has(locationScope) ? locationScope : activeLocation;
-    return (activeLorries || []).filter(m => (m.location || 'Site A') === targetLoc);
-  }, [activeLorries, locationScope, activeLocation, allowedSitesSet, canAccessAllSites]);
+    return (activeLorries || []).filter(m => (m.location || 'Site A') === effectiveLocationFilter);
+  }, [activeLorries, effectiveLocationFilter, allowedSitesSet]);
 
   // Records Date State synced reactively across IST midnight rollover
   const prevTodayRef = useRef(todayIST);
@@ -1748,53 +1748,65 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
 
           {/* Top Right: Site Location Switcher + Theme Toggle + Staff Profile / Logout */}
           <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
-            {/* Zero-refetch Site A / Site B / All Sites Pill Switcher (permission-scoped) */}
-            <div
-              role="group"
-              aria-label="Select Gate Location"
-              className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
-            >
-              {canAccessAllSites && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (locationScope !== 'ALL') {
-                      setErrorMsg(null);
-                      setLocationScope('ALL');
-                    }
-                  }}
-                  className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                    locationScope === 'ALL'
-                      ? 'bg-[#AB274F] text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
+            {/* Zero-refetch Site A–E / UNIQUE / All Sites Pill Switcher (Permit Team sees All Sites only) */}
+            {isPermitTeamOnly ? (
+              <div
+                role="group"
+                aria-label="Permit Queue Location Scope"
+                className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+              >
+                <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#AB274F] text-white shadow-xs whitespace-nowrap">
                   All Sites
-                </button>
-              )}
-              {allowedSites.map((loc) => {
-                const isSelected = locationScope === loc;
-                return (
+                </span>
+              </div>
+            ) : (
+              <div
+                role="group"
+                aria-label="Select Gate Location"
+                className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+              >
+                {canAccessAllSites && (
                   <button
-                    key={loc}
                     type="button"
                     onClick={() => {
-                      setErrorMsg(null);
-                      setLastSavedInTime(null);
-                      setLastSavedOutTime(null);
-                      setLocationScope(loc);
+                      if (locationScope !== 'ALL') {
+                        setErrorMsg(null);
+                        setLocationScope('ALL');
+                      }
                     }}
                     className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                      isSelected
-                        ? getSitePillActiveClass(loc)
+                      locationScope === 'ALL'
+                        ? 'bg-[#AB274F] text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    {loc}
+                    All Sites
                   </button>
-                );
-              })}
-            </div>
+                )}
+                {allowedSites.map((loc) => {
+                  const isSelected = locationScope === loc;
+                  return (
+                    <button
+                      key={loc}
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setLastSavedInTime(null);
+                        setLastSavedOutTime(null);
+                        setLocationScope(loc);
+                      }}
+                      className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                        isSelected
+                          ? getSitePillActiveClass(loc)
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {loc}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Light / Dark Mode Toggle */}
             <ThemeToggle className="w-9 h-9" />
