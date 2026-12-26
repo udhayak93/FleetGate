@@ -20,9 +20,11 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { AdminOverview, ThroughputTrend7Days } from '../admin/AdminOverview';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
+import { DailyReportTripDrilldownModal } from '../common/DailyReportTripDrilldownModal';
 import {
   buildGlobalFirstEntrySiteMap,
   calculateDailyReport,
+  getDailyReportDrilldownVehicles,
   formatISTDisplayDate,
   getISTDateString,
   normalizeSiteName
@@ -132,6 +134,7 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
   const [dailyReportDate, setDailyReportDate] = useState(todayIST);
   const [availableDates, setAvailableDates] = useState(() => (todayIST ? [todayIST] : []));
   const [isExportingDailyPDF, setIsExportingDailyPDF] = useState(false);
+  const [drilldownTier, setDrilldownTier] = useState(null); // { tier: number | 'OVERFLOW', label: string }
 
   const prevTodayRef = useRef(todayIST);
   const rootRef = useRef(null);
@@ -210,6 +213,11 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
       return n >= 6 ? acc + Number(val || 0) : acc;
     }, 0);
   }, [dailyReport]);
+
+  const drilldownRows = useMemo(() => {
+    if (!drilldownTier) return [];
+    return getDailyReportDrilldownVehicles(dailyReport, drilldownTier.tier, 5);
+  }, [dailyReport, drilldownTier]);
 
   const handleSection1DateChange = (preset, customVal) => {
     if (preset === 'TODAY') {
@@ -602,9 +610,14 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
                 <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                   <span>Unique: <strong className="text-slate-900 dark:text-white">{dailyReport.totalUniqueVehicles}</strong></span>
                   {overflowSixPlusCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25 font-bold">
-                      6+ Trips: {overflowSixPlusCount}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDrilldownTier({ tier: 'OVERFLOW', label: '6+ Trips' })}
+                      className="px-2.5 py-0.5 rounded-md bg-rose-500/12 hover:bg-rose-500/22 text-rose-600 dark:text-rose-400 border border-rose-500/35 font-bold cursor-pointer transition"
+                      title="Click to view 6+ Trips vehicle records"
+                    >
+                      6+ Trips: {overflowSixPlusCount} →
+                    </button>
                   )}
                 </div>
               </div>
@@ -625,16 +638,22 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
                     : 0;
                   const colorCfg = getTripColorConfig(tier.tier);
                   const hex = colorCfg.hex || '#6555D9';
+                  const isActiveTier = drilldownTier?.tier === tier.tier;
 
                   return (
-                    <div
+                    <button
                       key={tier.tier}
+                      type="button"
                       data-gsap-card
+                      onClick={() => setDrilldownTier({ tier: tier.tier, label: tier.label })}
                       style={{
                         background: `linear-gradient(145deg, ${hex}1F 0%, ${hex}0B 60%, ${hex}04 100%)`,
-                        borderColor: `${hex}55`
+                        borderColor: isActiveTier ? hex : `${hex}55`
                       }}
-                      className="relative overflow-hidden p-4 rounded-2xl border text-center transition-all shadow-2xs"
+                      className={`relative overflow-hidden p-4 rounded-2xl border text-center transition-all shadow-2xs cursor-pointer hover:scale-[1.02] hover:shadow-md active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-[#6555D9]/40 ${
+                        isActiveTier ? 'ring-2 ring-offset-1 ring-[#6555D9]' : ''
+                      }`}
+                      title={`Click to view all ${count} ${tier.label} vehicle records`}
                     >
                       <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: hex }} />
                       <div
@@ -649,12 +668,25 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
                       <div className="text-[11px] font-bold mt-1 font-mono" style={{ color: hex }}>
                         {count} {count === 1 ? 'vehicle' : 'vehicles'} · {pct}%
                       </div>
-                    </div>
+                      <div className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 mt-1">
+                        View details →
+                      </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
           </div>
+
+          <DailyReportTripDrilldownModal
+            isOpen={Boolean(drilldownTier)}
+            onClose={() => setDrilldownTier(null)}
+            tier={drilldownTier?.tier}
+            tierLabel={drilldownTier?.label || ''}
+            displayDate={dailyReport.displayDate}
+            siteLabel={locationFilter === 'ALL' ? 'All Sites' : locationFilter}
+            rows={drilldownRows}
+          />
 
           {/* 4C: Complete Trip-Wise Vehicle Count Filterable Table & PDF Download */}
           <TripWiseVehicleReportSection

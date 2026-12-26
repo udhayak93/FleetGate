@@ -10,6 +10,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
+import { DailyReportTripDrilldownModal } from '../common/DailyReportTripDrilldownModal';
 import {
   AdminOverview,
   ThroughputTrend7Days,
@@ -21,6 +22,7 @@ const AdminVehicleHistoryDrawer = lazy(() => import('../admin/AdminVehicleHistor
 import {
   buildGlobalFirstEntrySiteMap,
   calculateDailyReport,
+  getDailyReportDrilldownVehicles,
   countGlobalScopedUniqueVehicles,
   getISTDateString,
   formatISTDisplayDate
@@ -364,6 +366,13 @@ export const UserReadOnlyScreen = () => {
     }),
     [siteHistoricalMovements, dailyReportDate, tripTiers, effectiveLocationFilter, globalFirstSiteMap]
   );
+
+  const [dailyDrilldownTier, setDailyDrilldownTier] = useState(null);
+  const dailyDrilldownRows = useMemo(() => {
+    if (!dailyDrilldownTier) return [];
+    const maxCfgTier = userDailyReport?.tripCategories?.maxTier || 5;
+    return getDailyReportDrilldownVehicles(userDailyReport, dailyDrilldownTier.tier, maxCfgTier);
+  }, [userDailyReport, dailyDrilldownTier]);
 
   const scrollToLorryRecords = useCallback(() => {
     const el = document.getElementById('user-lorry-records');
@@ -963,7 +972,7 @@ export const UserReadOnlyScreen = () => {
                   <button
                     key={tier.tier}
                     type="button"
-                    onClick={() => setSelectedTripFilter(isSelected ? 'ALL' : tier.tier)}
+                    onClick={() => setDailyDrilldownTier({ tier: tier.tier, label: tier.label })}
                     style={{
                       background: isSelected
                         ? `linear-gradient(135deg, ${hex} 0%, ${hex}DD 100%)`
@@ -973,6 +982,7 @@ export const UserReadOnlyScreen = () => {
                     className={`relative overflow-hidden p-3.5 rounded-2xl border text-center transition-all cursor-pointer ${
                       isSelected ? 'text-white ring-2 ring-[#F07835] scale-[1.03]' : 'hover:scale-[1.03]'
                     }`}
+                    title={`Click to view all ${count} ${tier.label} vehicle records`}
                   >
                     <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.6)' : hex }} />
                     <div
@@ -993,6 +1003,20 @@ export const UserReadOnlyScreen = () => {
             </div>
           </div>
         </div>
+
+        <DailyReportTripDrilldownModal
+          isOpen={Boolean(dailyDrilldownTier)}
+          onClose={() => setDailyDrilldownTier(null)}
+          tier={dailyDrilldownTier?.tier}
+          tierLabel={dailyDrilldownTier?.label || ''}
+          displayDate={userDailyReport.displayDate}
+          siteLabel={effectiveLocationFilter === 'ALL' ? 'All Sites' : effectiveLocationFilter}
+          rows={dailyDrilldownRows}
+          onSelectVehicleHistory={(plate) => {
+            setDailyDrilldownTier(null);
+            setSelectedVehicleHistoryPlate(plate);
+          }}
+        />
 
         {/* Trip-Wise Vehicle Count Report & PDF Download (Read-Only) */}
         <TripWiseVehicleReportSection

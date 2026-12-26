@@ -259,6 +259,14 @@ function computeVehicleBucketsForSubset(subsetMovements = [], activeTiers = [], 
       .filter(Boolean);
     const combinedRemarks = remarksList.length > 0 ? remarksList[0] : '-';
 
+    const latestRec = v.records[v.records.length - 1] || {};
+    const latestExit = latestRec.exit_time || latestRec.out_time;
+    const latestExited = Boolean(latestExit && latestRec.status !== 'inside' && latestRec.status !== 'IN' && !latestRec.is_active_inside);
+    const latestInRaw = latestRec.entry_time || latestRec.in_time || latestRec.created_at;
+    const latestInMs = latestInRaw ? (Date.parse(latestInRaw) || 0) : 0;
+    const latestSite = normalizeSiteName(latestRec.location);
+    const latestRemarks = (latestRec.remarks || latestRec.entry_notes || latestRec.exit_remarks || latestRec.exit_notes || '').trim() || combinedRemarks;
+
     const tripSlots = [];
     v.records.forEach((rec, idx) => {
       const inTime = formatISTTime(rec.entry_time || rec.in_time);
@@ -284,7 +292,23 @@ function computeVehicleBucketsForSubset(subsetMovements = [], activeTiers = [], 
       trip3: tripSlots[2] ? `IN: ${tripSlots[2].inTime} | OUT: ${tripSlots[2].outTime}` : '-',
       trip4: tripSlots[3] ? `IN: ${tripSlots[3].inTime} | OUT: ${tripSlots[3].outTime}` : '-',
       has5Plus: totalTrips >= 5,
-      records: v.records
+      records: v.records,
+      drilldownSummary: {
+        key: `${latestSite}::${v.compact}::${totalTrips}`,
+        movementId: latestRec.id || '',
+        plateNumber: v.plate_number,
+        compact: v.compact,
+        site: latestSite,
+        tripNumber: totalTrips,
+        globalTripNumber: Number(latestRec.trip_number || latestRec.visit_number || totalTrips) || totalTrips,
+        inDateTime: formatISTDateTime(latestInRaw),
+        outDateTime: latestExited ? formatISTDateTime(latestExit) : 'Pending OUT',
+        inTimeMs: latestInMs,
+        teamName: latestRec.team_name || latestRec.team || 'Team 1',
+        remarks: latestRemarks || '-',
+        currentStatus: latestExited ? 'Completed' : 'Inside',
+        isInside: !latestExited
+      }
     };
   });
 
@@ -356,6 +380,20 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
   let trips5Plus = globalBuckets.trips5Plus;
   let tierCounts = globalBuckets.tierCounts;
 
+  const buildDrilldownMap = (rows) => {
+    const map = {};
+    for (let i = 0; i < (rows || []).length; i++) {
+      const r = rows[i];
+      const tierKey = Number(r?.total_trips || 0);
+      if (!tierKey) continue;
+      if (!map[tierKey]) map[tierKey] = [];
+      if (r.drilldownSummary) map[tierKey].push(r.drilldownSummary);
+    }
+    return map;
+  };
+
+  let tripDrilldownByTier = buildDrilldownMap(globalBuckets.rows);
+
   // When aggregating All Sites, sum each site's qualified trip-tier buckets across Sites A–E
   // so Site A (e.g. 69) + Site B (e.g. 88) + C + D + E equals All Sites (e.g. 157).
   const aggregateBySite = Boolean(options?.aggregateBySite);
@@ -377,8 +415,9 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     trips8Plus = 0;
     trips5Plus = 0;
     tierCounts = {};
+    tripDrilldownByTier = {};
 
-    bySiteMovements.forEach((siteList) => {
+    bySiteMovements.forEach((siteList, siteKey) => {
       const sRes = computeVehicleBucketsForSubset(siteList, activeTiers, configuredTierSet);
       trips1 += sRes.trips1;
       trips2 += sRes.trips2;
@@ -392,8 +431,23 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
       Object.entries(sRes.tierCounts).forEach(([k, v]) => {
         tierCounts[k] = (tierCounts[k] || 0) + v;
       });
+      for (let i = 0; i < sRes.rows.length; i++) {
+        const r = sRes.rows[i];
+        const tierKey = Number(r?.total_trips || 0);
+        if (!tierKey || !r?.drilldownSummary) continue;
+        if (!tripDrilldownByTier[tierKey]) tripDrilldownByTier[tierKey] = [];
+        tripDrilldownByTier[tierKey].push({
+          ...r.drilldownSummary,
+          site: siteKey,
+          key: `${siteKey}::${r.compact}::${tierKey}`
+        });
+      }
     });
   }
+
+  Object.keys(tripDrilldownByTier).forEach((k) => {
+    tripDrilldownByTier[k].sort((a, b) => (b.inTimeMs || 0) - (a.inTimeMs || 0));
+  });
 
   const resolvedSiteFilter = options?.siteFilter && String(options.siteFilter).toUpperCase() !== 'ALL'
     ? normalizeSiteName(options.siteFilter)
@@ -500,8 +554,44 @@ export function calculateDailyReport(movements, selectedDateStr, customTripTiers
     },
     vehicleWiseRows,
     individualRecords,
+    tripDrilldownByTier,
     rawMovements: dayMovements
   };
+}
+
+/**
+ * Returns the exact deduplicated vehicle drill-down list matching a clicked Trip-Wise card count.
+ */
+export function getDailyReportDrilldownVehicles(dailyReport, selectedTier, maxConfiguredTier = 5) {
+  if (!dailyReport || selectedTier === null || selectedTier === undefined) return [];
+  const map = dailyReport.tripDrilldownByTier || {};
+  let list = [];
+  if (selectedTier === 'OVERFLOW') {
+    const maxTierNum = Number(maxConfiguredTier || dailyReport?.tripCategories?.maxTier || 5);
+    Object.entries(map).forEach(([tierKey, rows]) => {
+      if (Number(tierKey) > maxTierNum && Array.isArray(rows)) {
+        list.push(...rows);
+      }
+    });
+  } else {
+    const targetTier = Number(selectedTier);
+    if (!Number.isFinite(targetTier) || targetTier < 1) return [];
+    list = Array.isArray(map[targetTier]) ? [...map[targetTier]] : [];
+  }
+
+  // Deduplicate defensively by unique key while preserving exact bucket parity
+  const seenKeys = new Set();
+  const deduped = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item) continue;
+    const dedupKey = item.key || `${item.site || 'Site A'}::${item.compact || item.plateNumber}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    deduped.push(item);
+  }
+  deduped.sort((a, b) => (b.inTimeMs || 0) - (a.inTimeMs || 0));
+  return deduped;
 }
 
 /**
