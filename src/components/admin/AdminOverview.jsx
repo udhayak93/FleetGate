@@ -649,7 +649,7 @@ export const AdminOverview = memo(({
           </div>
         </div>
 
-        {/* KPI 4: ALL SITES -> W/O UNIQUE VEHICLE COUNT | INDIVIDUAL SITES -> PENDING OUT */}
+        {/* KPI 4: ALL SITES -> EXEMPT UNIQUE VEHICLE COUNT | INDIVIDUAL SITES -> PENDING OUT */}
         {locationFilter === 'ALL' ? (
           <div
             data-gsap-kpi
@@ -663,7 +663,7 @@ export const AdminOverview = memo(({
           >
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[10px] font-black uppercase tracking-wider text-[#6F4E37] dark:text-[#DEC2AC]">
-                W/O Unique Vehicle Count
+                Exempt Unique Vehicle Count
               </span>
               <span className="w-7 h-7 rounded-lg bg-[#6F4E37] text-white flex items-center justify-center shadow-xs shrink-0">
                 <TipperTruckIcon className="w-4 h-4" />
