@@ -13,7 +13,7 @@ Scan this QR code with any smartphone camera (Google Lens on Android, or the nat
 ![Fleet Gate Mobile QR Code](./docs/fleet-gate-qr.svg)
 
 ### 🌐 Universal Access Link (Any Wi-Fi / 4G / 5G / All Phones):
-### 👉 [https://port-awarded-rebound-director.trycloudflare.com](https://port-awarded-rebound-director.trycloudflare.com)
+### 👉 [https://fleet-gate.vercel.app/](https://fleet-gate.vercel.app/)
 
 </div>
 

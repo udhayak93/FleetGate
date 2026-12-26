@@ -2,14 +2,15 @@
   "name": "FleetGate – Gate Management",
   "short_name": "FleetGate",
   "description": "Vehicle Movement & Gate Management System",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/lorry-icon.svg",
+      "src": "./lorry-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
