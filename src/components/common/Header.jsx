@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLorryData } from '../../context/LorryDataContext';
-import { Shield, User, LogOut, Radio, Clock, Settings, RefreshCw } from 'lucide-react';
+import { Shield, User, Radio, Clock, Settings, RefreshCw } from 'lucide-react';
 import { TipperTruckIcon } from './TipperTruckIcon';
+import { ResponsiveLogoutButton } from './ResponsiveLogoutButton';
 
 export const Header = ({ onOpenSettings, activeTab, setActiveTab }) => {
   const { profile, isAdmin, isDemoMode, logout } = useAuth();
@@ -152,13 +153,11 @@ export const Header = ({ onOpenSettings, activeTab, setActiveTab }) => {
               </div>
 
               {/* Logout Button */}
-              <button
+              <ResponsiveLogoutButton
                 onClick={logout}
                 title="Sign Out"
-                className="ml-1 p-1 text-slate-400 hover:text-rose-400 rounded hover:bg-rose-500/10 transition"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+                className="ml-1 h-8 px-2 lg:px-3 rounded-lg border border-slate-700/80 text-slate-300 hover:text-rose-400 hover:bg-rose-500/10 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              />
             </div>
 
             {/* Settings Button */}

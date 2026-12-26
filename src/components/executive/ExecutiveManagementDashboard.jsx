@@ -4,7 +4,6 @@ import {
   Loader2,
   RefreshCw,
   Settings2,
-  LogOut,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -18,6 +17,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { apiFetch } from '../../utils/api';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { AdminOverview, ThroughputTrend7Days } from '../admin/AdminOverview';
 import { TripWiseVehicleReportSection } from '../common/TripWiseVehicleReportSection';
 import {
@@ -116,6 +116,8 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
     weeklySummaries = [],
     historicalMovements = [],
     siteLocations = ALL_SITES,
+    selectedSiteScope: locationFilter = 'ALL',
+    setSelectedSiteScope: setLocationFilter,
     tripTiers = EXECUTIVE_FIVE_TIERS,
     isSyncing = false,
     isInitialSyncPending = false,
@@ -126,7 +128,6 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
     yesterdayIST
   } = useLorryData();
 
-  const [locationFilter, setLocationFilter] = useState('ALL');
   const [selectedFocusDate, setSelectedFocusDate] = useState(todayIST);
   const [dailyReportDate, setDailyReportDate] = useState(todayIST);
   const [availableDates, setAvailableDates] = useState(() => (todayIST ? [todayIST] : []));
@@ -402,14 +403,7 @@ export const ExecutiveManagementDashboard = ({ onOpenAdminConsole }) => {
                 <span className="hidden md:inline text-[11px] font-mono font-bold text-[#6555D9] dark:text-[#A599FF] truncate max-w-[160px]">
                   {profile?.email || 'Management'}
                 </span>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 border border-slate-200 dark:border-[#24324D] transition cursor-pointer"
-                  title="Sign Out"
-                >
-                  <LogOut className="w-4 h-4" />
-                </button>
+                <ResponsiveLogoutButton onClick={logout} title="Sign Out" />
               </div>
             </div>
           </div>

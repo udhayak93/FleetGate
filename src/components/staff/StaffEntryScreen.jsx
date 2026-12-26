@@ -5,6 +5,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { resolveDefaultTeamForSite } from '../../utils/teamOrder';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { CustomSelect } from '../common/CustomSelect';
 import { formatStrictLorryNumber, isValidLorryNumber, normalizeVehicleTyping, applyCursorSafePlateInput } from '../../utils/vehicleFormatter';
 import { 
@@ -335,15 +336,7 @@ export const StaffEntryScreen = () => {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="flex items-center space-x-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold transition cursor-pointer"
-                  title="Sign Out of Gate Workspace"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Logout</span>
-                </button>
+                <ResponsiveLogoutButton onClick={logout} title="Sign Out of Gate Workspace" />
               </div>
 
             </div>

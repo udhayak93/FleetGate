@@ -53,3 +53,40 @@ export function getSiteTableHeaderGradient(siteOrAll) {
   if (siteOrAll === 'Site UNIQUE') return 'from-[#5142C4] to-[#6555D9]';
   return 'from-[#8A1C3E] to-[#AB274F]';
 }
+
+export const SITE_SCOPE_STORAGE_KEY = 'fleetgate_selected_site_scope_v1';
+
+export function normalizeSiteScopeValue(val, normalizeConcreteSite = null) {
+  if (val === null || val === undefined) return '';
+  const trimmed = String(val).trim();
+  if (!trimmed) return '';
+  const upper = trimmed.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (upper === 'ALL' || upper === 'ALLSITES') return 'ALL';
+  if (typeof normalizeConcreteSite === 'function') return normalizeConcreteSite(trimmed);
+  if (upper === 'SITEA' || upper === '1') return 'Site A';
+  if (upper === 'SITEB' || upper === '2') return 'Site B';
+  if (upper === 'SITEC' || upper === '3') return 'Site C';
+  if (upper === 'SITED' || upper === '4') return 'Site D';
+  if (upper === 'SITEE' || upper === '5') return 'Site E';
+  if (upper === 'SITEUNIQUE' || upper === 'UNIQUE') return 'Site UNIQUE';
+  return trimmed;
+}
+
+export function readPersistedSiteScope(storage, fallback = 'ALL', normalizeConcreteSite = null) {
+  try {
+    const raw = storage?.getItem?.(SITE_SCOPE_STORAGE_KEY);
+    const norm = normalizeSiteScopeValue(raw, normalizeConcreteSite);
+    return norm || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function persistSiteScope(storage, nextScope, normalizeConcreteSite = null) {
+  const norm = normalizeSiteScopeValue(nextScope, normalizeConcreteSite);
+  if (!norm) return '';
+  try {
+    storage?.setItem?.(SITE_SCOPE_STORAGE_KEY, norm);
+  } catch {}
+  return norm;
+}

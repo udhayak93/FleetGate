@@ -4,6 +4,7 @@ import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { sortTeamsInOrder } from '../../utils/teamOrder';
 import { PermitVerificationSection } from './PermitVerificationSection';
 import {
@@ -24,6 +25,8 @@ export const PermitVerificationScreen = () => {
     movements = [],
     activeLocation = 'Site A',
     setActiveLocation,
+    selectedSiteScope: locationScope = 'ALL',
+    setSelectedSiteScope: setLocationScope,
     siteLocations = ALL_SITES,
     allowedSites = siteLocations,
     canAccessAllSites = false,
@@ -37,7 +40,6 @@ export const PermitVerificationScreen = () => {
   } = useLorryData();
   const { logout, profile } = useAuth();
 
-  const [locationScope, setLocationScope] = useState(() => (canAccessAllSites ? 'ALL' : activeLocation));
   const [selectedDate, setSelectedDate] = useState(todayIST);
   const prevTodayRef = useRef(todayIST);
 
@@ -48,15 +50,6 @@ export const PermitVerificationScreen = () => {
       setSelectedDate(prev => (prev === oldToday ? todayIST : prev));
     }
   }, [todayIST]);
-
-  useEffect(() => {
-    setLocationScope(prev => {
-      if (prev === 'ALL' && canAccessAllSites) return 'ALL';
-      if (allowedSites.includes(prev)) return prev;
-      if (allowedSites.includes(activeLocation)) return activeLocation;
-      return allowedSites[0] || 'Site A';
-    });
-  }, [activeLocation, allowedSites, canAccessAllSites]);
 
   const effectiveLocationFilter =
     locationScope === 'ALL' && canAccessAllSites
@@ -101,11 +94,11 @@ export const PermitVerificationScreen = () => {
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
             <div
               role="group"
               aria-label="Select Gate Location"
-              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+              className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
             >
               {canAccessAllSites && (
                 <button
@@ -124,10 +117,7 @@ export const PermitVerificationScreen = () => {
                 <button
                   key={loc}
                   type="button"
-                  onClick={() => {
-                    setLocationScope(loc);
-                    if (loc !== activeLocation) setActiveLocation?.(loc);
-                  }}
+                  onClick={() => setLocationScope(loc)}
                   className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                     locationScope === loc
                       ? getSitePillActiveClass(loc)
@@ -144,13 +134,7 @@ export const PermitVerificationScreen = () => {
             <span className="text-xs text-[#0E8378] dark:text-[#4AE0D2] font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-[#12A89A]/12 border border-[#12A89A]/30">
               {profile?.full_name || 'Permit Team'}
             </span>
-            <button
-              onClick={logout}
-              className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-[#E34B3F]/10 hover:text-[#E34B3F] dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-[#24324D] transition shadow-xs flex items-center cursor-pointer"
-              title="Sign Out"
-            >
-              Logout
-            </button>
+            <ResponsiveLogoutButton onClick={logout} title="Sign Out" />
           </div>
         </div>
       </header>

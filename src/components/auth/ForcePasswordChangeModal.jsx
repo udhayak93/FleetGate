@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Lock, KeyRound, Eye, EyeOff, AlertCircle, ShieldAlert, ArrowRight, LogOut } from 'lucide-react';
+import { Lock, KeyRound, Eye, EyeOff, AlertCircle, ShieldAlert, ArrowRight } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { useModalMotion } from '../../utils/gsapMotion';
 
 export const ForcePasswordChangeModal = () => {
@@ -65,14 +66,7 @@ export const ForcePasswordChangeModal = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={logout}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 dark:bg-[#1B2640] dark:text-slate-300 border border-slate-200 dark:border-[#24324D] flex items-center gap-1 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
-          </button>
+          <ResponsiveLogoutButton onClick={logout} title="Sign Out" />
         </div>
 
         <div className="p-3.5 rounded-2xl bg-[#D7A52E]/12 border border-[#D7A52E]/35 flex items-start space-x-2.5 text-xs text-slate-700 dark:text-slate-200">

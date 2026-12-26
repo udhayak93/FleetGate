@@ -5,6 +5,11 @@ import { formatLorryNumber } from '../utils/vehicleFormatter';
 import { apiFetch, apiUrl } from '../utils/api';
 import { reconstructArchivedMovements } from '../utils/reportCalculator';
 import { sortTeamsInOrder } from '../utils/teamOrder';
+import {
+  normalizeSiteScopeValue,
+  readPersistedSiteScope,
+  persistSiteScope
+} from '../utils/siteTheme';
 
 function createClientOpId(prefix = 'op') {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -385,6 +390,21 @@ export const LorryDataProvider = ({ children }) => {
     }
   });
 
+  // Selected Site Filter / View Scope ('ALL' | 'Site A' | ... | 'Site UNIQUE'), persisted across refreshes & page navigation
+  const [rawSelectedSiteScope, setRawSelectedSiteScope] = useState(() =>
+    readPersistedSiteScope(typeof localStorage !== 'undefined' ? localStorage : null, 'ALL', normalizeSiteLocation)
+  );
+
+  const selectedSiteScope = useMemo(() => {
+    if (rawSelectedSiteScope === 'ALL') {
+      return canAccessAllSites ? 'ALL' : (allowedSites[0] || 'Site A');
+    }
+    if (allowedSites.includes(rawSelectedSiteScope)) {
+      return rawSelectedSiteScope;
+    }
+    return canAccessAllSites ? 'ALL' : (allowedSites[0] || 'Site A');
+  }, [rawSelectedSiteScope, canAccessAllSites, allowedSites]);
+
   useEffect(() => {
     if (allowedSites.length === 1 && activeLocation !== allowedSites[0]) {
       setActiveLocationState(allowedSites[0]);
@@ -399,6 +419,27 @@ export const LorryDataProvider = ({ children }) => {
       localStorage.setItem(LOCAL_ACTIVE_LOCATION_KEY, permitted);
     } catch (_) {}
   }, [allowedSites]);
+
+  const setSelectedSiteScope = useCallback((nextScope) => {
+    const norm = normalizeSiteScopeValue(nextScope, normalizeSiteLocation);
+    if (!norm) return;
+    let resolved = norm;
+    if (resolved === 'ALL') {
+      if (!canAccessAllSites) {
+        resolved = allowedSites[0] || 'Site A';
+      }
+    } else if (!allowedSites.includes(resolved)) {
+      resolved = canAccessAllSites ? 'ALL' : (allowedSites[0] || 'Site A');
+    }
+    setRawSelectedSiteScope(resolved);
+    persistSiteScope(typeof localStorage !== 'undefined' ? localStorage : null, resolved, normalizeSiteLocation);
+    if (resolved !== 'ALL') {
+      setActiveLocationState(resolved);
+      try {
+        localStorage.setItem(LOCAL_ACTIVE_LOCATION_KEY, resolved);
+      } catch (_) {}
+    }
+  }, [allowedSites, canAccessAllSites]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -2900,6 +2941,8 @@ export const LorryDataProvider = ({ children }) => {
     activeLorries,
     activeLocation,
     setActiveLocation,
+    selectedSiteScope,
+    setSelectedSiteScope,
     siteLocations,
     allowedSites,
     canAccessAllSites,
@@ -2971,6 +3014,8 @@ export const LorryDataProvider = ({ children }) => {
     activeLorries,
     activeLocation,
     setActiveLocation,
+    selectedSiteScope,
+    setSelectedSiteScope,
     siteLocations,
     allowedSites,
     canAccessAllSites,

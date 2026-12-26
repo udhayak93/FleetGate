@@ -35,6 +35,8 @@ export const AdminDashboard = ({ onOpenStaffView, onOpenExecutiveDashboard, init
     weeklySummaries = [],
     historicalMovements = [],
     siteLocations = ALL_SITES,
+    selectedSiteScope: locationFilter = 'ALL',
+    setSelectedSiteScope: setLocationFilter,
     teams,
     states,
     isLoading,
@@ -84,7 +86,6 @@ export const AdminDashboard = ({ onOpenStaffView, onOpenExecutiveDashboard, init
   }, [initialTab, isDeleteOnlyTempAdmin]);
   const [movementsDateFilter, setMovementsDateFilter] = useState(null);
   const [movementsFilterPreset, setMovementsFilterPreset] = useState(null);
-  const [locationFilter, setLocationFilter] = useState('ALL'); // 'ALL' | 'Site A' | 'Site B'
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 

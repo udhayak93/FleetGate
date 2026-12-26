@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { CustomSelect } from '../common/CustomSelect';
 import { PermitVerificationSection } from '../permit/PermitVerificationSection';
 import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
@@ -451,6 +452,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     activeLorries = [],
     activeLocation = 'Site A',
     setActiveLocation,
+    selectedSiteScope: locationScope = 'ALL',
+    setSelectedSiteScope: setLocationScope,
     siteLocations = ALL_SITES,
     teams = [],
     states = [],
@@ -506,17 +509,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const canViewRecordsSection = Boolean(!isPermitTeamOnly && (canUseInSection || canPerformOutActions));
   const isMovementOutBlockedForStaff = useCallback(() => false, []);
 
-  // Site view scope: 'Site A' | 'Site B' | 'ALL' (restricted by allowedSites / canAccessAllSites)
-  const [locationScope, setLocationScope] = useState(activeLocation);
-
-  useEffect(() => {
-    setLocationScope(prev => {
-      if (prev === 'ALL' && canAccessAllSites) return 'ALL';
-      if (allowedSites.includes(activeLocation)) return activeLocation;
-      return allowedSites[0] || 'Site A';
-    });
-  }, [activeLocation, allowedSites, canAccessAllSites]);
-
+  // Persistent Site view scope: 'ALL' | 'Site A' | ... | 'Site UNIQUE' (restricted by allowedSites / canAccessAllSites)
   const effectiveScopeLabel = locationScope === 'ALL' && canAccessAllSites ? 'All Sites' : activeLocation;
   const effectiveLocationFilter = locationScope === 'ALL' && canAccessAllSites ? 'ALL' : (allowedSites.includes(locationScope) ? locationScope : activeLocation);
   const isSiteAView = effectiveLocationFilter === 'Site A';
@@ -1754,12 +1747,12 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
           </div>
 
           {/* Top Right: Site Location Switcher + Theme Toggle + Staff Profile / Logout */}
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 max-w-full">
             {/* Zero-refetch Site A / Site B / All Sites Pill Switcher (permission-scoped) */}
             <div
               role="group"
               aria-label="Select Gate Location"
-              className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+              className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
             >
               {canAccessAllSites && (
                 <button
@@ -1790,9 +1783,6 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       setLastSavedInTime(null);
                       setLastSavedOutTime(null);
                       setLocationScope(loc);
-                      if (loc !== activeLocation) {
-                        setActiveLocation?.(loc);
-                      }
                     }}
                     className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
                       isSelected
@@ -1814,13 +1804,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 <span className="text-xs text-[#A87D16] dark:text-[#F4CB62] font-bold hidden sm:inline px-2.5 py-1 rounded-lg bg-[#D7A52E]/12 border border-[#D7A52E]/30">
                   Administrator
                 </span>
-                <button
-                  onClick={logout}
-                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-[#E34B3F]/10 hover:text-[#E34B3F] hover:border-[#E34B3F]/30 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-[#24324D] transition shadow-xs flex items-center cursor-pointer"
-                  title="Sign Out"
-                >
-                  Logout
-                </button>
+                <ResponsiveLogoutButton onClick={logout} title="Sign Out" />
               </div>
             ) : (
               <div className="flex items-center space-x-2">
@@ -1831,13 +1815,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 }`}>
                   {isPermitTeamOnly ? 'Permit Team' : isStaffInReadOnly ? 'IN Staff · Read-Only' : isStaffOutOnly ? 'OUT Staff' : (profile?.full_name || 'Gate Staff')}
                 </span>
-                <button
-                  onClick={logout}
-                  className="h-9 px-3.5 rounded-xl bg-slate-100 hover:bg-[#E34B3F]/10 hover:text-[#E34B3F] hover:border-[#E34B3F]/30 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-[#24324D] transition shadow-xs flex items-center cursor-pointer"
-                  title="Sign Out to Login Page"
-                >
-                  Logout
-                </button>
+                <ResponsiveLogoutButton onClick={logout} title="Sign Out to Login Page" />
               </div>
             )}
           </div>

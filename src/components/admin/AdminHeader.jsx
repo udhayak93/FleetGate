@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
+import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import {
   ALL_SITES,
   getSiteHeaderClass,
@@ -18,7 +19,6 @@ import {
   ShieldCheck,
   Bell,
   ExternalLink,
-  LogOut,
   AlertTriangle,
   Clock,
   CheckCircle2,
@@ -190,14 +190,12 @@ export const AdminSidebar = React.memo(({
                 </div>
               </div>
             )}
-            <button
-              type="button"
+            <ResponsiveLogoutButton
               onClick={logout}
-              className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 transition cursor-pointer shrink-0"
+              forceIconOnly={isCollapsed}
               title="Sign Out of Admin Console"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+              className="h-8 px-2.5 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 text-xs font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            />
           </div>
         </div>
       </aside>
@@ -231,18 +229,16 @@ export const AdminSidebar = React.memo(({
               {renderNavList(false)}
             </div>
 
-            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-[#24324D] flex items-center justify-between">
+            <div className="pt-4 mt-4 border-t border-slate-200 dark:border-[#24324D] flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{profile?.full_name || 'System Admin'}</div>
                 <div className="text-[10px] font-mono text-[#6555D9] dark:text-[#A599FF] truncate">{profile?.email || 'admin@fleetgate.com'}</div>
               </div>
-              <button
-                type="button"
+              <ResponsiveLogoutButton
                 onClick={logout}
-                className="px-3 py-1.5 rounded-xl bg-[#E34B3F]/10 text-[#E34B3F] text-xs font-bold"
-              >
-                Logout
-              </button>
+                title="Sign Out of Admin Console"
+                className="h-8 px-2.5 lg:px-3 rounded-xl bg-[#E34B3F]/10 hover:bg-[#E34B3F]/20 text-[#E34B3F] text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              />
             </div>
           </aside>
         </div>
@@ -363,7 +359,7 @@ export const AdminHeader = React.memo(({
               <div
                 role="group"
                 aria-label="Filter Admin Console by Location"
-                className="inline-flex items-center p-0.5 rounded-xl bg-[#F5F6FA] dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
+                className="inline-flex max-w-full overflow-x-auto scrollbar-none items-center p-0.5 rounded-xl bg-[#F5F6FA] dark:bg-[#1B2640] border border-slate-200 dark:border-[#24324D]"
               >
                 {[
                   { id: 'ALL', label: 'All Sites' },
@@ -487,7 +483,7 @@ export const AdminHeader = React.memo(({
 
             <ThemeToggle />
 
-            <div className="hidden sm:flex items-center space-x-2 pl-2 border-l border-slate-200 dark:border-[#24324D]">
+            <div className="flex items-center space-x-2 pl-2 border-l border-slate-200 dark:border-[#24324D]">
               <div className="hidden xl:block text-right">
                 <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-tight">
                   {profile?.full_name || 'System Admin'}
@@ -496,14 +492,7 @@ export const AdminHeader = React.memo(({
                   {profile?.email || 'admin@fleetgate.com'}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={logout}
-                className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-[#E34B3F] hover:bg-[#E34B3F]/10 border border-slate-200 dark:border-[#24324D] transition cursor-pointer"
-                title="Sign Out of Admin Console"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+              <ResponsiveLogoutButton onClick={logout} title="Sign Out of Admin Console" />
             </div>
           </div>
         </div>
