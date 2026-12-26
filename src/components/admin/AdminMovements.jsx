@@ -201,8 +201,8 @@ const MovementTableRow = React.memo(({
           <span className={`inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border ${getSiteInlineBadgeClass(mov.location || 'Site A')}`}>
             {mov.location || 'Site A'}
           </span>
-          {(mov.location || 'Site A') === 'Site UNIQUE' ? (
-            <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/30">
+          {(mov.location || 'Site A') === 'UNIQUE' || (mov.location || 'Site A') === 'Site UNIQUE' ? (
+            <span className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-[#f7d9c4]/65 dark:bg-[#f7d9c4]/20 text-[#7C2D12] dark:text-[#f7d9c4] border-[#e6bda1] dark:border-[#f7d9c4]/50">
               Permit-Free (UNIQUE)
             </span>
           ) : (mov.requires_permit_verification || (mov.permit_status && mov.permit_status !== 'NOT_REQUIRED')) ? (
@@ -374,7 +374,8 @@ const MovementTableRow = React.memo(({
                 </button>
               )}
 
-              {(mov.location || 'Site A') !== 'Site UNIQUE' &&
+              {(mov.location || 'Site A') !== 'UNIQUE' &&
+                (mov.location || 'Site A') !== 'Site UNIQUE' &&
                 (String(mov.permit_status || '').toUpperCase() === 'VERIFIED' || mov.permit_verified === true) && (
                 <button
                   type="button"
@@ -2146,7 +2147,7 @@ export const AdminMovements = ({
                   >
                     {siteLocations.map(loc => (
                       <option key={loc} value={loc}>
-                        {loc === 'Site UNIQUE' ? 'Site UNIQUE (Permit-Free)' : loc}
+                        {loc === 'UNIQUE' || loc === 'Site UNIQUE' ? 'UNIQUE (Permit-Free)' : loc}
                       </option>
                     ))}
                   </CustomSelect>
@@ -2166,9 +2167,9 @@ export const AdminMovements = ({
                 </div>
               </div>
               {editForm.location !== editForm.initialLocation && (
-                <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                  {editForm.location === 'Site UNIQUE'
-                    ? 'Switching to Site UNIQUE marks this record Permit-Free on the same Movement ID (preserving timestamps).'
+                <p className="text-[11px] font-semibold text-[#7C2D12] dark:text-[#f7d9c4]">
+                  {editForm.location === 'UNIQUE' || editForm.location === 'Site UNIQUE'
+                    ? 'Switching to UNIQUE marks this record Permit-Free on the same Movement ID (preserving timestamps).'
                     : `Updating site to ${editForm.location} on the same Movement ID without creating duplicate records or altering timestamps.`}
                 </p>
               )}

@@ -39,7 +39,7 @@ function isMovementActiveInside(m) {
 }
 
 const IST_OFFSET_MS = 19800000;
-export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E', 'Site UNIQUE'];
+export const SITE_LOCATIONS = ['Site A', 'Site B', 'Site C', 'Site D', 'Site E', 'UNIQUE'];
 
 export function normalizeSiteLocation(val) {
   const trimmed = String(val || '').trim();
@@ -50,7 +50,7 @@ export function normalizeSiteLocation(val) {
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
   if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
-  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'Site UNIQUE';
+  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'UNIQUE';
   return trimmed;
 }
 

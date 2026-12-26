@@ -49,7 +49,7 @@ function PermitAccessControlCard({ isPermanentAdmin, onStatusChange }) {
         onStatusChange?.(
           nextState
             ? 'Permit Verification access ENABLED for Permit Team across Sites A–E.'
-            : 'Permit Verification access DISABLED for Permit Team (Site UNIQUE remains permit-free).'
+            : 'Permit Verification access DISABLED for Permit Team (UNIQUE remains permit-free).'
         );
       } else {
         setErrorMsg(res?.error || 'Failed to update Permit Access control.');
@@ -90,8 +90,8 @@ function PermitAccessControlCard({ isPermanentAdmin, onStatusChange }) {
           </div>
           <p className="text-slate-600 dark:text-slate-300 font-medium">
             {permitAccessEnabled
-              ? 'Permit Team members can verify Site A–E pending arrivals and correct plates. Site UNIQUE always stays permit-free.'
-              : 'Permit Team verification actions are locked across Sites A–E until restored. Site UNIQUE direct OUT stays active.'}
+              ? 'Permit Team members can verify Site A–E pending arrivals and correct plates. UNIQUE always stays permit-free.'
+              : 'Permit Team verification actions are locked across Sites A–E until restored. UNIQUE direct OUT stays active.'}
           </p>
           {permitAccessMeta?.updated_by_name && (
             <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">

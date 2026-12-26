@@ -334,7 +334,7 @@ export const AdminOverview = memo(({
       else if (locNorm === 'Site C') siteCCount++;
       else if (locNorm === 'Site D') siteDCount++;
       else if (locNorm === 'Site E') siteECount++;
-      else if (locNorm === 'Site UNIQUE') siteUniqueCount++;
+      else if (locNorm === 'UNIQUE' || locNorm === 'Site UNIQUE') siteUniqueCount++;
       else siteACount++;
 
       const plate = getFastCompactPlate(m);
@@ -658,14 +658,14 @@ export const AdminOverview = memo(({
               onSelectFilter?.('ALL');
               onNavigateToMovements?.();
             }}
-            style={{ borderTop: '3px solid #D7A52E' }}
-            className={`bg-gradient-to-b from-[#D7A52E]/12 to-white dark:from-[#D7A52E]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+            style={{ borderTop: '3px solid #f7d9c4' }}
+            className={`bg-gradient-to-b from-[#f7d9c4]/45 to-white dark:from-[#f7d9c4]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
           >
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#9E720E] dark:text-[#F4CE6A]">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#7C2D12] dark:text-[#f7d9c4]">
                 W/O Unique Vehicle Count
               </span>
-              <span className="w-7 h-7 rounded-lg bg-[#D7A52E] text-white flex items-center justify-center shadow-xs shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-[#f7d9c4] text-[#431407] border border-[#e3b596] flex items-center justify-center shadow-xs shrink-0">
                 <TipperTruckIcon className="w-4 h-4" />
               </span>
             </div>
@@ -673,8 +673,8 @@ export const AdminOverview = memo(({
               <AnimatedNumber value={stats.woUniqueCount} />
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-              <span>Site UNIQUE only</span>
-              <span className="text-[#9E720E] dark:text-[#F4CE6A] font-bold font-mono">Permit-Free</span>
+              <span>UNIQUE only</span>
+              <span className="text-[#7C2D12] dark:text-[#f7d9c4] font-bold font-mono">Permit-Free</span>
             </div>
           </div>
         ) : (
@@ -764,11 +764,11 @@ export const AdminOverview = memo(({
             <span title="Site D"><span className="text-[10px] font-bold text-[#F07835] dark:text-[#FF9B62]">D:</span><AnimatedNumber value={stats.siteDCount} /></span>
             <span title="Site E"><span className="text-[10px] font-bold text-[#B44BC2] dark:text-[#DC84E8]">E:</span><AnimatedNumber value={stats.siteECount} /></span>
             {locationFilter === 'ALL' && (
-              <span title="Site UNIQUE"><span className="text-[10px] font-bold text-[#5142C4] dark:text-[#A599FF]">U:</span><AnimatedNumber value={stats.siteUniqueCount} /></span>
+              <span title="UNIQUE"><span className="text-[10px] font-bold text-[#7C2D12] dark:text-[#f7d9c4]">U:</span><AnimatedNumber value={stats.siteUniqueCount} /></span>
             )}
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
-            <span>{locationFilter === 'ALL' ? 'A–E + Site UNIQUE' : 'Sites A–E & UNIQUE'}</span>
+            <span>{locationFilter === 'ALL' ? 'A–E + UNIQUE' : 'Sites A–E & UNIQUE'}</span>
             <span className="text-[#E65372] dark:text-[#FF859E] font-bold font-mono">{stats.multiTripVehiclesCount} Multi</span>
           </div>
         </div>

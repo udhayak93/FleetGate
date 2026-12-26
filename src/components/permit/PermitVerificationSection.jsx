@@ -243,8 +243,8 @@ export const PermitVerificationSection = ({
         const updated = res.movement || {};
         const finalSite = updated.location || draftSite;
         setSaveSuccess(
-          finalSite === 'Site UNIQUE'
-            ? `Routed ${updated.plate_number || formatted} to Site UNIQUE (Permit-Free · Ready for Direct OUT)`
+          finalSite === 'UNIQUE' || finalSite === 'Site UNIQUE'
+            ? `Routed ${updated.plate_number || formatted} to UNIQUE (Permit-Free · Ready for Direct OUT)`
             : `Verified ${updated.plate_number || formatted} · ${finalSite} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`
         );
         setEditingMov(null);
@@ -412,7 +412,7 @@ export const PermitVerificationSection = ({
           <div>
             <div>Permit Verification Access Disabled by Administrator</div>
             <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300 mt-0.5">
-              Permit Team verification actions are currently paused until re-enabled by a Permanent Admin. Site UNIQUE direct OUT workflows remain unaffected.
+              Permit Team verification actions are currently paused until re-enabled by a Permanent Admin. UNIQUE direct OUT workflows remain unaffected.
             </div>
           </div>
         </div>
@@ -666,13 +666,13 @@ export const PermitVerificationSection = ({
                 >
                   {availableSites.map(siteOpt => (
                     <option key={siteOpt} value={siteOpt}>
-                      {siteOpt === 'Site UNIQUE' ? 'Site UNIQUE (Permit-Free Direct OUT)' : siteOpt}
+                      {siteOpt === 'UNIQUE' || siteOpt === 'Site UNIQUE' ? 'UNIQUE (Permit-Free Direct OUT)' : siteOpt}
                     </option>
                   ))}
                 </CustomSelect>
-                {draftSite === 'Site UNIQUE' ? (
-                  <p className="text-[11px] text-indigo-600 dark:text-indigo-300 font-semibold mt-1">
-                    Site UNIQUE is permit-free: saving assigns Site UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
+                {draftSite === 'UNIQUE' || draftSite === 'Site UNIQUE' ? (
+                  <p className="text-[11px] text-[#7C2D12] dark:text-[#f7d9c4] font-semibold mt-1">
+                    UNIQUE is permit-free: saving assigns UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
                   </p>
                 ) : draftSite !== (editingMov.location || 'Site A') ? (
                   <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
@@ -749,8 +749,8 @@ export const PermitVerificationSection = ({
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>
-                        {draftSite === 'Site UNIQUE'
-                          ? 'Route to Site UNIQUE (Permit-Free)'
+                        {draftSite === 'UNIQUE' || draftSite === 'Site UNIQUE'
+                          ? 'Route to UNIQUE (Permit-Free)'
                           : isEditingAlreadyVerified
                           ? 'Save Plate / Site / Team Update'
                           : 'Confirm & Verify'}

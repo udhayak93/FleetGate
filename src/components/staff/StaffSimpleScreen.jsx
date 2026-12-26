@@ -517,14 +517,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const isSiteCView = effectiveLocationFilter === 'Site C';
   const isSiteDView = effectiveLocationFilter === 'Site D';
   const isSiteEView = effectiveLocationFilter === 'Site E';
-  const isSiteUniqueView = effectiveLocationFilter === 'Site UNIQUE';
+  const isSiteUniqueView = effectiveLocationFilter === 'UNIQUE' || effectiveLocationFilter === 'Site UNIQUE';
   const isAllSitesView = effectiveLocationFilter === 'ALL';
   const isSiteAEntry = activeLocation === 'Site A';
   const isSiteBEntry = activeLocation === 'Site B';
   const isSiteCEntry = activeLocation === 'Site C';
   const isSiteDEntry = activeLocation === 'Site D';
   const isSiteEEntry = activeLocation === 'Site E';
-  const isSiteUniqueEntry = activeLocation === 'Site UNIQUE';
+  const isSiteUniqueEntry = activeLocation === 'UNIQUE' || activeLocation === 'Site UNIQUE';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   // Pure in-memory location scoping (Site A, Site B, All Sites, or any authorized site): 0 extra network/DB queries
@@ -1702,10 +1702,10 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 : isSiteEView
                 ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
                 : isSiteUniqueView
-                ? 'from-[#4F46E5] to-[#6366F1] border-[#4F46E5]/40 shadow-[#4F46E5]/25'
+                ? 'from-[#f7d9c4] to-[#eab896] border-[#f7d9c4] shadow-[#f7d9c4]/30'
                 : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
-              <TipperTruckIcon className="w-5 h-5 text-white" />
+              <TipperTruckIcon className={`w-5 h-5 ${isSiteUniqueView ? 'text-[#431407]' : 'text-white'}`} />
             </div>
             <div>
               <div className="flex items-center space-x-2">
@@ -1722,7 +1722,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : isSiteUniqueView
-                      ? 'text-[#4F46E5] dark:text-[#818CF8]'
+                      ? 'text-[#9A5B32] dark:text-[#f7d9c4]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
@@ -2007,7 +2007,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
             : isSiteEEntry
             ? 'border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
             : isSiteUniqueEntry
-            ? 'border-2 border-[#4F46E5]/50 dark:border-[#6366F1]/45'
+            ? 'border-2 border-[#f7d9c4] dark:border-[#f7d9c4]/65'
             : 'border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
@@ -2022,7 +2022,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
               : isSiteEEntry
               ? 'from-[#D97706] via-[#F59E0B] to-[#F07835]'
               : isSiteUniqueEntry
-              ? 'from-[#4F46E5] via-[#6366F1] to-[#12A89A]'
+              ? 'from-[#f7d9c4] via-[#eab896] to-[#d99b72]'
               : 'from-[#F07835] via-[#6555D9] to-[#3478E5]'
           }`} />
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

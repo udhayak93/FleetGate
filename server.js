@@ -444,7 +444,7 @@ function normalizeLocation(val) {
   if (raw === 'SITEC' || raw === 'LOCATIONC' || raw === 'LOCC' || raw === '3') return 'Site C';
   if (raw === 'SITED' || raw === 'LOCATIOND' || raw === 'LOCD' || raw === '4') return 'Site D';
   if (raw === 'SITEE' || raw === 'LOCATIONE' || raw === 'LOCE' || raw === '5') return 'Site E';
-  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'Site UNIQUE';
+  if (raw === 'SITEUNIQUE' || raw === 'UNIQUE' || raw === 'LOCATIONUNIQUE' || raw === 'LOCUNIQUE') return 'UNIQUE';
   return trimmed;
 }
 
@@ -452,6 +452,9 @@ function buildLocationFilter(loc) {
   const normalized = normalizeLocation(loc);
   if (normalized === 'Site A') {
     return { $or: [{ location: 'Site A' }, { location: { $exists: false } }, { location: null }, { location: '' }] };
+  }
+  if (normalized === 'UNIQUE') {
+    return { $or: [{ location: 'UNIQUE' }, { location: 'Site UNIQUE' }] };
   }
   return { location: normalized };
 }

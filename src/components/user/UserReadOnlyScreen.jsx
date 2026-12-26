@@ -120,7 +120,7 @@ export const UserReadOnlyScreen = () => {
   const isSiteCView = effectiveLocationFilter === 'Site C';
   const isSiteDView = effectiveLocationFilter === 'Site D';
   const isSiteEView = effectiveLocationFilter === 'Site E';
-  const isSiteUniqueView = effectiveLocationFilter === 'Site UNIQUE';
+  const isSiteUniqueView = effectiveLocationFilter === 'UNIQUE' || effectiveLocationFilter === 'Site UNIQUE';
   const allowedSitesSet = useMemo(() => new Set(allowedSites), [allowedSites]);
 
   const siteMovements = useMemo(() => {
@@ -436,9 +436,15 @@ export const UserReadOnlyScreen = () => {
                 ? 'from-[#B44BC2] to-[#E11D48] border-[#B44BC2]/40 shadow-[#B44BC2]/25'
                 : isSiteCView
                 ? 'from-[#059669] to-[#0D9488] border-[#059669]/40 shadow-[#059669]/25'
+                : isSiteDView
+                ? 'from-[#0891B2] to-[#06B6D4] border-[#0891B2]/40 shadow-[#0891B2]/25'
+                : isSiteEView
+                ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
+                : isSiteUniqueView
+                ? 'from-[#f7d9c4] to-[#eab896] border-[#f7d9c4] shadow-[#f7d9c4]/30'
                 : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
-              <TipperTruckIcon className="w-5 h-5 text-white" />
+              <TipperTruckIcon className={`w-5 h-5 ${isSiteUniqueView ? 'text-[#431407]' : 'text-white'}`} />
             </div>
             <div>
               <div className="flex items-center space-x-2">
@@ -455,7 +461,7 @@ export const UserReadOnlyScreen = () => {
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : isSiteUniqueView
-                      ? 'text-[#4F46E5] dark:text-[#818CF8]'
+                      ? 'text-[#9A5B32] dark:text-[#f7d9c4]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
