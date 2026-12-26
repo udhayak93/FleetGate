@@ -15,7 +15,7 @@ export function getSiteHeaderClass(siteOrAll) {
   if (siteOrAll === 'Site C') return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#059669]/60 dark:border-[#10B981]/50';
   if (siteOrAll === 'Site D') return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#0891B2]/60 dark:border-[#22D3EE]/50';
   if (siteOrAll === 'Site E') return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#D97706]/60 dark:border-[#F59E0B]/50';
-  if (isUniqueSiteName(siteOrAll)) return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#f7d9c4] dark:border-[#f7d9c4]/85';
+  if (isUniqueSiteName(siteOrAll)) return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#6F4E37]/75 dark:border-[#9B7256]/70';
   return 'bg-[#EAECEF]/72 dark:bg-[#1C1F26]/68 backdrop-blur-md border-b-2 border-[#AB274F]/60 dark:border-[#AB274F]/55';
 }
 
@@ -25,7 +25,7 @@ export function getSitePillActiveClass(siteOrAll) {
   if (siteOrAll === 'Site C') return 'bg-[#059669] text-white shadow-xs';
   if (siteOrAll === 'Site D') return 'bg-[#0891B2] text-white shadow-xs';
   if (siteOrAll === 'Site E') return 'bg-[#D97706] text-white shadow-xs';
-  if (isUniqueSiteName(siteOrAll)) return 'bg-[#f7d9c4] text-[#431407] border border-[#e3b596] shadow-xs';
+  if (isUniqueSiteName(siteOrAll)) return 'bg-[#6F4E37] text-white shadow-xs';
   return 'bg-[#AB274F] text-white shadow-xs';
 }
 
@@ -35,7 +35,7 @@ export function getSiteHeaderBadgeClass(siteOrAll) {
   if (siteOrAll === 'Site C') return 'bg-[#059669] border-[#047857]';
   if (siteOrAll === 'Site D') return 'bg-[#0891B2] border-[#0E7490]';
   if (siteOrAll === 'Site E') return 'bg-[#D97706] border-[#B45309]';
-  if (isUniqueSiteName(siteOrAll)) return 'bg-[#f7d9c4] !text-[#431407] border-[#e3b596]';
+  if (isUniqueSiteName(siteOrAll)) return 'bg-[#6F4E37] border-[#563B29]';
   return 'bg-[#AB274F] border-[#8A1C3E]';
 }
 
@@ -44,7 +44,7 @@ export function getSiteInlineBadgeClass(siteName) {
   if (siteName === 'Site C') return 'bg-[#059669]/12 text-[#047857] dark:text-[#34D399] border-[#059669]/30';
   if (siteName === 'Site D') return 'bg-[#0891B2]/12 text-[#0E7490] dark:text-[#22D3EE] border-[#0891B2]/30';
   if (siteName === 'Site E') return 'bg-[#D97706]/12 text-[#B45309] dark:text-[#FBBF24] border-[#D97706]/30';
-  if (isUniqueSiteName(siteName)) return 'bg-[#f7d9c4]/65 dark:bg-[#f7d9c4]/20 text-[#7C2D12] dark:text-[#f7d9c4] border-[#e6bda1] dark:border-[#f7d9c4]/50';
+  if (isUniqueSiteName(siteName)) return 'bg-[#6F4E37]/15 dark:bg-[#6F4E37]/30 text-[#6F4E37] dark:text-[#DEC2AC] border-[#6F4E37]/35 dark:border-[#9B7256]/55';
   return 'bg-[#2563EB]/12 text-[#1D4ED8] dark:text-[#60A5FA] border-[#2563EB]/30';
 }
 
@@ -54,7 +54,7 @@ export function getSiteTableHeaderGradient(siteOrAll) {
   if (siteOrAll === 'Site C') return 'from-[#047857] to-[#0D9488]';
   if (siteOrAll === 'Site D') return 'from-[#0E7490] to-[#0891B2]';
   if (siteOrAll === 'Site E') return 'from-[#B45309] to-[#D97706]';
-  if (isUniqueSiteName(siteOrAll)) return 'from-[#f7d9c4] to-[#efc5a8] !text-[#431407]';
+  if (isUniqueSiteName(siteOrAll)) return 'from-[#563B29] to-[#6F4E37]';
   return 'from-[#8A1C3E] to-[#AB274F]';
 }
 

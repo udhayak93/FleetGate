@@ -1702,10 +1702,10 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 : isSiteEView
                 ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
                 : isSiteUniqueView
-                ? 'from-[#f7d9c4] to-[#eab896] border-[#f7d9c4] shadow-[#f7d9c4]/30'
+                ? 'from-[#563B29] to-[#6F4E37] border-[#6F4E37]/50 shadow-[#6F4E37]/25'
                 : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
-              <TipperTruckIcon className={`w-5 h-5 ${isSiteUniqueView ? 'text-[#431407]' : 'text-white'}`} />
+              <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
@@ -1722,7 +1722,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : isSiteUniqueView
-                      ? 'text-[#9A5B32] dark:text-[#f7d9c4]'
+                      ? 'text-[#6F4E37] dark:text-[#DEC2AC]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>
@@ -2019,7 +2019,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
             : isSiteEEntry
             ? 'border-2 border-[#D97706]/50 dark:border-[#F59E0B]/45'
             : isSiteUniqueEntry
-            ? 'border-2 border-[#f7d9c4] dark:border-[#f7d9c4]/65'
+            ? 'border-2 border-[#6F4E37]/55 dark:border-[#9B7256]/50'
             : 'border border-slate-200/90 dark:border-[#24324D]'
         }`}>
           <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${
@@ -2034,7 +2034,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
               : isSiteEEntry
               ? 'from-[#D97706] via-[#F59E0B] to-[#F07835]'
               : isSiteUniqueEntry
-              ? 'from-[#f7d9c4] via-[#eab896] to-[#d99b72]'
+              ? 'from-[#563B29] via-[#6F4E37] to-[#8C6447]'
               : 'from-[#F07835] via-[#6555D9] to-[#3478E5]'
           }`} />
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

@@ -658,14 +658,14 @@ export const AdminOverview = memo(({
               onSelectFilter?.('ALL');
               onNavigateToMovements?.();
             }}
-            style={{ borderTop: '3px solid #f7d9c4' }}
-            className={`bg-gradient-to-b from-[#f7d9c4]/45 to-white dark:from-[#f7d9c4]/15 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
+            style={{ borderTop: '3px solid #6F4E37' }}
+            className={`bg-gradient-to-b from-[#6F4E37]/12 to-white dark:from-[#6F4E37]/22 dark:to-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-2xl p-4 shadow-xs transition kpi-card-hover ${onSelectFilter ? 'cursor-pointer hover:scale-[1.01]' : ''}`}
           >
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] font-black uppercase tracking-wider text-[#7C2D12] dark:text-[#f7d9c4]">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#6F4E37] dark:text-[#DEC2AC]">
                 W/O Unique Vehicle Count
               </span>
-              <span className="w-7 h-7 rounded-lg bg-[#f7d9c4] text-[#431407] border border-[#e3b596] flex items-center justify-center shadow-xs shrink-0">
+              <span className="w-7 h-7 rounded-lg bg-[#6F4E37] text-white flex items-center justify-center shadow-xs shrink-0">
                 <TipperTruckIcon className="w-4 h-4" />
               </span>
             </div>
@@ -674,7 +674,7 @@ export const AdminOverview = memo(({
             </div>
             <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">
               <span>UNIQUE only</span>
-              <span className="text-[#7C2D12] dark:text-[#f7d9c4] font-bold font-mono">Permit-Free</span>
+              <span className="text-[#6F4E37] dark:text-[#DEC2AC] font-bold font-mono">Permit-Free</span>
             </div>
           </div>
         ) : (
@@ -764,7 +764,7 @@ export const AdminOverview = memo(({
             <span title="Site D"><span className="text-[10px] font-bold text-[#F07835] dark:text-[#FF9B62]">D:</span><AnimatedNumber value={stats.siteDCount} /></span>
             <span title="Site E"><span className="text-[10px] font-bold text-[#B44BC2] dark:text-[#DC84E8]">E:</span><AnimatedNumber value={stats.siteECount} /></span>
             {locationFilter === 'ALL' && (
-              <span title="UNIQUE"><span className="text-[10px] font-bold text-[#7C2D12] dark:text-[#f7d9c4]">U:</span><AnimatedNumber value={stats.siteUniqueCount} /></span>
+              <span title="UNIQUE"><span className="text-[10px] font-bold text-[#6F4E37] dark:text-[#DEC2AC]">U:</span><AnimatedNumber value={stats.siteUniqueCount} /></span>
             )}
           </div>
           <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between">

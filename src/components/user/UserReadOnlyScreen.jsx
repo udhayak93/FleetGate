@@ -450,10 +450,10 @@ export const UserReadOnlyScreen = () => {
                 : isSiteEView
                 ? 'from-[#D97706] to-[#F59E0B] border-[#D97706]/40 shadow-[#D97706]/25'
                 : isSiteUniqueView
-                ? 'from-[#f7d9c4] to-[#eab896] border-[#f7d9c4] shadow-[#f7d9c4]/30'
+                ? 'from-[#563B29] to-[#6F4E37] border-[#6F4E37]/50 shadow-[#6F4E37]/25'
                 : 'from-[#AB274F] to-[#D6336C] border-[#AB274F]/40 shadow-[#AB274F]/25'
             }`}>
-              <TipperTruckIcon className={`w-5 h-5 ${isSiteUniqueView ? 'text-[#431407]' : 'text-white'}`} />
+              <TipperTruckIcon className="w-5 h-5 text-white" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
@@ -470,7 +470,7 @@ export const UserReadOnlyScreen = () => {
                       : isSiteEView
                       ? 'text-[#D97706] dark:text-[#FBBF24]'
                       : isSiteUniqueView
-                      ? 'text-[#9A5B32] dark:text-[#f7d9c4]'
+                      ? 'text-[#6F4E37] dark:text-[#DEC2AC]'
                       : 'text-[#AB274F] dark:text-[#FF7AA2]'
                   }>GATE</span>
                 </h1>

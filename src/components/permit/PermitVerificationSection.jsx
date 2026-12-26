@@ -671,7 +671,7 @@ export const PermitVerificationSection = ({
                   ))}
                 </CustomSelect>
                 {draftSite === 'UNIQUE' || draftSite === 'Site UNIQUE' ? (
-                  <p className="text-[11px] text-[#7C2D12] dark:text-[#f7d9c4] font-semibold mt-1">
+                  <p className="text-[11px] text-[#6F4E37] dark:text-[#DEC2AC] font-semibold mt-1">
                     UNIQUE is permit-free: saving assigns UNIQUE on this same Movement ID and moves directly to Vehicle OUT.
                   </p>
                 ) : draftSite !== (editingMov.location || 'Site A') ? (
