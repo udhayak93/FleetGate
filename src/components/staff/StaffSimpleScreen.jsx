@@ -7,6 +7,7 @@ import {
   formatStrictLorryNumber, 
   isValidLorryNumber,
   normalizeVehicleTyping,
+  normalizeStrictPlateTyping,
   applyCursorSafePlateInput,
   getTripLabel, 
   getTripBadgeStyle,
@@ -809,12 +810,13 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       setStaffEditPlate(normalizedVal);
     };
 
+    const strictEditTransform = (inputText) => normalizeStrictPlateTyping(inputText, { defaultState: staffEditState });
     if (typeof eventOrVal === 'string') {
-      applyNormalized(normalizeVehicleTyping(val));
+      applyNormalized(strictEditTransform(val));
       return;
     }
 
-    applyCursorSafePlateInput(eventOrVal, applyNormalized, normalizeVehicleTyping);
+    applyCursorSafePlateInput(eventOrVal, applyNormalized, strictEditTransform);
   }, [staffEditState, activeStates]);
 
   const staffEditFormattedPlate = useMemo(
@@ -1188,12 +1190,26 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       setLorryNumber(normalizedVal);
     };
 
+    const matchCheck = findMatchingVehicleByLastDigits(val, knownVehicles, selectedState, {
+      minVisits: 1,
+      dismissedPlates: removedSuggestions
+    });
+    const allow4DigitQuery = Boolean(
+      matchCheck.is4DigitQuery ||
+      (matchCheck.isPartialQuery && Array.isArray(matchCheck.matches) && matchCheck.matches.length > 0)
+    );
+    const strictInTransform = (inputText) =>
+      normalizeStrictPlateTyping(inputText, {
+        defaultState: selectedState,
+        allow4DigitQuery
+      });
+
     if (typeof eventOrVal === 'string') {
-      applyNormalized(normalizeVehicleTyping(val));
+      applyNormalized(strictInTransform(val));
       return;
     }
 
-    applyCursorSafePlateInput(eventOrVal, applyNormalized, normalizeVehicleTyping);
+    applyCursorSafePlateInput(eventOrVal, applyNormalized, strictInTransform);
   };
 
   // Available recent dates from live operational movements (for empty-state date navigation)
@@ -1221,8 +1237,8 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     setSelectedRecordsDate(getISTDateString(cur));
   };
 
-  // Check strict format: TN + 2 digits + 1-2 letters + 4 digits
-  const isValidPlate = isValidLorryNumber(lorryNumber);
+  // Check strict format: [Active State] + 2 digits + 1-2 letters + 4 digits
+  const isValidPlate = isValidLorryNumber(lorryNumber, activeStateCodes);
   const compactLorryNumber = (lorryNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
   // Verify against live database records before displaying duplicate warning (global across all sites for current IST operational day)
@@ -1588,7 +1604,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     setLastSavedOutTime(null);
 
     const normPlate = formatStrictLorryNumber(lorryNumber, selectedState);
-    if (!isValidLorryNumber(normPlate)) {
+    if (!isValidLorryNumber(normPlate, activeStateCodes)) {
       setErrorMsg(`Strict format required: ${selectedState} [2 Digits] [1-2 Letters] [4 Digits] (e.g. ${selectedState} 20 BV 4231).`);
       return;
     }

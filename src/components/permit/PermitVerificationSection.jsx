@@ -9,6 +9,7 @@ import {
   formatLorryNumber,
   isValidLorryNumber,
   normalizeVehicleTyping,
+  normalizeStrictPlateTyping,
   applyCursorSafePlateInput,
   getTripBadgeStyle,
   getTripLabel
@@ -633,7 +634,7 @@ export const PermitVerificationSection = ({
                   <input
                     type="text"
                     value={draftPlate}
-                    onChange={(e) => applyCursorSafePlateInput(e, setDraftPlate, normalizeVehicleTyping)}
+                    onChange={(e) => applyCursorSafePlateInput(e, setDraftPlate, normalizeStrictPlateTyping)}
                     onBlur={() => {
                       const clean = formatLorryNumber(draftPlate);
                       if (clean) setDraftPlate(clean);

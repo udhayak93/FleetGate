@@ -708,6 +708,99 @@ export function normalizeVehicleTyping(rawValue) {
 }
 
 /**
+ * Cursor-safe strict plate live formatter enforcing:
+ * [2 Letters State] [2 Digits RTO] [1-2 Letters Series] [4 Digits Number]
+ * - Automatically inserts spaces at letter/digit slot transitions (e.g. TN20BV4231 -> TN 20 BV 4231).
+ * - Prevents invalid characters or overflow in any slot while typing forward.
+ * - Preserves existing middle/trailing segments when deleting or inserting characters in the middle.
+ * - Optionally preserves 1..4 digit partial/last-4 queries when allow4DigitQuery is true.
+ */
+export function normalizeStrictPlateTyping(rawValue, options = {}) {
+  if (!rawValue) return '';
+  const defaultState = String(options?.defaultState || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2);
+  const allow4DigitQuery = Boolean(options?.allow4DigitQuery);
+  const rawStr = String(rawValue).toUpperCase().replace(/-/g, ' ');
+  const hasTrailingSpace = /\s$/.test(rawStr);
+  const cleaned = rawStr.replace(/[^A-Z0-9\s]/g, '');
+  const spaceGroups = cleaned.trim().split(/\s+/).filter(Boolean);
+  if (spaceGroups.length === 0) return '';
+
+  if (allow4DigitQuery && spaceGroups.length === 1 && /^\d{1,4}$/.test(spaceGroups[0])) {
+    return spaceGroups[0];
+  }
+
+  const tokens = [];
+  for (let g = 0; g < spaceGroups.length; g++) {
+    const chunks = spaceGroups[g].match(/[A-Z]+|\d+/g);
+    if (chunks) {
+      for (let c = 0; c < chunks.length; c++) tokens.push(chunks[c]);
+    }
+  }
+  if (tokens.length === 0) return '';
+
+  let idx = 0;
+  let state = '';
+  let rto = '';
+  let series = '';
+  let number = '';
+
+  if (/^[A-Z]+$/.test(tokens[0])) {
+    state = tokens[0].slice(0, 2);
+    const leftover = tokens[0].slice(2);
+    idx = 1;
+    if (leftover && tokens.slice(1).length > 0) {
+      tokens.splice(1, 0, leftover);
+    }
+  } else {
+    state = defaultState;
+  }
+
+  const restTokens = tokens.slice(idx);
+  if (allow4DigitQuery && restTokens.length === 1 && /^\d{1,4}$/.test(restTokens[0])) {
+    return state ? `${state} ${restTokens[0]}` : restTokens[0];
+  }
+
+  const hasTrailingDigitAfterLetters =
+    restTokens.length >= 2 &&
+    restTokens.some((t, pos) => pos > 0 && /^\d+$/.test(t));
+
+  if (idx < tokens.length) {
+    if (/^\d+$/.test(tokens[idx])) {
+      if (spaceGroups.length >= 3 && /^\d{1,2}$/.test(tokens[idx]) && idx + 1 < tokens.length && /^\d{1,4}$/.test(tokens[idx + 1])) {
+        rto = tokens[idx];
+        number = tokens[idx + 1].slice(0, 4);
+        const midOut = [state, rto, number].filter(Boolean).join(' ');
+        return hasTrailingSpace && !number ? `${midOut} ` : midOut;
+      }
+      rto = tokens[idx].slice(0, 2);
+      idx++;
+    } else if (/^[A-Z]+$/.test(tokens[idx]) && hasTrailingDigitAfterLetters) {
+      rto = '';
+    } else {
+      return state ? (spaceGroups.length > 1 || hasTrailingSpace ? `${state} ` : state) : '';
+    }
+  }
+
+  if (idx < tokens.length) {
+    if (/^[A-Z]+$/.test(tokens[idx])) {
+      series = tokens[idx].slice(0, 2);
+      idx++;
+    } else if (/^\d+$/.test(tokens[idx]) && spaceGroups.length >= 3) {
+      number = tokens[idx].slice(0, 4);
+      idx++;
+    }
+  }
+
+  if (idx < tokens.length && /^\d+$/.test(tokens[idx])) {
+    number = tokens[idx].slice(0, 4);
+  }
+
+  const out = [state, rto, series, number].filter(Boolean).join(' ');
+  const shouldKeepSpace = hasTrailingSpace && out.length > 0 && !number;
+  return shouldKeepSpace ? `${out} ` : out;
+}
+
+/**
  * React-controlled cursor-preserving input handler for vehicle plate inputs.
  * Prevents React caret jumps to the end when inserting, backspacing, deleting,
  * selecting/replacing, or pasting anywhere inside the plate string.

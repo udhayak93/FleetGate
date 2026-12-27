@@ -6,6 +6,7 @@ import {
   formatStrictLorryNumber,
   isValidLorryNumber,
   normalizeVehicleTyping,
+  normalizeStrictPlateTyping,
   applyCursorSafePlateInput
 } from '../../utils/vehicleFormatter';
 import { logAuditEvent } from '../../utils/auditLogger';
@@ -2119,7 +2120,7 @@ export const AdminMovements = ({
                   onChange={(e) =>
                     applyCursorSafePlateInput(e, (val) =>
                       setManualInForm(prev => ({ ...prev, plateNumber: val }))
-                    )
+                    , normalizeStrictPlateTyping)
                   }
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                   required
@@ -2245,7 +2246,7 @@ export const AdminMovements = ({
                   onChange={(e) =>
                     applyCursorSafePlateInput(e, (val) =>
                       setEditForm(prev => ({ ...prev, plateNumber: val }))
-                    )
+                    , normalizeStrictPlateTyping)
                   }
                   className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm"
                   required
