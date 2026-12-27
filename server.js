@@ -1836,15 +1836,19 @@ async function handleAPI(req, res) {
     return json(res, 200, { success: true, logs });
   }
 
-  // ── Recently Deleted: List Latest 10 Records (Permanent Admin only)
+  // ── Recently Deleted: List Deleted Archive (Permanent Admin only, optional IST entryDate/deletedDate filters)
   if (path_ === '/api/movements/deleted' && method === 'GET') {
     if (!requirePermanentAdmin()) return;
     const limitParam = url.searchParams.get('limit') || '10';
     const locParam = url.searchParams.get('location') || null;
+    const entryDateParam = url.searchParams.get('entryDate') || null;
+    const deletedDateParam = url.searchParams.get('deletedDate') || null;
     const deletedMovements = await listRecentlyDeleted({
       db,
       limit: limitParam,
       location: locParam,
+      entryDate: entryDateParam,
+      deletedDate: deletedDateParam,
       normalizeLocation
     });
     return json(res, 200, { success: true, deletedMovements });

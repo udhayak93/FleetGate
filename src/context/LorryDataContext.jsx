@@ -2394,16 +2394,19 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
-  // Admin-only: Fetch latest 10 recently deleted movement records
-  const fetchDeletedMovements = useCallback(async (locationFilter = 'ALL') => {
+  // Admin-only: Fetch recently deleted movement records (supports optional date filter & higher limit)
+  const fetchDeletedMovements = useCallback(async (locationFilter = 'ALL', options = {}) => {
     if (!profile || profile.role !== 'admin') {
       setDeletedMovements([]);
       return { success: false, error: 'Access Denied: Administrator privileges required.' };
     }
     setIsLoadingDeleted(true);
     try {
+      const limitVal = Math.min(Math.max(parseInt(options?.limit, 10) || 50, 1), 200);
       const locQuery = locationFilter && locationFilter !== 'ALL' ? `&location=${encodeURIComponent(locationFilter)}` : '';
-      const res = await apiFetch(`/api/movements/deleted?limit=10${locQuery}`);
+      const entryDateQuery = options?.entryDate ? `&entryDate=${encodeURIComponent(options.entryDate)}` : '';
+      const deletedDateQuery = options?.deletedDate ? `&deletedDate=${encodeURIComponent(options.deletedDate)}` : '';
+      const res = await apiFetch(`/api/movements/deleted?limit=${limitVal}${locQuery}${entryDateQuery}${deletedDateQuery}`);
       const result = await res.json().catch(() => ({}));
       if (res.ok && result.success && Array.isArray(result.deletedMovements)) {
         setDeletedMovements(result.deletedMovements);

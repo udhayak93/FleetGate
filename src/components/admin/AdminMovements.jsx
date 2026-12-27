@@ -587,6 +587,7 @@ export const AdminMovements = ({
   const moveUniqueLockRef = useRef(false);
 
   const [isRecentlyDeletedOpen, setIsRecentlyDeletedOpen] = useState(false);
+  const [deletedEntryDateFilter, setDeletedEntryDateFilter] = useState('');
   const [restoringDeletedRecord, setRestoringDeletedRecord] = useState(null);
   const [isRestoringDeleted, setIsRestoringDeleted] = useState(false);
   const [restoreDeletedError, setRestoreDeletedError] = useState(null);
@@ -985,9 +986,12 @@ export const AdminMovements = ({
 
   useEffect(() => {
     if (isRecentlyDeletedOpen && fetchDeletedMovements) {
-      fetchDeletedMovements(activeLocationFilter);
+      fetchDeletedMovements(activeLocationFilter, {
+        limit: deletedEntryDateFilter ? 200 : 50,
+        entryDate: deletedEntryDateFilter || undefined
+      });
     }
-  }, [isRecentlyDeletedOpen, activeLocationFilter, fetchDeletedMovements]);
+  }, [isRecentlyDeletedOpen, activeLocationFilter, deletedEntryDateFilter, fetchDeletedMovements]);
 
   const handleConfirmRestoreDeleted = async () => {
     const recId = restoringDeletedRecord?.original_id || restoringDeletedRecord?.id;
@@ -1957,19 +1961,44 @@ export const AdminMovements = ({
             <div>
               <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center space-x-2">
                 <History className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Recently Deleted Records (Latest 10)</span>
+                <span>Recently Deleted Records</span>
                 <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
-                  {deletedMovements.length} / 10
+                  {deletedMovements.length}
                 </span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 Recover accidentally deleted records with original identity, timestamps, site, duty team, and remarks preserved. Does not affect historical archives.
               </p>
             </div>
-            <div className="flex items-center space-x-2 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <div className="flex items-center bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1 text-xs">
+                <Calendar className="w-3.5 h-3.5 text-indigo-500 mr-1.5 shrink-0" />
+                <input
+                  type="date"
+                  value={deletedEntryDateFilter}
+                  onChange={(e) => setDeletedEntryDateFilter(e.target.value)}
+                  className="bg-transparent font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                  title="Filter deleted records by original Entry Date (IST)"
+                />
+                {deletedEntryDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setDeletedEntryDateFilter('')}
+                    className="ml-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    title="Clear Entry Date filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() => fetchDeletedMovements?.(activeLocationFilter)}
+                onClick={() =>
+                  fetchDeletedMovements?.(activeLocationFilter, {
+                    limit: deletedEntryDateFilter ? 200 : 50,
+                    entryDate: deletedEntryDateFilter || undefined
+                  })
+                }
                 disabled={isLoadingDeleted}
                 className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition cursor-pointer inline-flex items-center space-x-1"
               >
@@ -2017,7 +2046,7 @@ export const AdminMovements = ({
                     </td>
                   </tr>
                 ) : (
-                  deletedMovements.slice(0, 10).map((rec, idx) => (
+                  deletedMovements.map((rec, idx) => (
                     <tr key={rec.original_id || rec.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
                       <td className="py-3 px-2.5 text-center font-mono font-bold text-slate-500 dark:text-slate-400">
                         {idx + 1}
