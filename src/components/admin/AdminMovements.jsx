@@ -39,7 +39,8 @@ import {
   MapPin,
   Printer,
   Check,
-  Loader2
+  Loader2,
+  ArrowRightLeft
 } from 'lucide-react';
 
 const IST_OFFSET_MS = 19800000;
@@ -142,6 +143,7 @@ const MovementTableRow = React.memo(({
   onQuickCheckout,
   onRequestRevertOut,
   onRequestRevokePermit,
+  onRequestMoveToUnique,
   onOpenGatePass,
   onStartEditMovement,
   onRequestDelete,
@@ -163,6 +165,19 @@ const MovementTableRow = React.memo(({
       isLongStay = true;
     }
   }
+
+  const rowSiteNorm = mov.location || 'Site A';
+  const rowPermitStatusUpper = String(mov.permit_status || '').toUpperCase();
+  const isRowUniqueSite = rowSiteNorm === 'UNIQUE' || rowSiteNorm === 'Site UNIQUE';
+  const isRowPermitPending = Boolean(
+    !isRowUniqueSite &&
+    mov.requires_permit_verification !== false &&
+    rowPermitStatusUpper !== 'NOT_REQUIRED' &&
+    rowPermitStatusUpper !== 'SKIPPED' &&
+    rowPermitStatusUpper !== 'VERIFIED' &&
+    mov.permit_verified !== true &&
+    (Boolean(mov.requires_permit_verification) || rowPermitStatusUpper === 'PENDING')
+  );
 
   let canonicalTeam = mov.team_name || mov.team || 'Team 1';
   if (canonicalTeam.includes(':')) {
@@ -343,6 +358,18 @@ const MovementTableRow = React.memo(({
 
       <td className="py-3.5 px-4 text-right whitespace-nowrap">
         <div className="flex items-center justify-end space-x-1.5">
+          {isRowPermitPending && (
+            <button
+              type="button"
+              onClick={() => onRequestMoveToUnique?.(mov)}
+              className="px-2 py-1 rounded-lg bg-[#6F4E37]/12 hover:bg-[#6F4E37]/22 text-[#6F4E37] dark:text-[#DEC2AC] border border-[#6F4E37]/35 dark:border-[#9B7256]/55 text-[11px] font-black transition cursor-pointer shadow-2xs inline-flex items-center space-x-1"
+              title="Move Permit-Pending vehicle from this site to UNIQUE (Priority Authorization)"
+            >
+              <ArrowRightLeft className="w-3 h-3" />
+              <span>Move to UNIQUE</span>
+            </button>
+          )}
+
           {!isDeleteOnlyTempAdmin && (
             <>
               {isInside ? (
@@ -536,6 +563,12 @@ export const AdminMovements = ({
   const [revokePermitError, setRevokePermitError] = useState(null);
   const revokePermitLockRef = useRef(false);
 
+  const [movingToUniqueMovement, setMovingToUniqueMovement] = useState(null);
+  const [moveUniqueReason, setMoveUniqueReason] = useState('');
+  const [isMovingToUnique, setIsMovingToUnique] = useState(false);
+  const [moveUniqueError, setMoveUniqueError] = useState(null);
+  const moveUniqueLockRef = useRef(false);
+
   const [isRecentlyDeletedOpen, setIsRecentlyDeletedOpen] = useState(false);
   const [restoringDeletedRecord, setRestoringDeletedRecord] = useState(null);
   const [isRestoringDeleted, setIsRestoringDeleted] = useState(false);
@@ -562,7 +595,7 @@ export const AdminMovements = ({
   const [savingTeamRowId, setSavingTeamRowId] = useState(null);
 
   // Reactive IST Date String & configured site list
-  const { todayIST, siteLocations = ALL_SITES, getMovementTripNumber, revokePermitVerification } = useLorryData();
+  const { todayIST, siteLocations = ALL_SITES, getMovementTripNumber, revokePermitVerification, movePermitPendingToUnique } = useLorryData();
 
   const movementByIdMap = useMemo(() => {
     return new Map(movements.map(m => [m.id, m]));
@@ -821,6 +854,12 @@ export const AdminMovements = ({
     setRevokingPermitMovement(mov);
   }, []);
 
+  const handleRequestMoveToUnique = useCallback((mov) => {
+    setMoveUniqueError(null);
+    setMoveUniqueReason('');
+    setMovingToUniqueMovement(mov);
+  }, []);
+
   const handleConfirmRevertOut = async () => {
     if (!revertingMovement || revertLockRef.current || !revertMovementOut) return;
     revertLockRef.current = true;
@@ -874,6 +913,41 @@ export const AdminMovements = ({
     } finally {
       setIsRevokingPermit(false);
       revokePermitLockRef.current = false;
+    }
+  };
+
+  const handleConfirmMoveToUnique = async () => {
+    if (!movingToUniqueMovement || moveUniqueLockRef.current || !movePermitPendingToUnique) return;
+    if (!moveUniqueReason.trim()) {
+      setMoveUniqueError('Please enter a mandatory reason before moving this vehicle to UNIQUE.');
+      return;
+    }
+    moveUniqueLockRef.current = true;
+    setIsMovingToUnique(true);
+    setMoveUniqueError(null);
+
+    try {
+      const origSite = movingToUniqueMovement.location || 'Site A';
+      const actorLabel = isDeleteOnlyTempAdmin ? 'Temp Admin' : 'Admin';
+      const res = await movePermitPendingToUnique(movingToUniqueMovement.id, moveUniqueReason.trim());
+      if (res?.success) {
+        logAuditEvent({
+          action: 'MOVED_PERMIT_PENDING_TO_UNIQUE',
+          target: movingToUniqueMovement.plate_number,
+          details: `${actorLabel} moved Permit-Pending vehicle #${movingToUniqueMovement.id} from ${origSite} to UNIQUE. Reason: ${moveUniqueReason.trim()}`,
+          severity: 'warning'
+        });
+        setDeleteSuccessMsg(
+          `Moved ${movingToUniqueMovement.plate_number} from ${origSite} to UNIQUE (Priority Authorization enabled on existing Movement ID).`
+        );
+        setMovingToUniqueMovement(null);
+        setMoveUniqueReason('');
+      } else {
+        setMoveUniqueError(res?.error || 'Failed to move vehicle to UNIQUE.');
+      }
+    } finally {
+      setIsMovingToUnique(false);
+      moveUniqueLockRef.current = false;
     }
   };
 
@@ -1775,6 +1849,7 @@ export const AdminMovements = ({
                     onQuickCheckout={handleQuickCheckout}
                     onRequestRevertOut={handleRequestRevertOut}
                     onRequestRevokePermit={handleRequestRevokePermit}
+                    onRequestMoveToUnique={handleRequestMoveToUnique}
                     onOpenGatePass={onOpenGatePass}
                     onStartEditMovement={handleStartEditMovement}
                     onRequestDelete={handleRequestDelete}
@@ -2653,6 +2728,107 @@ export const AdminMovements = ({
                   <>
                     <ShieldOff className="w-3.5 h-3.5" />
                     <span>Confirm Revoke</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── MOVE PERMIT-PENDING VEHICLE TO UNIQUE MODAL (ADMIN & TEMP ADMIN) ── */}
+      {movingToUniqueMovement && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75">
+          <div className="bg-white dark:bg-slate-900 border border-[#6F4E37]/40 dark:border-[#9B7256]/50 rounded-3xl max-w-md w-full p-6 shadow-2xl relative text-slate-900 dark:text-white">
+            <div className="w-12 h-12 rounded-2xl bg-[#6F4E37] text-white flex items-center justify-center mx-auto mb-3 shadow-sm">
+              {isMovingToUnique ? <Loader2 className="w-6 h-6 animate-spin" /> : <ArrowRightLeft className="w-6 h-6" />}
+            </div>
+            <h3 className="text-base font-black text-center">Move Vehicle to Site UNIQUE?</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 text-center mt-2 leading-relaxed">
+              This will move <strong className="font-mono text-slate-900 dark:text-white">{movingToUniqueMovement.plate_number}</strong> from{' '}
+              <strong className="text-slate-800 dark:text-slate-200">{movingToUniqueMovement.location || 'Site A'}</strong> (Permit Pending) to{' '}
+              <strong className="text-[#6F4E37] dark:text-[#DEC2AC]">UNIQUE (Priority Authorization)</strong> on the same Movement ID, preserving original timestamps, vehicle details, and audit history.
+            </p>
+
+            <div className="mt-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Movement ID:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">{String(movingToUniqueMovement.id || '').slice(0, 14)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Original Site &amp; Permit:</span>
+                <span className="font-bold text-amber-600 dark:text-amber-400">
+                  {movingToUniqueMovement.location || 'Site A'} • Permit Pending
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Duty Team:</span>
+                <span className="font-bold">{movingToUniqueMovement.team_name || movingToUniqueMovement.team || 'Team 1'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">Original IN Time:</span>
+                <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                  {movingToUniqueMovement.entry_time ? formatMovementISTDisplay(movingToUniqueMovement.entry_time) : '-'}
+                </span>
+              </div>
+              {movingToUniqueMovement.exit_time && (
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Original OUT Time:</span>
+                  <span className="font-mono text-sky-600 dark:text-sky-400 font-semibold">
+                    {formatMovementISTDisplay(movingToUniqueMovement.exit_time)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                Reason for Move to UNIQUE <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Vehicle arrived at gate without Site A permit clearance"
+                value={moveUniqueReason}
+                onChange={(e) => {
+                  setMoveUniqueReason(e.target.value);
+                  if (moveUniqueError) setMoveUniqueError(null);
+                }}
+                disabled={isMovingToUnique}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-[#6F4E37]/40"
+              />
+            </div>
+
+            {moveUniqueError && (
+              <div className="mt-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                {moveUniqueError}
+              </div>
+            )}
+
+            <div className="flex items-center space-x-2 mt-5">
+              <button
+                type="button"
+                onClick={() => { setMovingToUniqueMovement(null); setMoveUniqueError(null); setMoveUniqueReason(''); }}
+                disabled={isMovingToUnique}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmMoveToUnique}
+                disabled={isMovingToUnique || !moveUniqueReason.trim()}
+                className="flex-1 py-2.5 bg-[#6F4E37] hover:bg-[#5A3F2C] disabled:opacity-50 text-white rounded-xl text-xs font-black transition cursor-pointer inline-flex items-center justify-center space-x-1.5"
+              >
+                {isMovingToUnique ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Moving...</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowRightLeft className="w-3.5 h-3.5" />
+                    <span>Confirm Move to UNIQUE</span>
                   </>
                 )}
               </button>

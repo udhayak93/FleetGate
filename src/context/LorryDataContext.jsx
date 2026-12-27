@@ -2356,6 +2356,44 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
+  const movePermitPendingToUnique = async (movementId, reason = '') => {
+    if (!profile || profile.role !== 'admin') {
+      return { success: false, error: 'Forbidden: Only Admin or Temp Admin can move a Permit-Pending vehicle to UNIQUE.' };
+    }
+    if (!movementId) {
+      return { success: false, error: 'Movement ID is required.' };
+    }
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) {
+      return { success: false, error: 'A mandatory reason is required before moving to UNIQUE.' };
+    }
+    const opKey = `move_unique_${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Move to UNIQUE already in progress.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+    try {
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/move-to-unique`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify({ reason: cleanReason })
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success && result.movement) {
+        const applied = upsertMovementInState(result.movement);
+        return { success: true, movement: applied || result.movement, auditLog: result.auditLog || null };
+      }
+      return { success: false, error: result.error || 'Failed to move vehicle to UNIQUE.' };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while moving vehicle to UNIQUE.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
+    }
+  };
+
   // Admin-only: Fetch latest 10 recently deleted movement records
   const fetchDeletedMovements = useCallback(async (locationFilter = 'ALL') => {
     if (!profile || profile.role !== 'admin') {
@@ -2978,6 +3016,7 @@ export const LorryDataProvider = ({ children }) => {
     permitAccessMeta,
     togglePermitAccess,
     revokePermitVerification,
+    movePermitPendingToUnique,
     revertMovementOut,
     deletedMovements,
     isLoadingDeleted,

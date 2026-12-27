@@ -44,6 +44,7 @@ import {
   executeStaffLimitedEdit,
   executePermitVerification,
   executeRevokePermitVerification,
+  executeMovePermitPendingToUnique,
   syncMovementPlateInWeeklySummaries
 } from '../lib/movementEntryGuard.js';
 import { executeGetStats, invalidateStatsCache } from '../lib/movementStats.js';
@@ -1268,11 +1269,14 @@ export default async function handler(req, res) {
       (path_ === '/api/movements/batch-delete' && method === 'POST') ||
       (path_.startsWith('/api/movements/') && !path_.startsWith('/api/movements/deleted') && method === 'DELETE');
 
-    if (authUser.is_temporary_admin && method !== 'GET' && !isTempAdminVehicleDeleteRoute) {
+    const isTempAdminMoveUniqueRoute =
+      /^\/api\/movements\/[^/]+\/move-to-unique$/.test(path_) && (method === 'POST' || method === 'PATCH' || method === 'PUT');
+
+    if (authUser.is_temporary_admin && method !== 'GET' && !isTempAdminVehicleDeleteRoute && !isTempAdminMoveUniqueRoute) {
       return json(res, 403, {
         success: false,
         code: 'TEMP_ADMIN_DELETE_ONLY',
-        error: 'Forbidden: Temporary Admin access is restricted to deleting vehicle movements only.'
+        error: 'Forbidden: Temporary Admin access is restricted to deleting vehicle movements and moving Permit-Pending vehicles to UNIQUE.'
       });
     }
 
@@ -1830,6 +1834,26 @@ export default async function handler(req, res) {
       const id = decodeURIComponent(revokePermitMatch[1]);
       const body = await readBody(req);
       const result = await executeRevokePermitVerification({
+        db,
+        movementsCol,
+        id,
+        authUser,
+        body,
+        normalizeLocation,
+        serializeDoc,
+        randomUUID
+      });
+      if (result.statusCode < 400) invalidateStatsCache();
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Admin & Temp Admin: Move Permit-Pending Site A-E vehicle to UNIQUE
+    const moveToUniqueMatch = path_.match(/^\/api\/movements\/([^/]+)\/move-to-unique$/);
+    if (moveToUniqueMatch && (method === 'POST' || method === 'PATCH' || method === 'PUT')) {
+      if (!requireAdmin()) return;
+      const id = decodeURIComponent(moveToUniqueMatch[1]);
+      const body = await readBody(req);
+      const result = await executeMovePermitPendingToUnique({
         db,
         movementsCol,
         id,
