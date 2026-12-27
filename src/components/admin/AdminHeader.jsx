@@ -185,7 +185,7 @@ export const AdminSidebar = React.memo(({
                     {profile?.full_name || 'System Admin'}
                   </div>
                   <div className="text-[10px] font-semibold text-[#12A89A] truncate">
-                    {isDeleteOnlyTempAdmin ? '● Permanent (Delete Only)' : '● Admin Access'}
+                    {isDeleteOnlyTempAdmin ? '● Temp Admin (Delete & UNIQUE)' : '● Admin Access'}
                   </div>
                 </div>
               </div>

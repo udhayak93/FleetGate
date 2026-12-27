@@ -228,7 +228,11 @@ const MovementTableRow = React.memo(({
                 ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35'
                 : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
             }`}>
-              {mov.permit_status === 'VERIFIED' || mov.permit_verified
+              {isRowPermitPending ? (
+                <>
+                  <span>Permit Pending</span>
+                </>
+              ) : mov.permit_status === 'VERIFIED' || mov.permit_verified
                 ? 'Permit OK'
                 : mov.permit_revoked
                 ? 'Permit Revoked'
@@ -239,6 +243,17 @@ const MovementTableRow = React.memo(({
               Trip 2+ Direct OUT
             </span>
           ) : null}
+          {isRowPermitPending && (
+            <button
+              type="button"
+              onClick={() => onRequestMoveToUnique?.(mov)}
+              className="inline-flex items-center gap-1 text-[9px] font-sans font-black uppercase px-1.5 py-0.5 rounded bg-[#6F4E37] hover:bg-[#5A3F2C] text-white shadow-2xs transition cursor-pointer"
+              title="Move Permit-Pending vehicle from this site to UNIQUE (Priority Authorization)"
+            >
+              <ArrowRightLeft className="w-2.5 h-2.5" />
+              <span>Move to UNIQUE</span>
+            </button>
+          )}
         </div>
       </td>
 
@@ -479,6 +494,7 @@ export const AdminMovements = ({
   // Status filter definitions with Select All capability + Recent OUT view
   const STATUS_OPTIONS = [
     { id: 'INSIDE', label: 'Inside Now' },
+    { id: 'PERMIT_PENDING', label: 'Permit Pending' },
     { id: 'COMPLETED', label: 'Completed (OUT)' },
     { id: 'RECENT_OUT', label: 'Recent OUT' },
     { id: 'MULTI', label: '2+ Trips' },
@@ -651,12 +667,27 @@ export const AdminMovements = ({
   }, [movements]);
 
   const isRecentOutActive = !isSelectAll && selectedStatuses.length === 1 && selectedStatuses[0] === 'RECENT_OUT';
+  const isPermitPendingFilterActive = !isSelectAll && selectedStatuses.length === 1 && selectedStatuses[0] === 'PERMIT_PENDING';
 
   // Filtered Movements
   const filteredMovements = useMemo(() => {
     let list = movements;
 
-    if (isRecentOutActive) {
+    if (isPermitPendingFilterActive) {
+      if (dateFilterMode === 'TODAY') {
+        list = list.filter(m => getMovementISTDateFast(m) === todayIST);
+      } else if (dateFilterMode === 'CUSTOM' && customDate) {
+        list = list.filter(m => getMovementISTDateFast(m) === customDate);
+      }
+      list = list.filter(m => {
+        const loc = m.location || 'Site A';
+        const pStatus = String(m.permit_status || '').toUpperCase();
+        if (loc === 'UNIQUE' || loc === 'Site UNIQUE') return false;
+        if (m.requires_permit_verification === false || pStatus === 'NOT_REQUIRED' || pStatus === 'SKIPPED') return false;
+        if (pStatus === 'VERIFIED' || m.permit_verified === true) return false;
+        return Boolean(m.requires_permit_verification) || pStatus === 'PENDING';
+      });
+    } else if (isRecentOutActive) {
       // Strictly completed OUT movements only; never mix pending OUT entries
       list = list.filter(m => !m.is_active_inside && m.status !== 'IN' && Boolean(m.exit_time || m.out_time));
 
@@ -733,7 +764,7 @@ export const AdminMovements = ({
       }
       return getMovementTimeMs(b, false) - getMovementTimeMs(a, false);
     });
-  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, isRecentOutActive, selectedStatuses, teamFilter, debouncedSearchQuery, vehicleTripsMap]);
+  }, [movements, dateFilterMode, customDate, todayIST, isSelectAll, isRecentOutActive, isPermitPendingFilterActive, selectedStatuses, teamFilter, debouncedSearchQuery, vehicleTripsMap]);
 
   // Pagination calculation
   const totalPages = Math.ceil(filteredMovements.length / pageSize) || 1;
@@ -1075,13 +1106,14 @@ export const AdminMovements = ({
   };
 
   const handleToggleStatus = (statusId) => {
-    if (statusId === 'RECENT_OUT') {
-      if (isRecentOutActive) {
+    if (statusId === 'RECENT_OUT' || statusId === 'PERMIT_PENDING') {
+      const currentlyActive = statusId === 'RECENT_OUT' ? isRecentOutActive : isPermitPendingFilterActive;
+      if (currentlyActive) {
         setIsSelectAll(true);
         setSelectedStatuses(ALL_STATUS_IDS);
       } else {
         setIsSelectAll(false);
-        setSelectedStatuses(['RECENT_OUT']);
+        setSelectedStatuses([statusId]);
       }
       setCurrentPage(1);
       return;
@@ -1091,14 +1123,14 @@ export const AdminMovements = ({
     if (isSelectAll) {
       next = ALL_STATUS_IDS.filter(id => id !== statusId);
       setIsSelectAll(false);
-    } else if (isRecentOutActive) {
+    } else if (isRecentOutActive || isPermitPendingFilterActive) {
       next = [statusId];
       setIsSelectAll(false);
     } else if (selectedStatuses.includes(statusId)) {
       next = selectedStatuses.filter(id => id !== statusId);
       setIsSelectAll(false);
     } else {
-      next = [...selectedStatuses.filter(id => id !== 'RECENT_OUT'), statusId];
+      next = [...selectedStatuses.filter(id => id !== 'RECENT_OUT' && id !== 'PERMIT_PENDING'), statusId];
       if (next.length === ALL_STATUS_IDS.length) {
         setIsSelectAll(true);
       }
@@ -1403,7 +1435,9 @@ export const AdminMovements = ({
             </span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Real-time movement monitoring, quick checkout, manual override, gate pass generation, and record management.
+            {isDeleteOnlyTempAdmin
+              ? 'Delete vehicle records and move Permit-Pending Site A–E vehicles to Site UNIQUE.'
+              : 'Real-time movement monitoring, quick checkout, manual override, gate pass generation, and record management.'}
           </p>
         </div>
 
@@ -1684,11 +1718,16 @@ export const AdminMovements = ({
             {/* Individual Status Filter Checkboxes (plus dedicated Recent OUT mode) */}
             {STATUS_OPTIONS.map(s => {
               const isRecentPill = s.id === 'RECENT_OUT';
+              const isPermitPendingPill = s.id === 'PERMIT_PENDING';
+              const isExclusivePill = isRecentPill || isPermitPendingPill;
               const isChecked = isRecentPill
                 ? isRecentOutActive
-                : !isRecentOutActive && (isSelectAll || selectedStatuses.includes(s.id));
+                : isPermitPendingPill
+                ? isPermitPendingFilterActive
+                : !isRecentOutActive && !isPermitPendingFilterActive && (isSelectAll || selectedStatuses.includes(s.id));
               const prismStatusStyles = {
                 INSIDE: 'bg-[#12A89A]/15 text-[#0E8378] dark:text-[#4AE0D2] border-[#12A89A]/40 accent-[#12A89A]',
+                PERMIT_PENDING: 'bg-[#6F4E37] text-white border-[#6F4E37] ring-2 ring-[#6F4E37]/25 accent-[#6F4E37]',
                 COMPLETED: 'bg-[#35A66F]/15 text-[#227D51] dark:text-[#5EE0A0] border-[#35A66F]/40 accent-[#35A66F]',
                 RECENT_OUT: 'bg-[#3478E5] text-white border-[#3478E5] ring-2 ring-[#3478E5]/25 accent-[#3478E5]',
                 MULTI: 'bg-[#E65372]/15 text-[#C23654] dark:text-[#FF85A0] border-[#E65372]/40 accent-[#E65372]',
@@ -1698,7 +1737,7 @@ export const AdminMovements = ({
                 <label
                   key={s.id}
                   className={`inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] cursor-pointer transition select-none ${
-                    isChecked && (!isSelectAll || isRecentPill)
+                    isChecked && (!isSelectAll || isExclusivePill)
                       ? prismStatusStyles[s.id] || 'bg-[#6555D9]/15 text-[#6555D9] border-[#6555D9]/40'
                       : isChecked && isSelectAll
                       ? 'bg-slate-100 dark:bg-[#1B2640] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-[#24324D] hover:border-[#6555D9]'
@@ -1710,7 +1749,11 @@ export const AdminMovements = ({
                     checked={isChecked}
                     onChange={() => handleToggleStatus(s.id)}
                     className={`w-3.5 h-3.5 rounded border-slate-300 dark:border-[#24324D] cursor-pointer ${
-                      isRecentPill ? 'text-[#3478E5] focus:ring-[#3478E5] accent-[#3478E5]' : 'text-[#6555D9] focus:ring-[#6555D9] accent-[#6555D9]'
+                      isRecentPill
+                        ? 'text-[#3478E5] focus:ring-[#3478E5] accent-[#3478E5]'
+                        : isPermitPendingPill
+                        ? 'text-[#6F4E37] focus:ring-[#6F4E37] accent-[#6F4E37]'
+                        : 'text-[#6555D9] focus:ring-[#6555D9] accent-[#6555D9]'
                     }`}
                   />
                   <span>{s.label}</span>
