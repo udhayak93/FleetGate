@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { format } from 'date-fns';
@@ -20,7 +20,7 @@ import {
   getLast4VehicleSuggestions
 } from '../../utils/vehicleFormatter';
 import { 
-  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search,
+  Lock, Shield, X, Eye, EyeOff, RefreshCw, CheckCircle2, Search, QrCode,
   Calendar, Truck, ChevronLeft, ChevronRight, ChevronDown, History,
   Users, ArrowDownRight, ArrowUpRight, Zap, Pencil, Check, Loader2, RotateCcw
 } from 'lucide-react';
@@ -34,6 +34,10 @@ import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransitio
 import { getClientDeviceId } from '../../utils/api';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
+
+const VehicleQrScannerModal = lazy(() =>
+  import('../gate/VehicleQrScannerModal').then(m => ({ default: m.VehicleQrScannerModal }))
+);
 
 function isMovementPendingOut(m) {
   if (!m) return false;
@@ -577,6 +581,32 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
 
   const [lorryNumber, setLorryNumber] = useState(() => `${defaultStateCode} `);
   const [remarks, setRemarks] = useState(''); // Replaced Wheel Type with optional Remarks
+  const lorryInputRef = useRef(null);
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
+
+  const handleQrPopulateVehicle = useCallback((scannedPlate) => {
+    const formatted = formatLorryNumber(scannedPlate) || String(scannedPlate || '').toUpperCase().trim();
+    if (!formatted) return;
+    const stateCode = extractStateFromPlate(formatted, selectedState);
+    if (stateCode && activeStates.some(s => s.code === stateCode)) {
+      setSelectedState(stateCode);
+    }
+    setAutoMatchedNotice(null);
+    setErrorMsg(null);
+    setLorryNumber(formatted);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        const el = lorryInputRef.current;
+        if (el && typeof el.focus === 'function') {
+          el.focus();
+          const len = formatted.length;
+          if (typeof el.setSelectionRange === 'function') {
+            try { el.setSelectionRange(len, len); } catch (_) {}
+          }
+        }
+      });
+    }
+  }, [activeStates, selectedState]);
 
   // Handler for state dropdown change (e.g. switching from TN to AP)
   const handleStateChange = (nextState) => {
@@ -2113,27 +2143,39 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                     </select>
                   </div>
 
-                  {/* Lorry Number Input Box */}
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    placeholder={`${selectedState} 20 BV 4231`}
-                    value={lorryNumber}
-                    onFocus={(e) => {
-                      if (e.target.value === `${selectedState} `) {
-                        e.target.setSelectionRange(3, 3);
-                      }
-                    }}
-                    onChange={handleLorryNumberChange}
-                    onBlur={() => {
-                      const formatted = formatStrictLorryNumber(lorryNumber, selectedState);
-                      if (isValidLorryNumber(formatted)) {
-                        setLorryNumber(formatted);
-                      }
-                    }}
-                    className="w-full min-w-0 bg-white dark:bg-[#0B1120] px-3 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
-                  />
+                  {/* Lorry Number Input Box with QR Scanner Icon inside on the right */}
+                  <div className="relative flex-1 min-w-0 flex items-center bg-white dark:bg-[#0B1120]">
+                    <input
+                      ref={lorryInputRef}
+                      type="text"
+                      required
+                      autoFocus
+                      placeholder={`${selectedState} 20 BV 4231`}
+                      value={lorryNumber}
+                      onFocus={(e) => {
+                        if (e.target.value === `${selectedState} `) {
+                          e.target.setSelectionRange(3, 3);
+                        }
+                      }}
+                      onChange={handleLorryNumberChange}
+                      onBlur={() => {
+                        const formatted = formatStrictLorryNumber(lorryNumber, selectedState);
+                        if (isValidLorryNumber(formatted)) {
+                          setLorryNumber(formatted);
+                        }
+                      }}
+                      className="w-full min-w-0 bg-transparent pl-3 pr-11 py-3 text-base sm:text-lg font-mono font-bold uppercase tracking-wide text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsQrScannerOpen(true)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-[#6555D9] dark:text-slate-400 dark:hover:text-[#A599FF] hover:bg-slate-100 dark:hover:bg-[#1B2640] transition cursor-pointer"
+                      title="Scan Vehicle QR Code"
+                      aria-label="Scan Vehicle QR Code"
+                    >
+                      <QrCode className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Strict Format Progress & Indicator (PAN card style) */}
@@ -3455,6 +3497,16 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {isQrScannerOpen && canUseInSection && (
+        <Suspense fallback={null}>
+          <VehicleQrScannerModal
+            isOpen={isQrScannerOpen}
+            onClose={() => setIsQrScannerOpen(false)}
+            onVehicleScanned={handleQrPopulateVehicle}
+          />
+        </Suspense>
       )}
 
     </div>
