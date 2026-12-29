@@ -2482,22 +2482,25 @@ export const AdminMovements = ({
         </div>
       )}
 
-      {/* ── TEMP ADMIN VEHICLE NUMBER & DUTY TEAM EDIT MODAL ── */}
+      {/* ── TEMP ADMIN LORRY NUMBER, DUTY TEAM & SITE EDIT MODAL ── */}
       <VehicleTeamEditModal
         movement={tempAdminEditMov}
         isOpen={Boolean(tempAdminEditMov)}
         onClose={() => setTempAdminEditMov(null)}
-        title="Edit Vehicle Number & Duty Team (Temp Admin)"
-        subtitle="Correct Vehicle Number or Duty Team only (timestamps, site & trip count preserved)."
-        onSaved={(updatedMov) => {
+        title="Edit Lorry, Team & Site (Temp Admin)"
+        subtitle="Correct Lorry Number, Duty Team, or Site (timestamps & Movement ID preserved)."
+        onSaved={(updatedMov, meta) => {
           if (updatedMov) {
+            const hasWarning = Array.isArray(meta?.warnings) && meta.warnings.length > 0;
             logAuditEvent({
-              action: 'VEHICLE_TEAM_EDITED',
+              action: 'VEHICLE_TEAM_SITE_EDITED',
               target: updatedMov.plate_number,
-              details: `Temp Admin edited movement #${updatedMov.id} (${updatedMov.team_name || updatedMov.team || 'Team 1'})`
+              details: `Temp Admin edited movement #${updatedMov.id} (${updatedMov.location || 'Site A'} · ${updatedMov.team_name || updatedMov.team || 'Team 1'})`
             });
             setDeleteSuccessMsg(
-              `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'} (timestamps preserved).`
+              hasWarning
+                ? `Updated ${updatedMov.plate_number} — ${meta.warnings[0]}`
+                : `Updated ${updatedMov.plate_number} · ${updatedMov.location || 'Site A'} · ${updatedMov.team_name || updatedMov.team || 'Team 1'} (timestamps preserved).`
             );
           }
         }}

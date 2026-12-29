@@ -2078,9 +2078,9 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
-  // Controlled Vehicle Number & Duty Team Edit across all 5 authorized roles
+  // Controlled Vehicle Number, Duty Team & Site Edit across all 5 authorized roles
   // (Admin, Temp Admin, IN Staff [own IN], Permit Team, OUT Staff)
-  const editMovementVehicleAndTeam = async (movementId, { plate_number, team_name, team_id, reason, expected_updated_at } = {}) => {
+  const editMovementVehicleAndTeam = async (movementId, { plate_number, team_name, team_id, location, reason, expected_updated_at } = {}) => {
     if (!isAuthenticated || !authToken) {
       return { success: false, error: 'Authentication required to edit records.' };
     }
@@ -2110,6 +2110,9 @@ export const LorryDataProvider = ({ children }) => {
       }
       if (team_id !== undefined) {
         payload.team_id = team_id;
+      }
+      if (location !== undefined && String(location).trim() !== '') {
+        payload.location = normalizeSiteLocation(location);
       }
       if (reason !== undefined && String(reason).trim() !== '') {
         payload.reason = String(reason).trim();
@@ -2158,6 +2161,7 @@ export const LorryDataProvider = ({ children }) => {
                     plate_number: applied.plate_number,
                     vehicle_number: applied.compact_plate || applied.vehicle_number,
                     compact_plate: applied.compact_plate,
+                    location: applied.location || r.location,
                     team: applied.team,
                     team_name: applied.team_name
                   };

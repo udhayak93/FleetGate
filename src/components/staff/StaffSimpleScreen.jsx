@@ -3356,15 +3356,15 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
         movement={editingVehicleTeamMov}
         isOpen={Boolean(editingVehicleTeamMov)}
         onClose={() => setEditingVehicleTeamMov(null)}
-        title={isStaffInReadOnly ? 'Correct Own IN Vehicle / Team' : 'Correct Vehicle Number & Duty Team'}
-        subtitle="Preserves Movement ID, original IN/OUT timestamps, Permit Verification & Trip Count."
+        title={isStaffInReadOnly ? 'Edit Own IN: Lorry, Team & Site' : 'Edit Lorry, Team & Site'}
+        subtitle="Preserves Movement ID, original IN/OUT timestamps & Permit Verification history."
         onSaved={(updatedMov, meta) => {
           if (updatedMov) {
             const hasWarning = Array.isArray(meta?.warnings) && meta.warnings.length > 0;
             setStaffEditSuccessNotice(
               hasWarning
                 ? `Updated ${updatedMov.plate_number} — ${meta.warnings[0]}`
-                : `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'}`
+                : `Updated ${updatedMov.plate_number} · ${updatedMov.location || 'Site A'} · ${updatedMov.team_name || updatedMov.team || 'Team 1'}`
             );
             setTimeout(() => setStaffEditSuccessNotice(null), hasWarning ? 7000 : 4000);
           }

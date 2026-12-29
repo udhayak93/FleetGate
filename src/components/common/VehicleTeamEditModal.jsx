@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useLorryData } from '../../context/LorryDataContext';
 import { sortTeamsInOrder } from '../../utils/teamOrder';
+import { ALL_SITES } from '../../utils/siteTheme';
 import { CustomSelect } from './CustomSelect';
 import {
   formatLorryNumber,
@@ -43,17 +44,24 @@ export const VehicleTeamEditModal = ({
   isOpen,
   onClose,
   onSaved,
-  title = 'Edit Vehicle & Duty Team',
+  title = 'Edit Lorry, Team & Site',
   subtitle = 'Updates the existing movement across IN, Permit, OUT, History & Reports (timestamps preserved).'
 }) => {
   const {
     movements = [],
     teams = [],
     states = [],
+    siteLocations = ALL_SITES,
+    allowedSites = siteLocations,
     todayIST = '',
     editMovementVehicleAndTeam,
     verifyLorryInsideStatusInDB
   } = useLorryData();
+
+  const editableSites = useMemo(() => {
+    const base = Array.isArray(allowedSites) && allowedSites.length > 0 ? allowedSites : (Array.isArray(siteLocations) && siteLocations.length > 0 ? siteLocations : ALL_SITES);
+    return base;
+  }, [allowedSites, siteLocations]);
 
   const activeStates = useMemo(() => {
     const list = (states || []).filter(s => s && s.is_active !== false);
@@ -78,6 +86,7 @@ export const VehicleTeamEditModal = ({
   const [selectedState, setSelectedState] = useState(defaultStateCode);
   const [plateInput, setPlateInput] = useState('');
   const [selectedTeam, setSelectedTeam] = useState('Team 1');
+  const [selectedSite, setSelectedSite] = useState('Site A');
   const [reason, setReason] = useState('');
   const [errorMsg, setErrorMsg] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -98,12 +107,13 @@ export const VehicleTeamEditModal = ({
     setSelectedState(resolvedState);
     setPlateInput(formatted || `${resolvedState} `);
     setSelectedTeam(currentTeam);
+    setSelectedSite(movement.location || editableSites[0] || 'Site A');
     setReason('');
     setErrorMsg(null);
     setIsSaving(false);
     setDbConflict({ checking: false, conflict: null });
     saveLockRef.current = false;
-  }, [isOpen, movement, defaultStateCode, activeStates, orderedTeams]);
+  }, [isOpen, movement, defaultStateCode, activeStates, orderedTeams, editableSites]);
 
   const formattedPlate = useMemo(
     () => formatStrictLorryNumber(plateInput || '', selectedState),
@@ -130,8 +140,11 @@ export const VehicleTeamEditModal = ({
     return t || 'Team 1';
   }, [movement]);
 
+  const originalSite = useMemo(() => (movement?.location || 'Site A'), [movement]);
+
   const plateChanged = Boolean(movement && compactPlate && compactPlate !== originalCompact);
   const teamChanged = Boolean(movement && selectedTeam && selectedTeam !== originalTeam);
+  const siteChanged = Boolean(movement && selectedSite && selectedSite !== originalSite);
 
   const knownVehicles = useMemo(
     () => buildKnownVehiclesList(movements, todayIST, []),
@@ -243,8 +256,12 @@ export const VehicleTeamEditModal = ({
       setErrorMsg('Please select a valid configured Duty Team.');
       return;
     }
-    if (!plateChanged && !teamChanged) {
-      setErrorMsg('No changes made to Vehicle Number or Duty Team.');
+    if (!selectedSite) {
+      setErrorMsg('Please select a valid Site.');
+      return;
+    }
+    if (!plateChanged && !teamChanged && !siteChanged) {
+      setErrorMsg('No changes made to Lorry Number, Duty Team, or Site.');
       return;
     }
     if (dbConflict.conflict) {
@@ -259,6 +276,7 @@ export const VehicleTeamEditModal = ({
       const res = await editMovementVehicleAndTeam(movement.id, {
         ...(plateChanged ? { plate_number: formattedPlate } : {}),
         ...(teamChanged ? { team_name: matchedTeam ? matchedTeam.name : selectedTeam, ...(matchedTeam?.id ? { team_id: matchedTeam.id } : {}) } : {}),
+        ...(siteChanged ? { location: selectedSite } : {}),
         ...(reason.trim() ? { reason: reason.trim() } : {}),
         expected_updated_at: movement.updated_at || null
       });
@@ -480,6 +498,41 @@ export const VehicleTeamEditModal = ({
             </div>
 
             <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-[#6555D9]" />
+                  <span>Site</span>
+                </label>
+                <span className="text-[10px] font-mono text-slate-400">Current: {originalSite}</span>
+              </div>
+              <CustomSelect
+                value={selectedSite}
+                disabled={isSaving}
+                onChange={(e) => {
+                  setSelectedSite(e.target.value);
+                  setErrorMsg(null);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0B1120] font-bold text-slate-900 dark:text-white"
+              >
+                {!editableSites.includes(originalSite) && (
+                  <option value={originalSite}>{originalSite}</option>
+                )}
+                {editableSites.map(siteOpt => (
+                  <option key={siteOpt} value={siteOpt}>
+                    {siteOpt === 'UNIQUE' || siteOpt === 'Site UNIQUE' ? 'UNIQUE (Priority Authorization · Direct OUT)' : siteOpt}
+                  </option>
+                ))}
+              </CustomSelect>
+              {siteChanged && (
+                <p className="text-[11px] text-[#6F4E37] dark:text-[#DEC2AC] font-semibold mt-1">
+                  {selectedSite === 'UNIQUE' || selectedSite === 'Site UNIQUE'
+                    ? 'Switching to UNIQUE assigns Priority Authorization on the same Movement ID.'
+                    : `Moving ${originalSite} → ${selectedSite} and recalculating trip eligibility (timestamps preserved).`}
+                </p>
+              )}
+            </div>
+
+            <div>
               <label className="font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 text-[11px] block mb-1">
                 Reason for Correction (Optional Audit Note)
               </label>
@@ -504,7 +557,7 @@ export const VehicleTeamEditModal = ({
               </button>
               <button
                 type="submit"
-                disabled={isSaving || !isPlateValid || (!plateChanged && !teamChanged) || Boolean(dbConflict.conflict)}
+                disabled={isSaving || !isPlateValid || (!plateChanged && !teamChanged && !siteChanged) || Boolean(dbConflict.conflict)}
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#6555D9] to-[#3478E5] hover:opacity-95 disabled:opacity-50 text-white font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
               >
                 {isSaving ? (
