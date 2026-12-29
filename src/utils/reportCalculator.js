@@ -196,6 +196,62 @@ export function splitGlobalUniqueVehicleCounts(filteredMovements = [], siteFilte
 }
 
 /**
+ * Counts unique valid vehicles independently per site for Today's operational IST date:
+ * - Each Site A–E counts distinct normalized valid plates recorded at that site today.
+ * - All Sites (ALL) equals Site A + Site B + Site C + Site D + Site E (excluding UNIQUE).
+ * - A vehicle visiting two different sites today is counted once in each respective site.
+ * - Site UNIQUE remains completely separate in woUniqueCount.
+ */
+export function countPerSiteUniqueVehicles(movements = [], siteFilter = 'ALL') {
+  const sitePlateSets = {
+    'Site A': new Set(),
+    'Site B': new Set(),
+    'Site C': new Set(),
+    'Site D': new Set(),
+    'Site E': new Set(),
+    'UNIQUE': new Set()
+  };
+
+  for (let i = 0; i < (movements || []).length; i++) {
+    const m = movements[i];
+    if (!m || m.is_deleted) continue;
+    const rawPlate = m.plate_number || m.vehicle_number || '';
+    const compact = m.compact_plate && /^[A-Z0-9]+$/.test(m.compact_plate)
+      ? m.compact_plate
+      : normalizePlate(rawPlate);
+    if (!compact) continue;
+    const site = normalizeSiteName(m.location);
+    if (!sitePlateSets[site]) sitePlateSets[site] = new Set();
+    sitePlateSets[site].add(compact);
+  }
+
+  const bySite = {};
+  let aToESum = 0;
+  for (const [site, set] of Object.entries(sitePlateSets)) {
+    bySite[site] = set.size;
+    if (site !== 'UNIQUE') aToESum += set.size;
+  }
+
+  const normalizedFilter = siteFilter && String(siteFilter).toUpperCase() !== 'ALL'
+    ? normalizeSiteName(siteFilter)
+    : 'ALL';
+
+  const aToEUniqueCount = normalizedFilter === 'ALL'
+    ? aToESum
+    : (normalizedFilter === 'UNIQUE' ? 0 : (bySite[normalizedFilter] || 0));
+  const woUniqueCount = (normalizedFilter === 'ALL' || normalizedFilter === 'UNIQUE')
+    ? (bySite['UNIQUE'] || 0)
+    : 0;
+
+  return {
+    bySite,
+    aToEUniqueCount,
+    woUniqueCount,
+    scopedUniqueCount: normalizedFilter === 'UNIQUE' ? woUniqueCount : aToEUniqueCount
+  };
+}
+
+/**
  * Counts unique vehicles in a filtered movement subset using global first-ever entry site rules:
  * - All Sites: counts each distinct normalized vehicle once across Sites A-E (excluding UNIQUE).
  * - UNIQUE: counts distinct normalized vehicles visiting UNIQUE.

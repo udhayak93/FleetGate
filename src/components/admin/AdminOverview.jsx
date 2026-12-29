@@ -19,6 +19,7 @@ import {
 import {
   buildGlobalFirstEntrySiteMap,
   countGlobalScopedUniqueVehicles,
+  countPerSiteUniqueVehicles,
   splitGlobalUniqueVehicleCounts,
   formatISTDisplayDate,
   getISTDateString,
@@ -371,7 +372,9 @@ export const AdminOverview = memo(({
       if (c >= 2) multiTripVehiclesCount++;
     });
 
-    const uniqueSplit = splitGlobalUniqueVehicleCounts(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
+    const uniqueSplit = dateRangePreset === 'TODAY'
+      ? countPerSiteUniqueVehicles(filteredMovements, locationFilter)
+      : splitGlobalUniqueVehicleCounts(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
     const dailyVehiclesCount = locationFilter === 'ALL'
       ? uniqueSplit.aToEUniqueCount
       : uniqueSplit.scopedUniqueCount;

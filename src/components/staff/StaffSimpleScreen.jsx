@@ -31,7 +31,7 @@ import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { CustomSelect } from '../common/CustomSelect';
 import { VehicleTeamEditModal } from '../common/VehicleTeamEditModal';
 import { PermitVerificationSection } from '../permit/PermitVerificationSection';
-import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
+import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, countPerSiteUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
 import { getClientDeviceId } from '../../utils/api';
 import { getRegisteredVehicles } from '../../utils/vehicleRegistry';
@@ -1430,11 +1430,13 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       tripBuckets[count].push(bucketKey);
     });
 
-    const totalUniqueVehicles = countGlobalScopedUniqueVehicles(
-      staffDayMovements,
-      effectiveLocationFilter,
-      globalFirstSiteMap
-    );
+    const totalUniqueVehicles = selectedRecordsDate === todayIST
+      ? countPerSiteUniqueVehicles(staffDayMovements, effectiveLocationFilter).scopedUniqueCount
+      : countGlobalScopedUniqueVehicles(
+          staffDayMovements,
+          effectiveLocationFilter,
+          globalFirstSiteMap
+        );
     const maxTrips = Math.max(3, ...Object.keys(tripBuckets).map(Number));
 
     // Dynamic categories: 1st Trip, 2nd Trip, 3rd Trip...

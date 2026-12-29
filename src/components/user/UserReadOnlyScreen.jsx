@@ -24,6 +24,7 @@ import {
   calculateDailyReport,
   getDailyReportDrilldownVehicles,
   countGlobalScopedUniqueVehicles,
+  countPerSiteUniqueVehicles,
   getISTDateString,
   formatISTDisplayDate
 } from '../../utils/reportCalculator';
@@ -247,7 +248,9 @@ export const UserReadOnlyScreen = () => {
     });
     return {
       map,
-      totalUniquePlates: countGlobalScopedUniqueVehicles(dayMovements, effectiveLocationFilter, globalFirstSiteMap)
+      totalUniquePlates: selectedRecordsDate === todayIST
+        ? countPerSiteUniqueVehicles(dayMovements, effectiveLocationFilter).scopedUniqueCount
+        : countGlobalScopedUniqueVehicles(dayMovements, effectiveLocationFilter, globalFirstSiteMap)
     };
   }, [dayMovements, effectiveLocationFilter, globalFirstSiteMap]);
 
