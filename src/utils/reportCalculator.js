@@ -197,10 +197,10 @@ export function splitGlobalUniqueVehicleCounts(filteredMovements = [], siteFilte
 
 /**
  * Counts unique valid vehicles independently per site for Today's operational IST date:
- * - Each Site A–E counts distinct normalized valid plates recorded at that site today.
- * - All Sites (ALL) equals Site A + Site B + Site C + Site D + Site E (excluding UNIQUE).
- * - A vehicle visiting two different sites today is counted once in each respective site.
- * - Site UNIQUE remains completely separate in woUniqueCount.
+ * - Each Site A–E counts distinct normalized valid plates that have completed Permit Verification at that site today.
+ *   Vehicles with pending or incomplete Permit Verification are excluded.
+ * - All Sites (ALL) equals Site A + Site B + Site C + Site D + Site E (excluding UNIQUE), matching the Permit Verified Vehicle Count.
+ * - Site UNIQUE remains completely separate in woUniqueCount (permit-free).
  */
 export function countPerSiteUniqueVehicles(movements = [], siteFilter = 'ALL') {
   const sitePlateSets = {
@@ -221,6 +221,13 @@ export function countPerSiteUniqueVehicles(movements = [], siteFilter = 'ALL') {
       : normalizePlate(rawPlate);
     if (!compact) continue;
     const site = normalizeSiteName(m.location);
+    if (site !== 'UNIQUE') {
+      const pStatus = String(m.permit_status || '').toUpperCase();
+      const isPermitVerified =
+        pStatus === 'VERIFIED' ||
+        (m.permit_verified === true && m.requires_permit_verification !== false);
+      if (!isPermitVerified) continue;
+    }
     if (!sitePlateSets[site]) sitePlateSets[site] = new Set();
     sitePlateSets[site].add(compact);
   }
