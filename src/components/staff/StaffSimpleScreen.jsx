@@ -29,6 +29,7 @@ import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ResponsiveLogoutButton } from '../common/ResponsiveLogoutButton';
 import { CustomSelect } from '../common/CustomSelect';
+import { VehicleTeamEditModal } from '../common/VehicleTeamEditModal';
 import { PermitVerificationSection } from '../permit/PermitVerificationSection';
 import { buildGlobalFirstEntrySiteMap, countGlobalScopedUniqueVehicles, getISTDateString, formatISTDisplayDate } from '../../utils/reportCalculator';
 import { useDashboardMotion, useModalMotion, useTableRowReveal, useViewTransition } from '../../utils/gsapMotion';
@@ -180,8 +181,10 @@ const StaffRecordRow = React.memo(({
   onCustomTeamMode,
   onCustomTeamInputChange,
   onDirectRecordOut,
+  onOutPointerDown,
   canEditLimited = false,
   onStartStaffEdit,
+  canEditTeamInline = false,
   canRevokeOut = false,
   onRequestRevertOut,
   isAdminActor = false,
@@ -269,6 +272,7 @@ const StaffRecordRow = React.memo(({
           ) : (
             <button
               type="button"
+              onMouseDown={onOutPointerDown}
               onClick={() => onDirectRecordOut(mov)}
               disabled={isSubmitting}
               className="px-3 py-1 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] disabled:bg-[#3478E5]/50 active:scale-95 text-white font-bold text-xs shadow-xs transition inline-flex items-center space-x-1 cursor-pointer"
@@ -324,7 +328,7 @@ const StaffRecordRow = React.memo(({
         )}
       </td>
 
-      {/* 6. Duty Team (assigned team number only, e.g. 1) */}
+      {/* 6. Duty Team (configured Duty Team options only) */}
       <td className="py-3.5 px-3 sm:px-4 text-xs whitespace-nowrap text-center">
         {isEditingTeam ? (
           <div
@@ -333,48 +337,21 @@ const StaffRecordRow = React.memo(({
             }}
             className="inline-flex items-center h-8 p-0.5 gap-1 rounded-lg bg-white dark:bg-slate-900 border border-blue-500 shadow-sm ring-2 ring-blue-500/20"
           >
-            {isCustomTeamMode ? (
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={12}
-                autoFocus
-                value={customTeamInput}
-                onChange={(e) => onCustomTeamInputChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    onSaveTeamEdit(mov);
-                  } else if (e.key === 'Escape') {
-                    onCancelTeamEdit();
-                  }
-                }}
-                placeholder="#"
-                className="w-12 h-6 px-1.5 text-center rounded-md bg-blue-50/70 dark:bg-slate-800 border border-blue-200 dark:border-slate-700 text-xs font-mono font-black text-blue-700 dark:text-blue-300 focus:outline-none focus:border-blue-500"
-                aria-label={`Custom Duty Team number for ${mov.plate_number}`}
-              />
-            ) : (
-              <CustomSelect
-                value={draftTeamValue}
-                disabled={isSavingTeam}
-                onChange={(e) => {
-                  if (e.target.value === '__CUSTOM__') {
-                    onCustomTeamMode(true);
-                  } else {
-                    onDraftTeamChange(e.target.value);
-                  }
-                }}
-                className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
-                iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
-                title={`Select Duty Team for ${mov.plate_number}`}
-              >
-                {!hasTeamInList && <option value={canonicalTeam}>{canonicalTeam}</option>}
-                {teams.map(t => (
-                  <option key={t.id} value={t.name}>{t.name}</option>
-                ))}
-                <option value="__CUSTOM__">Custom #...</option>
-              </CustomSelect>
-            )}
+            <CustomSelect
+              value={draftTeamValue}
+              disabled={isSavingTeam}
+              onChange={(e) => onDraftTeamChange(e.target.value)}
+              className="h-6 min-w-[78px] px-2 rounded-md bg-blue-50/80 dark:bg-slate-800 border border-blue-200/80 dark:border-slate-700 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-slate-700/80"
+              iconClassName="w-3 h-3 text-blue-500 dark:text-blue-400"
+              title={`Select Duty Team for ${mov.plate_number}`}
+            >
+              {!hasTeamInList && <option value={canonicalTeam}>{canonicalTeam}</option>}
+              {teams.map(t => (
+                <option key={t.id} value={t.name} disabled={t.is_active === false && t.name !== canonicalTeam}>
+                  {t.name}{t.is_active === false && t.name !== canonicalTeam ? ' (Disabled)' : ''}
+                </option>
+              ))}
+            </CustomSelect>
 
             <button
               type="button"
@@ -414,7 +391,7 @@ const StaffRecordRow = React.memo(({
             >
               {compactNum}
             </span>
-            {!isReadOnlyRecords && (
+            {canEditTeamInline && (
               <button
                 type="button"
                 onClick={() => onStartTeamEdit(mov)}
@@ -647,9 +624,12 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     return orderedTeams.find(t => t.id === selectedTeamId) || resolveDefaultTeamForSite(orderedTeams, activeLocation);
   }, [orderedTeams, selectedTeamId, activeLocation]);
 
-  // Quick OUT Picker Modal State
+  // Quick OUT Picker Modal State (continuous multiple OUT + mobile keyboard persistence)
   const [isQuickOutPickerOpen, setIsQuickOutPickerOpen] = useState(false);
   const [quickOutSearch, setQuickOutSearch] = useState('');
+  const [quickOutFeedback, setQuickOutFeedback] = useState(null);
+  const quickOutSearchInputRef = useRef(null);
+  const recordsSearchInputRef = useRef(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [exitingMovementId, setExitingMovementId] = useState(null);
@@ -665,16 +645,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const [lastSavedOutTime, setLastSavedOutTime] = useState(null);
   const [activeFilter, setActiveFilter] = useState('ALL'); // 'ALL' | 'MULTI_TRIP' | 'INSIDE'
   const [selectedTripFilter, setSelectedTripFilter] = useState('ALL'); // 'ALL' | 1 | 2 | 3 | '2_PLUS'
-  const [searchQuery, setSearchQuery] = useState(''); // Lorry Search Field state
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearchQuery(searchQuery), 150);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
+  const [searchQuery, setSearchQuery] = useState(''); // Instant Lorry Search Field state (no artificial delay)
   useDashboardMotion(staffMainRef, []);
   useViewTransition(staffRecordsCardRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}`);
-  useTableRowReveal(staffTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}_${debouncedSearchQuery}`);
+  useTableRowReveal(staffTbodyRef, `${locationScope}_${selectedRecordsDate}_${activeFilter}_${selectedTripFilter}`);
   useModalMotion(quickOutBackdropRef, quickOutPanelRef, isQuickOutPickerOpen);
+
+  // Vehicle & Duty Team Edit Modal State (IN Staff own IN + OUT Staff all authorized site records)
+  const [editingVehicleTeamMov, setEditingVehicleTeamMov] = useState(null);
 
   // Inline Duty Team Editor State in Lorry Records
   const [editingTeamMovId, setEditingTeamMovId] = useState(null);
@@ -684,14 +662,32 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const [savingTeamMovId, setSavingTeamMovId] = useState(null);
   const [savedTeamMovId, setSavedTeamMovId] = useState(null);
 
+  const canEditVehicleTeamRecord = useCallback((mov) => {
+    if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
+    const movSite = mov.location || 'Site A';
+    if (!allowedSitesSet.has(movSite)) return false;
+    if (isAdmin || canPerformOutActions) return true;
+    if (isStaffInReadOnly) {
+      if (mov.created_by_staff_mode === 'out') return false;
+      const myId = profile?.id ? String(profile.id) : null;
+      const myEmail = profile?.email ? String(profile.email).toLowerCase().trim() : null;
+      const ownerEmail = (mov.created_by_email || '').toLowerCase().trim();
+      return Boolean(
+        (myId && (mov.created_by_id === myId || mov.staff_id === myId)) ||
+        (myEmail && ownerEmail === myEmail)
+      );
+    }
+    return false;
+  }, [allowedSitesSet, isAdmin, canPerformOutActions, isStaffInReadOnly, profile?.id, profile?.email]);
+
   const handleStartTeamEdit = useCallback((mov) => {
-    if (isStaffInReadOnly || !canPerformOutActions) return;
+    if (!canEditVehicleTeamRecord(mov)) return;
     const canonical = getCanonicalTeamName(mov);
     setEditingTeamMovId(mov.id);
     setDraftTeamValue(canonical);
     setIsCustomTeamMode(false);
     setCustomTeamInput(getCompactTeamNumber(mov));
-  }, [isStaffInReadOnly, canPerformOutActions]);
+  }, [canEditVehicleTeamRecord]);
 
   const handleCancelTeamEdit = useCallback(() => {
     setEditingTeamMovId(null);
@@ -701,17 +697,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   }, []);
 
   const handleSaveTeamEdit = useCallback(async (mov) => {
-    let finalName = draftTeamValue;
-    if (isCustomTeamMode) {
-      const raw = customTeamInput.trim();
-      if (!raw) {
-        handleCancelTeamEdit();
-        return;
-      }
-      finalName = /^\d+$/.test(raw) ? `Team ${raw}` : raw;
+    const finalName = String(draftTeamValue || '').trim();
+    const currentTeam = getCanonicalTeamName(mov);
+    if (!finalName || finalName.toLowerCase() === currentTeam.toLowerCase()) {
+      handleCancelTeamEdit();
+      return;
     }
 
-    const matchedTeam = teams.find(t => t.name.toLowerCase() === (finalName || '').toLowerCase());
+    const matchedTeam = teams.find(t => t.name.toLowerCase() === finalName.toLowerCase());
     setSavingTeamMovId(mov.id);
     const res = await assignMovementTeam(
       mov.id,
@@ -727,7 +720,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     } else if (res?.error) {
       setErrorMsg(res.error);
     }
-  }, [draftTeamValue, isCustomTeamMode, customTeamInput, teams, assignMovementTeam, handleCancelTeamEdit]);
+  }, [draftTeamValue, teams, assignMovementTeam, handleCancelTeamEdit]);
 
   // Staff Edit Modal State (Site, Vehicle Number & IN/OUT Time)
   const [editingStaffMov, setEditingStaffMov] = useState(null);
@@ -742,17 +735,16 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
   const [staffEditDbCheck, setStaffEditDbCheck] = useState({ checking: false, conflict: null });
 
   const canStaffEditMovement = useCallback((mov) => {
-    if (isStaffInReadOnly || !canPerformOutActions) return false;
-    if (!mov?.id || String(mov.id).startsWith('offline_')) return false;
-    const movSite = mov.location || 'Site A';
-    if (!allowedSitesSet.has(movSite)) return false;
-    if (isAdmin) return true;
-    const ownerId = mov.created_by_id || mov.staff_id || null;
-    return Boolean(profile?.id && ownerId && ownerId === profile.id);
-  }, [isStaffInReadOnly, canPerformOutActions, allowedSitesSet, isAdmin, profile]);
+    return canEditVehicleTeamRecord(mov);
+  }, [canEditVehicleTeamRecord]);
 
   const handleStartStaffEdit = useCallback((mov) => {
-    if (!canStaffEditMovement(mov)) return;
+    if (!canEditVehicleTeamRecord(mov)) return;
+    setEditingVehicleTeamMov(mov);
+  }, [canEditVehicleTeamRecord]);
+
+  const handleLegacyStartStaffEdit = useCallback((mov) => {
+    if (isStaffInReadOnly || !canPerformOutActions) return;
     const currentSite = mov.location || 'Site A';
     const nextSite = allowedSitesSet.has(currentSite) ? currentSite : (allowedSites[0] || 'Site A');
     const detected = extractStateFromPlate(mov.plate_number || '', defaultStateCode);
@@ -1508,9 +1500,9 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       list = list.filter(m => (m.team_name || m.team) === teamFilter);
     }
 
-    if (debouncedSearchQuery && debouncedSearchQuery.trim()) {
-      const cleanSearch = debouncedSearchQuery.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const upperTrimmed = debouncedSearchQuery.toUpperCase().trim();
+    if (searchQuery && searchQuery.trim()) {
+      const cleanSearch = searchQuery.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const upperTrimmed = searchQuery.toUpperCase().trim();
       list = list.filter(m => {
         const plateCompact = m.compact_plate || (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         const plateFormatted = (m.plate_number || m.vehicle_number || '').toUpperCase();
@@ -1524,14 +1516,14 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       }
       return getMovementMsFast(b, false) - getMovementMsFast(a, false);
     });
-  }, [staffDayMovements, siteMovements, dateScopedActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, effectiveLocationFilter, tripTiers, teamFilter, debouncedSearchQuery]);
+  }, [staffDayMovements, roleScopedMovements, siteMovements, dateScopedActiveLorries, selectedRecordsDate, activeFilter, selectedTripFilter, vehicleTripBreakdown.vehicleTripsMap, effectiveLocationFilter, tripTiers, teamFilter, searchQuery]);
 
   // Progressive windowing for 10,000+ records so DOM stays light and responsive
   const [visibleRowsLimit, setVisibleRowsLimit] = useState(50);
 
   useEffect(() => {
     setVisibleRowsLimit(50);
-  }, [locationScope, activeLocation, selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, debouncedSearchQuery]);
+  }, [locationScope, activeLocation, selectedRecordsDate, activeFilter, selectedTripFilter, teamFilter, searchQuery]);
 
   const visibleMovements = useMemo(
     () => displayedMovements.slice(0, visibleRowsLimit),
@@ -1666,19 +1658,55 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
     }
   };
 
-  // Direct one-click Vehicle OUT using exact mobile time (enforces Permit Verification before OUT)
-  const handleDirectRecordOut = useCallback(async (movement) => {
+  // Fast pre-filtered list for Quick OUT modal (exact trailing-4-digits first, zero space-mismatch)
+  const filteredQuickOutLorries = useMemo(() => {
+    const cleanQ = quickOutSearch.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!cleanQ) return siteActiveLorries;
+    const matched = [];
+    for (let i = 0; i < siteActiveLorries.length; i++) {
+      const m = siteActiveLorries[i];
+      const compact = m.compact_plate || (m.plate_number || m.vehicle_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (compact.includes(cleanQ)) {
+        matched.push({ m, exactEnd: compact.endsWith(cleanQ) ? 1 : 0 });
+      }
+    }
+    matched.sort((a, b) => b.exactEnd - a.exactEnd);
+    return matched.map(x => x.m);
+  }, [siteActiveLorries, quickOutSearch]);
+
+  const handleOutButtonPointerDown = useCallback((e) => {
+    if (typeof document === 'undefined') return;
+    if (
+      document.activeElement === recordsSearchInputRef.current ||
+      document.activeElement === quickOutSearchInputRef.current
+    ) {
+      e.preventDefault();
+    }
+  }, []);
+
+  // Direct one-click Vehicle OUT using exact mobile time (keeps Search focused & mobile keyboard open)
+  const handleDirectRecordOut = useCallback(async (movement, options = {}) => {
+    const fromQuickOutModal = Boolean(options?.fromQuickOutModal);
     if (!canPerformOutActions || !movement || submittingOutRef.current || submittingInRef.current) return;
     if (isMovementOutBlockedForStaff(movement)) {
-      setErrorMsg(`Blocked: OUT Staff cannot perform OUT for ${movement.plate_number} registered through your own IN entry.`);
+      const msg = `Blocked: OUT Staff cannot perform OUT for ${movement.plate_number} registered through your own IN entry.`;
+      if (fromQuickOutModal) setQuickOutFeedback({ type: 'error', text: msg });
+      else setErrorMsg(msg);
       return;
     }
     if (!isAdmin && requiresPermitVerification(movement) && !isPermitVerifiedMovement(movement)) {
-      setErrorMsg(`Permit / Team Verification must be completed for ${movement.plate_number} before recording OUT.`);
+      const msg = `Permit / Team Verification must be completed for ${movement.plate_number} before recording OUT.`;
+      if (fromQuickOutModal) setQuickOutFeedback({ type: 'error', text: msg });
+      else setErrorMsg(msg);
       return;
     }
 
-    setErrorMsg(null);
+    const wasQuickOutFocused = typeof document !== 'undefined' && document.activeElement === quickOutSearchInputRef.current;
+    const wasRecordsSearchFocused = typeof document !== 'undefined' && document.activeElement === recordsSearchInputRef.current;
+
+    if (fromQuickOutModal) setQuickOutFeedback(null);
+    else setErrorMsg(null);
+
     submittingOutRef.current = true;
     setIsSubmitting(true);
     setExitingMovementId(movement.id);
@@ -1701,7 +1729,9 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       });
 
       if (!res.success) {
-        setErrorMsg(res.error || 'Failed to record exit.');
+        const errText = res.error || 'Failed to record exit.';
+        if (fromQuickOutModal) setQuickOutFeedback({ type: 'error', text: errText });
+        else setErrorMsg(errText);
       } else {
         setLastSavedInTime(null);
         setLastSavedOutTime({
@@ -1710,15 +1740,41 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
           tripLabel: exitedTripLabel,
           queuedOffline: Boolean(res.queuedOffline),
         });
-        setIsQuickOutPickerOpen(false);
-        setQuickOutSearch('');
+
+        if (fromQuickOutModal) {
+          // Stay inside Quick OUT modal for continuous multi-vehicle OUT & preserve keyboard focus
+          setQuickOutSearch('');
+          setQuickOutFeedback({
+            type: 'success',
+            text: `${exitedPlate} marked OUT at ${exactOutFormatted}${res.queuedOffline ? ' (Offline Queue)' : ''}`
+          });
+          if (wasQuickOutFocused && typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              const el = quickOutSearchInputRef.current;
+              if (el && document.activeElement !== el) {
+                try { el.focus({ preventScroll: true }); } catch (_) {}
+              }
+            });
+          }
+        } else if (wasRecordsSearchFocused) {
+          // Clear searched plate and preserve mobile keyboard focus for immediate next vehicle search
+          setSearchQuery('');
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              const el = recordsSearchInputRef.current;
+              if (el && document.activeElement !== el) {
+                try { el.focus({ preventScroll: true }); } catch (_) {}
+              }
+            });
+          }
+        }
       }
     } finally {
       submittingOutRef.current = false;
       setIsSubmitting(false);
       setExitingMovementId(null);
     }
-  }, [activeLocation, locationScope, getMovementTripNumber, recordExit, isAdmin]);
+  }, [activeLocation, locationScope, getMovementTripNumber, recordExit, isAdmin, canPerformOutActions, isMovementOutBlockedForStaff]);
 
   // Handle Admin Login Submission
   const handleAdminLoginSubmit = async (e) => {
@@ -2566,7 +2622,10 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 {canPerformOutActions && (
                   <button
                     type="button"
-                    onClick={() => setIsQuickOutPickerOpen(true)}
+                    onClick={() => {
+                      setQuickOutFeedback(null);
+                      setIsQuickOutPickerOpen(true);
+                    }}
                     className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#3478E5] hover:bg-[#2968CC] text-white text-xs font-black shadow-xs transition cursor-pointer"
                   >
                     <ArrowUpRight className="w-3.5 h-3.5" />
@@ -2670,6 +2729,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 <div className="relative flex items-center w-full sm:w-80 shrink-0">
                   <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 pointer-events-none" />
                   <input
+                    ref={recordsSearchInputRef}
                     type="text"
                     placeholder="Search Lorry (e.g. 5432)"
                     value={searchQuery}
@@ -2679,6 +2739,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                   {searchQuery && (
                     <button
                       type="button"
+                      onMouseDown={handleOutButtonPointerDown}
                       onClick={() => setSearchQuery('')}
                       className="absolute right-3 p-0.5 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
                       title="Clear search"
@@ -2855,6 +2916,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                         ) : (
                           <button
                             type="button"
+                            onMouseDown={handleOutButtonPointerDown}
                             onClick={() => handleDirectRecordOut(mov)}
                             disabled={isSubmitting}
                             className="px-3 py-1.5 rounded-lg bg-[#3478E5] hover:bg-[#2968CC] text-white font-black text-xs shadow-xs shrink-0"
@@ -2993,8 +3055,10 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                       onCustomTeamMode={setIsCustomTeamMode}
                       onCustomTeamInputChange={setCustomTeamInput}
                       onDirectRecordOut={handleDirectRecordOut}
-                      canEditLimited={canStaffEditMovement(mov)}
+                      onOutPointerDown={handleOutButtonPointerDown}
+                      canEditLimited={canEditVehicleTeamRecord(mov)}
                       onStartStaffEdit={handleStartStaffEdit}
+                      canEditTeamInline={canEditVehicleTeamRecord(mov)}
                       canRevokeOut={canStaffRevokeOut(mov)}
                       onRequestRevertOut={handleStartStaffRevertOut}
                       isAdminActor={isAdmin}
@@ -3020,10 +3084,10 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
 
       </main>
 
-            {/* ================= MODAL: QUICK OUT PICKER ================= */}
+            {/* ================= MODAL: QUICK OUT PICKER (CONTINUOUS MULTI-OUT + KEYBOARD PERSISTENT) ================= */}
 {canPerformOutActions && isQuickOutPickerOpen && (
         <div ref={quickOutBackdropRef} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 dark:bg-[#0B1120]/85 backdrop-blur-sm">
-          <div ref={quickOutPanelRef} className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-900 dark:text-slate-100">
+          <div ref={quickOutPanelRef} className="bg-white dark:bg-[#131C31] border border-slate-200 dark:border-[#24324D] rounded-3xl max-w-md w-full p-5 space-y-3.5 shadow-2xl text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-[#24324D]">
               <div className="flex items-center space-x-2">
                 <span className="p-2 rounded-xl bg-[#3478E5]/15 text-[#3478E5] dark:text-[#7AB0FF]">
@@ -3037,26 +3101,64 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setIsQuickOutPickerOpen(false);
                   setQuickOutSearch('');
+                  setQuickOutFeedback(null);
                 }}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2640] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition"
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-[#1B2640] text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                aria-label="Close Quick OUT"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            {quickOutFeedback && (
+              <div className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between border ${
+                quickOutFeedback.type === 'error'
+                  ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300'
+                  : 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+              }`}>
+                <span className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{quickOutFeedback.text}</span>
+                </span>
+                <button
+                  type="button"
+                  onMouseDown={handleOutButtonPointerDown}
+                  onClick={() => setQuickOutFeedback(null)}
+                  className="p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                  aria-label="Dismiss quick OUT feedback"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
             {siteActiveLorries.length > 0 && (
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3478E5] pointer-events-none" />
                 <input
+                  ref={quickOutSearchInputRef}
                   type="text"
-                  placeholder="Filter by plate number..."
+                  autoFocus
+                  placeholder="Type plate / last 4 digits..."
                   value={quickOutSearch}
                   onChange={(e) => applyCursorSafePlateInput(e, setQuickOutSearch, normalizeVehicleTyping)}
-                  className="w-full min-h-[42px] pl-10 pr-4 py-2 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#3478E5]"
+                  className="w-full min-h-[42px] pl-10 pr-9 py-2 bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-[#24324D] rounded-xl text-sm font-mono font-bold uppercase text-slate-900 dark:text-white placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#3478E5]"
                 />
+                {quickOutSearch && (
+                  <button
+                    type="button"
+                    onMouseDown={handleOutButtonPointerDown}
+                    onClick={() => setQuickOutSearch('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label="Clear Quick OUT search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -3065,15 +3167,17 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                 <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
                   No vehicles are currently inside {effectiveScopeLabel}.
                 </div>
+              ) : filteredQuickOutLorries.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No inside vehicle matches "{quickOutSearch}".
+                </div>
               ) : (
-                siteActiveLorries
-                  .filter(m => !quickOutSearch.trim() || (m.plate_number || '').toLowerCase().includes(quickOutSearch.toLowerCase().replace(/\s+/g, '')))
-                  .map((mov, idx) => (
+                filteredQuickOutLorries.map((mov, idx) => (
                     <div
                       key={mov.id}
-                      className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 hover:border-sky-400 transition"
+                      className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 hover:border-sky-400 transition gap-2"
                     >
-                      <div className="min-w-0 pr-2">
+                      <div className="min-w-0 pr-1">
                         <div className="flex items-center gap-2 font-mono font-bold text-sm text-slate-900 dark:text-white">
                           <span className="text-[11px] font-sans font-bold text-slate-400 dark:text-slate-500">{idx + 1}.</span>
                           <span>{mov.plate_number}</span>
@@ -3091,33 +3195,62 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
                           </span>
                         </div>
                       </div>
-                      {!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov) ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px] shrink-0">
-                          Awaiting Verify
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isSubmitting}
-                          onClick={() => handleDirectRecordOut(mov)}
-                          className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
-                        >
-                          {exitingMovementId === mov.id ? (
-                            <>
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              <span>Saving...</span>
-                            </>
-                          ) : (
-                            <>
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                              <span>OUT</span>
-                            </>
-                          )}
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {canEditVehicleTeamRecord(mov) && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingVehicleTeamMov(mov)}
+                            className="p-1.5 rounded-lg border border-[#6555D9]/30 text-[#6555D9] dark:text-[#A599FF] hover:bg-[#6555D9]/10 transition cursor-pointer"
+                            title={`Edit Vehicle Number / Duty Team for ${mov.plate_number}`}
+                            aria-label={`Edit Vehicle Number or Duty Team for ${mov.plate_number}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!isAdmin && requiresPermitVerification(mov) && !isPermitVerifiedMovement(mov) ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold text-[10px]">
+                            Awaiting Verify
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isSubmitting}
+                            onMouseDown={handleOutButtonPointerDown}
+                            onClick={() => handleDirectRecordOut(mov, { fromQuickOutModal: true })}
+                            className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-sky-400 text-white font-bold text-xs shadow-xs transition active:scale-95 flex items-center space-x-1 cursor-pointer"
+                          >
+                            {exitingMovementId === mov.id ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>Saving...</span>
+                              </>
+                            ) : (
+                              <>
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                                <span>OUT</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))
               )}
+            </div>
+
+            <div className="pt-2 border-t border-slate-200 dark:border-[#24324D] flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+              <span>Search stays active for rapid multi-vehicle OUT</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsQuickOutPickerOpen(false);
+                  setQuickOutSearch('');
+                  setQuickOutFeedback(null);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#1B2640] dark:hover:bg-[#24324D] text-slate-700 dark:text-slate-200 font-bold cursor-pointer"
+              >
+                Done
+              </button>
             </div>
           </div>
         </div>
@@ -3209,6 +3342,23 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
           <span>{staffEditSuccessNotice}</span>
         </div>
       )}
+
+      {/* ================= MODAL: CONTROLLED VEHICLE NUMBER & DUTY TEAM EDIT ================= */}
+      <VehicleTeamEditModal
+        movement={editingVehicleTeamMov}
+        isOpen={Boolean(editingVehicleTeamMov)}
+        onClose={() => setEditingVehicleTeamMov(null)}
+        title={isStaffInReadOnly ? 'Correct Own IN Vehicle / Team' : 'Correct Vehicle Number & Duty Team'}
+        subtitle="Preserves Movement ID, original IN/OUT timestamps, Permit Verification & Trip Count."
+        onSaved={(updatedMov) => {
+          if (updatedMov) {
+            setStaffEditSuccessNotice(
+              `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'}`
+            );
+            setTimeout(() => setStaffEditSuccessNotice(null), 4000);
+          }
+        }}
+      />
 
       {/* ================= MODAL: STAFF LIMITED EDIT (SITE & VEHICLE NUMBER ONLY) ================= */}
       {editingStaffMov && (

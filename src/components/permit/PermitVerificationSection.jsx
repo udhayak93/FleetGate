@@ -1,16 +1,19 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ShieldCheck, ShieldOff, CheckCircle2, Clock, Search, Users, Pencil, X,
-  Loader2, AlertCircle, History, MapPin, Truck
+  Loader2, AlertCircle, History, MapPin, Truck, ChevronDown, QrCode
 } from 'lucide-react';
 import { format } from 'date-fns';
 import {
   formatLorryNumber,
+  formatStrictLorryNumber,
   isValidLorryNumber,
   normalizeVehicleTyping,
   normalizeStrictPlateTyping,
   applyCursorSafePlateInput,
+  extractStateFromPlate,
+  replaceStateInPlate,
   getTripBadgeStyle,
   getTripLabel
 } from '../../utils/vehicleFormatter';
@@ -19,11 +22,13 @@ import { ALL_SITES, getSiteInlineBadgeClass } from '../../utils/siteTheme';
 import { useLorryData } from '../../context/LorryDataContext';
 import { CustomSelect } from '../common/CustomSelect';
 
-const GENERIC_PLATE_REGEX = /^[A-Z]{2} \d{2} [A-Z]{1,2} \d{4}$/;
+const VehicleQrScannerModal = lazy(() =>
+  import('../gate/VehicleQrScannerModal').then(m => ({ default: m.VehicleQrScannerModal }))
+);
 
-function isPlateValidAnyState(plate) {
+function isPlateValidForStates(plate, activeStateCodes = ['TN', 'AP']) {
   const formatted = formatLorryNumber(plate || '');
-  return Boolean(formatted && (GENERIC_PLATE_REGEX.test(formatted) || isValidLorryNumber(formatted)));
+  return Boolean(formatted && isValidLorryNumber(formatted, activeStateCodes));
 }
 
 function formatFullISTDateTime(isoString) {
@@ -85,19 +90,38 @@ export const PermitVerificationSection = ({
   onDateChange,
   title = 'Section 2 — Permit / Team Verification'
 }) => {
-  const { siteLocations = ALL_SITES, permitAccessEnabled = true } = useLorryData();
+  const { siteLocations = ALL_SITES, permitAccessEnabled = true, states = [] } = useLorryData();
   const availableSites = useMemo(
     () => (Array.isArray(siteLocations) && siteLocations.length > 0 ? siteLocations : ALL_SITES),
     [siteLocations]
+  );
+  const activeStates = useMemo(() => {
+    const list = (states || []).filter(s => s && s.is_active !== false);
+    return list.length > 0
+      ? list
+      : [
+          { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true },
+          { code: 'AP', name: 'Andhra Pradesh', is_default: false, is_active: true }
+        ];
+  }, [states]);
+  const defaultStateCode = useMemo(
+    () => activeStates.find(s => s.is_default)?.code || 'TN',
+    [activeStates]
+  );
+  const activeStateCodes = useMemo(
+    () => activeStates.map(s => String(s.code || '').toUpperCase()).filter(Boolean),
+    [activeStates]
   );
 
   const [statusTab, setStatusTab] = useState('PENDING'); // 'PENDING' | 'VERIFIED' | 'ALL'
   const [searchQuery, setSearchQuery] = useState('');
   const [editingMov, setEditingMov] = useState(null);
+  const [draftState, setDraftState] = useState(defaultStateCode);
   const [draftPlate, setDraftPlate] = useState('');
   const [draftTeam, setDraftTeam] = useState('');
   const [draftSite, setDraftSite] = useState('Site A');
   const [draftNotes, setDraftNotes] = useState('');
+  const [isPermitQrOpen, setIsPermitQrOpen] = useState(false);
   const [saveError, setSaveError] = useState(null);
   const [saveSuccess, setSaveSuccess] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -185,13 +209,61 @@ export const PermitVerificationSection = ({
 
   const openEditor = useCallback((mov) => {
     if (!canVerify || !mov || !permitAccessEnabled) return;
+    const rawPlate = mov.plate_number || mov.vehicle_number || '';
+    const detected = extractStateFromPlate(rawPlate, defaultStateCode);
+    const resolvedState = activeStates.some(s => s.code === detected) ? detected : defaultStateCode;
+    const formatted = formatStrictLorryNumber(rawPlate, resolvedState);
     setEditingMov(mov);
-    setDraftPlate(formatLorryNumber(mov.plate_number || mov.vehicle_number || '') || (mov.plate_number || ''));
+    setDraftState(resolvedState);
+    setDraftPlate(formatted || `${resolvedState} `);
     setDraftTeam(mov.team_name || mov.team || teams[0]?.name || 'Team 1');
     setDraftSite(mov.location || 'Site A');
     setDraftNotes(mov.permit_notes || '');
     setSaveError(null);
-  }, [canVerify, permitAccessEnabled, teams]);
+  }, [canVerify, permitAccessEnabled, teams, defaultStateCode, activeStates]);
+
+  const handleDraftStateChange = useCallback((nextState) => {
+    setDraftState(nextState);
+    setDraftPlate(prev => replaceStateInPlate(prev || '', nextState));
+    setSaveError(null);
+  }, []);
+
+  const handleDraftPlateChange = useCallback((e) => {
+    setSaveError(null);
+    const val = e?.target?.value ?? '';
+    if (!val || val.trim() === '' || val.trim() === draftState) {
+      setDraftPlate(`${draftState} `);
+      const inputEl = e?.target;
+      if (inputEl && typeof inputEl.setSelectionRange === 'function' && typeof requestAnimationFrame === 'function') {
+        const prefixLen = `${draftState} `.length;
+        requestAnimationFrame(() => {
+          try {
+            if (document.activeElement === inputEl) inputEl.setSelectionRange(prefixLen, prefixLen);
+          } catch (_) {}
+        });
+      }
+      return;
+    }
+    const strictTransform = (txt) => normalizeStrictPlateTyping(txt, { defaultState: draftState });
+    applyCursorSafePlateInput(e, (normalized) => {
+      const m = normalized.match(/^([A-Z]{2})(?:\s|$)/);
+      if (m && m[1] !== draftState && activeStates.some(s => s.code === m[1])) {
+        setDraftState(m[1]);
+      }
+      setDraftPlate(normalized);
+    }, strictTransform);
+  }, [draftState, activeStates]);
+
+  const handlePermitQrApply = useCallback((scannedPlate) => {
+    const clean = formatLorryNumber(scannedPlate) || String(scannedPlate || '').toUpperCase().trim();
+    if (!clean) return;
+    const st = extractStateFromPlate(clean, draftState);
+    if (st && activeStates.some(s => s.code === st)) {
+      setDraftState(st);
+    }
+    setDraftPlate(clean);
+    setSaveError(null);
+  }, [activeStates, draftState]);
 
   const closeEditor = useCallback(() => {
     if (isSaving) return;
@@ -208,13 +280,13 @@ export const PermitVerificationSection = ({
     }
     setSaveError(null);
 
-    const formatted = formatLorryNumber(draftPlate);
-    if (!isPlateValidAnyState(formatted)) {
-      setSaveError('Please enter a valid vehicle number (e.g. TN 20 BV 4231).');
+    const formatted = formatStrictLorryNumber(draftPlate, draftState);
+    if (!isPlateValidForStates(formatted, activeStateCodes)) {
+      setSaveError(`Please enter a valid vehicle number (e.g. ${draftState} 18 BT 8595).`);
       return;
     }
 
-    const origFormatted = formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '');
+    const origFormatted = formatStrictLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '', draftState);
     const origTeam = editingMov.team_name || editingMov.team || 'Team 1';
     const origSite = editingMov.location || 'Site A';
     const origNotes = String(editingMov.permit_notes || '').trim();
@@ -260,8 +332,8 @@ export const PermitVerificationSection = ({
     }
   };
 
-  const formattedDraftPlate = formatLorryNumber(draftPlate);
-  const isDraftValid = isPlateValidAnyState(formattedDraftPlate);
+  const formattedDraftPlate = formatStrictLorryNumber(draftPlate, draftState);
+  const isDraftValid = isPlateValidForStates(formattedDraftPlate, activeStateCodes);
   const isEditingAlreadyVerified = Boolean(editingMov && isPermitVerifiedMovement(editingMov));
   const origEditingPlate = editingMov ? formatLorryNumber(editingMov.plate_number || editingMov.vehicle_number || '') : '';
   const origEditingTeam = editingMov ? (editingMov.team_name || editingMov.team || 'Team 1') : '';
@@ -629,24 +701,52 @@ export const PermitVerificationSection = ({
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1 uppercase text-[11px] tracking-wider">
                   Vehicle Number (Syncs IN &amp; OUT Automatically)
                 </label>
-                <div className="relative">
-                  <Truck className="w-4 h-4 text-[#12A89A] absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={draftPlate}
-                    onChange={(e) => applyCursorSafePlateInput(e, setDraftPlate, normalizeStrictPlateTyping)}
-                    onBlur={() => {
-                      const clean = formatLorryNumber(draftPlate);
-                      if (clean) setDraftPlate(clean);
-                    }}
-                    placeholder="TN 20 BV 4231"
-                    className={`w-full pl-9 pr-3 py-2.5 rounded-xl border-2 bg-white dark:bg-[#0B1120] font-mono text-sm font-black uppercase tracking-wider focus:outline-none ${
-                      isDraftValid
-                        ? 'border-emerald-500'
-                        : 'border-slate-300 dark:border-[#24324D] focus:border-[#12A89A]'
-                    }`}
-                    required
-                  />
+                <div className={`flex items-stretch rounded-xl border-2 overflow-hidden bg-white dark:bg-[#0B1120] ${
+                  isDraftValid
+                    ? 'border-emerald-500'
+                    : 'border-slate-300 dark:border-[#24324D] focus-within:border-[#12A89A]'
+                }`}>
+                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-[#1B2640] border-r border-slate-200 dark:border-[#24324D] px-3 shrink-0 cursor-pointer select-none">
+                    <span className="text-sm font-mono font-black text-[#12A89A]">{draftState}</span>
+                    <ChevronDown className="w-4 h-4 text-[#12A89A] shrink-0 pointer-events-none" />
+                    <select
+                      value={draftState}
+                      onChange={(e) => handleDraftStateChange(e.target.value)}
+                      disabled={isSaving}
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                      aria-label="Permit Vehicle State Code"
+                    >
+                      {activeStates.map(s => (
+                        <option key={s.code} value={s.code}>
+                          {s.code} - {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="relative flex-1 min-w-0 flex items-center">
+                    <input
+                      type="text"
+                      value={draftPlate}
+                      onChange={handleDraftPlateChange}
+                      onBlur={() => {
+                        const clean = formatStrictLorryNumber(draftPlate, draftState);
+                        if (isPlateValidForStates(clean, activeStateCodes)) setDraftPlate(clean);
+                      }}
+                      placeholder={`${draftState} 18 BT 8595`}
+                      className="w-full min-w-0 bg-transparent pl-3 pr-10 py-2.5 font-mono text-sm font-black uppercase tracking-wider focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsPermitQrOpen(true)}
+                      disabled={isSaving}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-[#12A89A] cursor-pointer"
+                      title="Scan Vehicle QR Code"
+                      aria-label="Scan Permit Vehicle QR Code"
+                    >
+                      <QrCode className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
                 {draftPlate !== editingMov.plate_number && (
                   <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-semibold mt-1">
@@ -693,8 +793,13 @@ export const PermitVerificationSection = ({
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-[#24324D] bg-white dark:bg-[#0B1120] font-bold"
                 >
                   {teams.map(t => (
-                    <option key={t.id} value={t.name}>
-                      {t.name} — {t.members || (t.is_active ? 'Active' : 'Disabled')}
+                    <option
+                      key={t.id}
+                      value={t.name}
+                      disabled={t.is_active === false && t.name !== origEditingTeam}
+                    >
+                      {t.name} — {t.members || (t.is_active !== false ? 'Active' : 'Disabled')}
+                      {t.is_active === false && t.name !== origEditingTeam ? ' (Disabled)' : ''}
                     </option>
                   ))}
                 </CustomSelect>
@@ -764,6 +869,16 @@ export const PermitVerificationSection = ({
           </div>
         </div>,
         document.body
+      )}
+
+      {isPermitQrOpen && (
+        <Suspense fallback={null}>
+          <VehicleQrScannerModal
+            isOpen={isPermitQrOpen}
+            onClose={() => setIsPermitQrOpen(false)}
+            onVehicleDetected={handlePermitQrApply}
+          />
+        </Suspense>
       )}
     </section>
   );

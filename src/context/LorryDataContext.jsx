@@ -1746,13 +1746,17 @@ export const LorryDataProvider = ({ children }) => {
     };
   }, [todayTripsByGlobalPlate, todayTripsByLocPlate, activeLocation]);
 
-  // Resolve chronological cross-site trip number per operational IST day
+  // Preserve stored trip_number / visit_number across edits; fall back to chronological map only if absent
   const getMovementTripNumber = useCallback((mov) => {
     if (!mov) return 1;
+    const storedTrip = Number(mov.trip_number || mov.visit_number || 0);
+    if (Number.isFinite(storedTrip) && storedTrip >= 1) {
+      return storedTrip;
+    }
     if (mov.id && globalTripNumberById.has(mov.id)) {
       return globalTripNumberById.get(mov.id);
     }
-    return mov.trip_number || mov.visit_number || 1;
+    return 1;
   }, [globalTripNumberById]);
 
   // ============================================================================
@@ -1934,7 +1938,6 @@ export const LorryDataProvider = ({ children }) => {
       ? normalizeSiteLocation(rawOutSite)
       : activeLocation;
     const outGate = data.exitGate || outSite;
-    setIsSyncing(true);
 
     try {
       const res = await apiFetch('/api/movements/out', {
@@ -1964,7 +1967,6 @@ export const LorryDataProvider = ({ children }) => {
         if (res.status === 409) {
           refreshData();
         }
-        setIsSyncing(false);
         return { success: false, error: result.error || 'Failed to record departure.' };
       }
 
@@ -1972,7 +1974,6 @@ export const LorryDataProvider = ({ children }) => {
       if (!applied) {
         await refreshData();
       }
-      setIsSyncing(false);
       return { success: true, movement: applied || result.movement };
     } catch (err) {
       console.error('[Record OUT] Error:', err);
@@ -2003,7 +2004,6 @@ export const LorryDataProvider = ({ children }) => {
         )
       );
       setSyncStatus('offline');
-      setIsSyncing(false);
       return { success: true, queuedOffline: true };
     } finally {
       inFlightOpsRef.current.delete(opKey);
@@ -2063,6 +2063,110 @@ export const LorryDataProvider = ({ children }) => {
       return { success: false, error: result.error || 'Failed to update record.' };
     } catch (err) {
       return { success: false, error: err.message };
+    }
+  };
+
+  // Controlled Vehicle Number & Duty Team Edit across all 5 authorized roles
+  // (Admin, Temp Admin, IN Staff [own IN], Permit Team, OUT Staff)
+  const editMovementVehicleAndTeam = async (movementId, { plate_number, team_name, team_id, reason, expected_updated_at } = {}) => {
+    if (!isAuthenticated || !authToken) {
+      return { success: false, error: 'Authentication required to edit records.' };
+    }
+    if (profile?.role === 'user') {
+      return { success: false, error: 'Read-only User account cannot edit movement records.' };
+    }
+    if (!movementId || String(movementId).startsWith('offline_')) {
+      return { success: false, error: 'Please sync this movement to the cloud before editing.' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { success: false, error: 'Internet connection is required to save edits and log audit history.' };
+    }
+
+    const opKey = `vehicle_team_edit:${movementId}`;
+    if (inFlightOpsRef.current.has(opKey)) {
+      return { success: false, error: 'Edit is already being saved for this movement.' };
+    }
+    inFlightOpsRef.current.add(opKey);
+
+    try {
+      const payload = {};
+      if (plate_number !== undefined && String(plate_number).trim() !== '') {
+        payload.plate_number = String(plate_number).trim();
+      }
+      if (team_name !== undefined && String(team_name).trim() !== '') {
+        payload.team_name = String(team_name).trim();
+      }
+      if (team_id !== undefined) {
+        payload.team_id = team_id;
+      }
+      if (reason !== undefined && String(reason).trim() !== '') {
+        payload.reason = String(reason).trim();
+      }
+      if (expected_updated_at) {
+        payload.expected_updated_at = expected_updated_at;
+      }
+
+      const res = await apiFetch(`/api/movements/${encodeURIComponent(movementId)}/vehicle-team`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.success) {
+        if (res.status === 409) {
+          refreshData();
+        }
+        return { success: false, error: result.error || 'Failed to save Vehicle Number / Duty Team changes.' };
+      }
+
+      const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (applied) {
+        setWeeklySummaries(prev => {
+          if (!Array.isArray(prev) || prev.length === 0) return prev;
+          let changed = false;
+          const nextWeeks = prev.map(w => {
+            if (!Array.isArray(w?.vehicle_summaries)) return w;
+            let weekHit = false;
+            const nextSummaries = w.vehicle_summaries.map(vs => ({
+              ...vs,
+              records: (vs.records || []).map(r => {
+                if (r && r.id === applied.id) {
+                  weekHit = true;
+                  return {
+                    ...r,
+                    plate_number: applied.plate_number,
+                    vehicle_number: applied.compact_plate || applied.vehicle_number,
+                    compact_plate: applied.compact_plate,
+                    team: applied.team,
+                    team_name: applied.team_name
+                  };
+                }
+                return r;
+              })
+            }));
+            if (!weekHit) return w;
+            changed = true;
+            return { ...w, vehicle_summaries: nextSummaries };
+          });
+          return changed ? nextWeeks : prev;
+        });
+      } else {
+        await refreshData();
+      }
+
+      return {
+        success: true,
+        movement: applied || result.movement,
+        auditLog: result.auditLog || null
+      };
+    } catch (err) {
+      return { success: false, error: err.message || 'Network error while saving changes.' };
+    } finally {
+      inFlightOpsRef.current.delete(opKey);
     }
   };
 
@@ -2589,13 +2693,21 @@ export const LorryDataProvider = ({ children }) => {
     }
   };
 
-  // Assign or update Duty Team on any movement (await DB result; rollback on failure)
+  // Assign or update Duty Team on any movement (uses /vehicle-team for Temp Admin & IN Staff with audit logging)
   const assignMovementTeam = async (movementId, teamName, teamId = null) => {
     if (profile?.role === 'user') {
       return { success: false, error: 'Read-only User account cannot modify Duty Team.' };
     }
     const raw = (teamName || '').toString().trim();
     const normalizedTeam = raw ? (/^\d+$/.test(raw) ? `Team ${raw}` : raw) : 'Team 1';
+
+    if (profile?.is_temporary_admin || (profile?.role === 'staff' && profile?.staff_mode === 'in') || profile?.role === 'permit') {
+      const vtRes = await editMovementVehicleAndTeam(movementId, {
+        team_name: normalizedTeam,
+        ...(teamId !== null ? { team_id: teamId } : {})
+      });
+      return vtRes?.success ? { success: true, team: normalizedTeam, movement: vtRes.movement } : vtRes;
+    }
 
     let previousList = null;
     setMovements(prev => {
@@ -3014,6 +3126,7 @@ export const LorryDataProvider = ({ children }) => {
     getMovementTripNumber,
     updateMovement,
     staffEditMovement,
+    editMovementVehicleAndTeam,
     verifyMovementPermit,
     permitAccessEnabled,
     permitAccessMeta,

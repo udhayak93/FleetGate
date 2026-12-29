@@ -1,37 +1,41 @@
 // src/components/admin/AdminMovements.jsx
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
 import { format, isToday } from 'date-fns';
 import { TipperTruckIcon } from '../common/TipperTruckIcon';
 import {
+  formatLorryNumber,
   formatStrictLorryNumber,
   isValidLorryNumber,
   normalizeVehicleTyping,
   normalizeStrictPlateTyping,
-  applyCursorSafePlateInput
+  applyCursorSafePlateInput,
+  extractStateFromPlate,
+  replaceStateInPlate
 } from '../../utils/vehicleFormatter';
 import { logAuditEvent } from '../../utils/auditLogger';
 import { exportMovementsToCSV } from '../../utils/csvExport';
 import { CustomSelect } from '../common/CustomSelect';
+import { VehicleTeamEditModal } from '../common/VehicleTeamEditModal';
 import { sortTeamsInOrder, resolveDefaultTeamForSite } from '../../utils/teamOrder';
 import { ALL_SITES, getSiteInlineBadgeClass } from '../../utils/siteTheme';
 import { useLorryData } from '../../context/LorryDataContext';
-import { 
-  Search, 
-  Calendar, 
-  Clock, 
-  RotateCcw, 
-  Trash2, 
-  Edit3, 
-  Plus, 
-  Download, 
-  FileText, 
-  History, 
-  CheckCircle2, 
-  AlertTriangle, 
-  ArrowDownLeft, 
-  ArrowUpRight, 
-  ChevronLeft, 
-  ChevronRight, 
+import {
+  Search,
+  Calendar,
+  Clock,
+  RotateCcw,
+  Trash2,
+  Edit3,
+  Plus,
+  Download,
+  FileText,
+  History,
+  CheckCircle2,
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
   X,
   Filter,
@@ -41,8 +45,13 @@ import {
   Printer,
   Check,
   Loader2,
-  ArrowRightLeft
+  ArrowRightLeft,
+  QrCode
 } from 'lucide-react';
+
+const VehicleQrScannerModal = lazy(() =>
+  import('../gate/VehicleQrScannerModal').then(m => ({ default: m.VehicleQrScannerModal }))
+);
 
 const IST_OFFSET_MS = 19800000;
 
@@ -147,6 +156,7 @@ const MovementTableRow = React.memo(({
   onRequestMoveToUnique,
   onOpenGatePass,
   onStartEditMovement,
+  onStartTempAdminEdit,
   onRequestDelete,
   isDeleteOnlyTempAdmin = false
 }) => {
@@ -311,7 +321,7 @@ const MovementTableRow = React.memo(({
             >
               {compactNum}
             </span>
-            {!isDeleteOnlyTempAdmin && assignMovementTeam && (
+            {assignMovementTeam && (
               <button
                 type="button"
                 onClick={() => onStartEditTeam(mov.id, canonicalTeam)}
@@ -451,6 +461,18 @@ const MovementTableRow = React.memo(({
             </>
           )}
 
+          {isDeleteOnlyTempAdmin && (
+            <button
+              type="button"
+              onClick={() => onStartTempAdminEdit?.(mov)}
+              className="px-2 py-1 rounded-lg border border-[#6555D9]/30 dark:border-[#6555D9]/40 text-[#6555D9] dark:text-[#A599FF] hover:bg-[#6555D9]/10 text-[11px] font-bold transition cursor-pointer inline-flex items-center space-x-1"
+              title="Edit Vehicle Number & Duty Team"
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>Edit Plate/Team</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => onRequestDelete(mov.id)}
@@ -539,6 +561,29 @@ export const AdminMovements = ({
     entryTime: ''
   });
   const [manualInError, setManualInError] = useState(null);
+
+  const { states = [] } = useLorryData();
+  const activeStates = useMemo(() => {
+    const list = (states || []).filter(s => s && s.is_active !== false);
+    return list.length > 0
+      ? list
+      : [
+          { code: 'TN', name: 'Tamil Nadu', is_default: true, is_active: true },
+          { code: 'AP', name: 'Andhra Pradesh', is_default: false, is_active: true }
+        ];
+  }, [states]);
+  const defaultStateCode = useMemo(
+    () => activeStates.find(s => s.is_default)?.code || 'TN',
+    [activeStates]
+  );
+  const activeStateCodes = useMemo(
+    () => activeStates.map(s => String(s.code || '').toUpperCase()).filter(Boolean),
+    [activeStates]
+  );
+
+  const [editStateCode, setEditStateCode] = useState(defaultStateCode);
+  const [isEditQrOpen, setIsEditQrOpen] = useState(false);
+  const [tempAdminEditMov, setTempAdminEditMov] = useState(null);
 
   const [editingMovement, setEditingMovement] = useState(null);
   const [editForm, setEditForm] = useState({
@@ -854,9 +899,12 @@ export const AdminMovements = ({
     const istEntryLocal = toISTDateTimeLocalValue(mov.entry_time || mov.in_time);
     const istExitLocal = toISTDateTimeLocalValue(mov.exit_time || mov.out_time);
     const origLoc = mov.location || 'Site A';
+    const detectedState = extractStateFromPlate(mov.plate_number || '', defaultStateCode);
+    const resolvedState = activeStates.some(s => s.code === detectedState) ? detectedState : defaultStateCode;
+    setEditStateCode(resolvedState);
     setEditingMovement(mov);
     setEditForm({
-      plateNumber: mov.plate_number,
+      plateNumber: formatStrictLorryNumber(mov.plate_number || '', resolvedState),
       team: mov.team_name || mov.team || 'Team 1',
       location: origLoc,
       initialLocation: origLoc,
@@ -868,7 +916,7 @@ export const AdminMovements = ({
       status: mov.status || 'IN'
     });
     setEditError(null);
-  }, []);
+  }, [defaultStateCode, activeStates]);
 
   const handleRequestDelete = useCallback((id) => {
     setDeleteError(null);
@@ -1230,9 +1278,9 @@ export const AdminMovements = ({
     if (editLockRef.current || !editingMovement) return;
     setEditError(null);
 
-    const norm = formatStrictLorryNumber(editForm.plateNumber);
-    if (!isValidLorryNumber(norm)) {
-      setEditError('Invalid plate format (e.g. TN 20 BV 4231 or AP 21 BV 1234).');
+    const norm = formatStrictLorryNumber(editForm.plateNumber, editStateCode);
+    if (!isValidLorryNumber(norm, activeStateCodes)) {
+      setEditError(`Invalid plate format (e.g. ${editStateCode} 18 BT 8595).`);
       return;
     }
 
@@ -1441,7 +1489,7 @@ export const AdminMovements = ({
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {isDeleteOnlyTempAdmin
-              ? 'Delete vehicle records and move Permit-Pending Site A–E vehicles to Site UNIQUE.'
+              ? 'Delete vehicle records, edit Vehicle Number / Duty Team, and move Permit-Pending Site A–E vehicles to Site UNIQUE.'
               : 'Real-time movement monitoring, quick checkout, manual override, gate pass generation, and record management.'}
           </p>
         </div>
@@ -1900,6 +1948,7 @@ export const AdminMovements = ({
                     onRequestMoveToUnique={handleRequestMoveToUnique}
                     onOpenGatePass={onOpenGatePass}
                     onStartEditMovement={handleStartEditMovement}
+                    onStartTempAdminEdit={(mov) => setTempAdminEditMov(mov)}
                     onRequestDelete={handleRequestDelete}
                   />
                 ))
@@ -2269,17 +2318,63 @@ export const AdminMovements = ({
             <form onSubmit={handleEditSubmit} className="mt-4 space-y-3.5 text-xs">
               <div>
                 <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">Vehicle Plate</label>
-                <input
-                  type="text"
-                  value={editForm.plateNumber}
-                  onChange={(e) =>
-                    applyCursorSafePlateInput(e, (val) =>
-                      setEditForm(prev => ({ ...prev, plateNumber: val }))
-                    , normalizeStrictPlateTyping)
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono font-bold text-sm"
-                  required
-                />
+                <div className={`flex items-stretch rounded-xl border-2 overflow-hidden bg-white dark:bg-slate-800 ${
+                  isValidLorryNumber(formatStrictLorryNumber(editForm.plateNumber, editStateCode), activeStateCodes)
+                    ? 'border-emerald-500'
+                    : 'border-slate-300 dark:border-slate-700 focus-within:border-[#6555D9]'
+                }`}>
+                  <div className="relative flex items-center gap-1 bg-slate-100 dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 px-3 shrink-0 cursor-pointer select-none">
+                    <span className="text-xs font-mono font-black text-[#6555D9] dark:text-[#A599FF]">{editStateCode}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#6555D9] pointer-events-none" />
+                    <select
+                      value={editStateCode}
+                      onChange={(e) => {
+                        const st = e.target.value;
+                        setEditStateCode(st);
+                        setEditForm(prev => ({ ...prev, plateNumber: replaceStateInPlate(prev.plateNumber || '', st) }));
+                      }}
+                      className="absolute inset-0 opacity-0 w-full h-full cursor-pointer z-10"
+                      aria-label="Admin Edit State Code"
+                    >
+                      {activeStates.map(s => (
+                        <option key={s.code} value={s.code}>{s.code} - {s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="relative flex-1 min-w-0 flex items-center">
+                    <input
+                      type="text"
+                      value={editForm.plateNumber}
+                      onChange={(e) =>
+                        applyCursorSafePlateInput(e, (val) => {
+                          const m = val.match(/^([A-Z]{2})(?:\s|$)/);
+                          if (m && m[1] !== editStateCode && activeStates.some(s => s.code === m[1])) {
+                            setEditStateCode(m[1]);
+                          }
+                          setEditForm(prev => ({ ...prev, plateNumber: val }));
+                        }, (txt) => normalizeStrictPlateTyping(txt, { defaultState: editStateCode }))
+                      }
+                      onBlur={() => {
+                        const clean = formatStrictLorryNumber(editForm.plateNumber, editStateCode);
+                        if (isValidLorryNumber(clean, activeStateCodes)) {
+                          setEditForm(prev => ({ ...prev, plateNumber: clean }));
+                        }
+                      }}
+                      placeholder={`${editStateCode} 18 BT 8595`}
+                      className="w-full min-w-0 bg-transparent pl-3 pr-9 py-2.5 font-mono font-bold text-sm focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsEditQrOpen(true)}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-[#6555D9] cursor-pointer"
+                      title="Scan Vehicle QR Code"
+                      aria-label="Scan Vehicle QR Code in Admin Edit"
+                    >
+                      <QrCode className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2308,8 +2403,13 @@ export const AdminMovements = ({
                     onChange={(e) => setEditForm({ ...editForm, team: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
                   >
+                    {!orderedTeams.some(t => t.name === editForm.team) && (
+                      <option value={editForm.team}>{editForm.team}</option>
+                    )}
                     {orderedTeams.map(t => (
-                      <option key={t.id} value={t.name}>{t.name}</option>
+                      <option key={t.id} value={t.name} disabled={t.is_active === false && t.name !== editForm.team}>
+                        {t.name}{t.is_active === false && t.name !== editForm.team ? ' (Disabled)' : ''}
+                      </option>
                     ))}
                   </CustomSelect>
                 </div>
@@ -2380,6 +2480,43 @@ export const AdminMovements = ({
             </form>
           </div>
         </div>
+      )}
+
+      {/* ── TEMP ADMIN VEHICLE NUMBER & DUTY TEAM EDIT MODAL ── */}
+      <VehicleTeamEditModal
+        movement={tempAdminEditMov}
+        isOpen={Boolean(tempAdminEditMov)}
+        onClose={() => setTempAdminEditMov(null)}
+        title="Edit Vehicle Number & Duty Team (Temp Admin)"
+        subtitle="Correct Vehicle Number or Duty Team only (timestamps, site & trip count preserved)."
+        onSaved={(updatedMov) => {
+          if (updatedMov) {
+            logAuditEvent({
+              action: 'VEHICLE_TEAM_EDITED',
+              target: updatedMov.plate_number,
+              details: `Temp Admin edited movement #${updatedMov.id} (${updatedMov.team_name || updatedMov.team || 'Team 1'})`
+            });
+            setDeleteSuccessMsg(
+              `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'} (timestamps preserved).`
+            );
+          }
+        }}
+      />
+
+      {isEditQrOpen && (
+        <Suspense fallback={null}>
+          <VehicleQrScannerModal
+            isOpen={isEditQrOpen}
+            onClose={() => setIsEditQrOpen(false)}
+            onVehicleDetected={(plate) => {
+              const clean = formatLorryNumber(plate) || String(plate || '').toUpperCase().trim();
+              if (!clean) return;
+              const st = extractStateFromPlate(clean, editStateCode);
+              if (st && activeStates.some(s => s.code === st)) setEditStateCode(st);
+              setEditForm(prev => ({ ...prev, plateNumber: clean }));
+            }}
+          />
+        </Suspense>
       )}
 
       {/* ── BATCH DELETE ALL SELECTED CONFIRMATION MODAL ── */}

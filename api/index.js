@@ -42,6 +42,7 @@ import {
   executeGlobalVehicleOut,
   executeAdminMovementUpdate,
   executeStaffLimitedEdit,
+  executeVehicleAndTeamEdit,
   executePermitVerification,
   executeRevokePermitVerification,
   executeMovePermitPendingToUnique,
@@ -96,6 +97,7 @@ async function ensureIndexes(db, mCol, sCol, wCol, tCol) {
       mCol.createIndex({ location: 1, entry_time: -1 }).catch(() => {}),
       mCol.createIndex({ compact_plate: 1, status: 1, exit_time: 1 }).catch(() => {}),
       mCol.createIndex({ is_active_inside: 1, exit_time: 1, entry_time: -1 }).catch(() => {}),
+      mCol.createIndex({ is_active_inside: 1, location: 1, entry_time: -1 }).catch(() => {}),
       mCol.createIndex({ client_op_id: 1 }, { sparse: true }).catch(() => {}),
       mCol.createIndex({ exit_op_id: 1 }, { sparse: true }).catch(() => {}),
       mCol.createIndex({ entry_time: -1 }).catch(() => {}),
@@ -1204,7 +1206,9 @@ export default async function handler(req, res) {
       (path_ === '/api/teams' && method === 'GET') ||
       (path_ === '/api/states' && method === 'GET') ||
       (path_ === '/api/settings/permit-access' && method === 'GET') ||
-      (path_.startsWith('/api/movements/') && path_.endsWith('/permit-verify') && (method === 'PATCH' || method === 'PUT'));
+      (path_.startsWith('/api/movements/') && path_.endsWith('/permit-verify') && (method === 'PATCH' || method === 'PUT')) ||
+      (path_.startsWith('/api/movements/') && path_.endsWith('/vehicle-team') && (method === 'PATCH' || method === 'PUT')) ||
+      (path_.startsWith('/api/movements/') && path_.endsWith('/team') && (method === 'PATCH' || method === 'PUT'));
 
     if (authUser.role === 'permit' && !isPermitAllowedRoute) {
       return json(res, 403, {
@@ -1272,11 +1276,16 @@ export default async function handler(req, res) {
     const isTempAdminMoveUniqueRoute =
       /^\/api\/movements\/[^/]+\/move-to-unique$/.test(path_) && (method === 'POST' || method === 'PATCH' || method === 'PUT');
 
-    if (authUser.is_temporary_admin && method !== 'GET' && !isTempAdminVehicleDeleteRoute && !isTempAdminMoveUniqueRoute) {
+    const isTempAdminVehicleTeamRoute =
+      (/^\/api\/movements\/[^/]+\/vehicle-team$/.test(path_) && (method === 'PATCH' || method === 'PUT')) ||
+      (/^\/api\/movements\/[^/]+\/team$/.test(path_) && (method === 'PATCH' || method === 'PUT')) ||
+      (/^\/api\/movements\/[^/]+$/.test(path_) && method === 'PUT');
+
+    if (authUser.is_temporary_admin && method !== 'GET' && !isTempAdminVehicleDeleteRoute && !isTempAdminMoveUniqueRoute && !isTempAdminVehicleTeamRoute) {
       return json(res, 403, {
         success: false,
         code: 'TEMP_ADMIN_DELETE_ONLY',
-        error: 'Forbidden: Temporary Admin access is restricted to deleting vehicle movements and moving Permit-Pending vehicles to UNIQUE.'
+        error: 'Forbidden: Temporary Admin access is restricted to deleting vehicle movements, editing Vehicle Number/Duty Team, and moving Permit-Pending vehicles to UNIQUE.'
       });
     }
 
@@ -1537,7 +1546,18 @@ export default async function handler(req, res) {
         filter.$and.push({ $or: userAllowedSites.map(s => buildLocationFilter(s)) });
       }
       const q = url.searchParams.get('q');
-      if (q) filter.vehicle_number = { $regex: q.toUpperCase().replace(/[^A-Z0-9]/g, ''), $options: 'i' };
+      if (q) {
+        const cleanQ = q.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (cleanQ) {
+          filter.$and = filter.$and || [];
+          filter.$and.push({
+            $or: [
+              { compact_plate: { $regex: cleanQ } },
+              { vehicle_number: { $regex: cleanQ, $options: 'i' } }
+            ]
+          });
+        }
+      }
       const rawLimit = parseInt(url.searchParams.get('limit') || '2500', 10);
       const limit = isNaN(rawLimit) ? 2500 : Math.min(Math.max(rawLimit, 1), 5000);
       const rawSkip = parseInt(url.searchParams.get('skip') || '0', 10);
@@ -1686,44 +1706,35 @@ export default async function handler(req, res) {
       return json(res, result.statusCode, result.payload);
     }
 
-    // ── Assign / Update Duty Team on Movement (Staff & Admin — single atomic roundtrip)
-    if (path_.startsWith('/api/movements/') && path_.endsWith('/team') && (method === 'PATCH' || method === 'PUT')) {
-      if (authUser.role === 'staff' && authUser.staff_mode === 'in') {
-        return json(res, 403, {
-          success: false,
-          code: 'STAFF_IN_READ_ONLY',
-          error: 'Forbidden: IN Staff login has Read-Only access to existing records and cannot modify Duty Team.'
-        });
-      }
-      const id = path_.split('/')[3];
-      const body = await readBody(req);
-      const rawTeam = (body.team_name || body.team || '').toString().trim();
-      if (!rawTeam) {
-        return json(res, 400, { success: false, error: 'Duty team is required' });
-      }
-      const normalizedTeam = /^\d+$/.test(rawTeam) ? `Team ${rawTeam}` : rawTeam;
-
-      const updateData = {
-        team_name: normalizedTeam,
-        team: normalizedTeam,
-        updated_at: new Date(),
+    // ── Assign / Update Duty Team on Movement (All 5 authorized roles — strict configured team + audit trail)
+    const teamEditMatch = path_.match(/^\/api\/movements\/([^/]+)\/team$/);
+    if (teamEditMatch && (method === 'PATCH' || method === 'PUT')) {
+      const id = decodeURIComponent(teamEditMatch[1]);
+      const rawBody = await readBody(req);
+      const teamOnlyBody = {
+        ...(rawBody?.team_name !== undefined ? { team_name: rawBody.team_name } : {}),
+        ...(rawBody?.team !== undefined ? { team: rawBody.team } : {}),
+        ...(rawBody?.team_id !== undefined ? { team_id: rawBody.team_id } : {}),
+        ...(rawBody?.reason !== undefined ? { reason: rawBody.reason } : {}),
+        ...(rawBody?.edit_reason !== undefined ? { edit_reason: rawBody.edit_reason } : {}),
+        ...(rawBody?.expected_updated_at !== undefined ? { expected_updated_at: rawBody.expected_updated_at } : {})
       };
-      if (body.team_id !== undefined) updateData.team_id = body.team_id || '';
-
-      const existingForTeam = await movementsCol.findOne({ id }, { projection: { _id: 0, id: 1, location: 1 } });
-      if (existingForTeam && !isLocationAllowedForUser(authUser, existingForTeam.location, normalizeLocation)) {
-        return json(res, 403, { success: false, error: `Forbidden: not authorized to update movements at ${normalizeLocation(existingForTeam.location)}.` });
-      }
-
-      const updatedRes = await movementsCol.findOneAndUpdate(
-        { id },
-        { $set: updateData },
-        { returnDocument: 'after' }
-      );
-      const updated = updatedRes?.value ?? updatedRes;
-      if (!updated) return json(res, 404, { success: false, error: 'Not found' });
-      invalidateStatsCache();
-      return json(res, 200, { success: true, movement: serializeDoc(updated) });
+      const result = await executeVehicleAndTeamEdit({
+        db,
+        movementsCol,
+        id,
+        authUser,
+        body: teamOnlyBody,
+        normalizeVehicle,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        isMovementActiveInside,
+        findActiveInsideMovement,
+        serializeDoc,
+        randomUUID
+      });
+      if (result.statusCode < 400) invalidateStatsCache();
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Audit Logs (Permanent Admin only — server-persisted security & reversal trail)
@@ -1864,6 +1875,29 @@ export default async function handler(req, res) {
         authUser,
         body,
         normalizeLocation,
+        serializeDoc,
+        randomUUID
+      });
+      if (result.statusCode < 400) invalidateStatsCache();
+      return json(res, result.statusCode, result.payload);
+    }
+
+    // ── Vehicle Number & Duty Team Edit (Admin, Temp Admin, IN Staff [own IN], Permit Team, OUT Staff)
+    const vehicleTeamEditMatch = path_.match(/^\/api\/movements\/([^/]+)\/vehicle-team$/);
+    if (vehicleTeamEditMatch && (method === 'PATCH' || method === 'PUT')) {
+      const id = decodeURIComponent(vehicleTeamEditMatch[1]);
+      const body = await readBody(req);
+      const result = await executeVehicleAndTeamEdit({
+        db,
+        movementsCol,
+        id,
+        authUser,
+        body,
+        normalizeVehicle,
+        normalizeLocation,
+        isLocationAllowedForUser,
+        isMovementActiveInside,
+        findActiveInsideMovement,
         serializeDoc,
         randomUUID
       });
