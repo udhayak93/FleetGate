@@ -2055,10 +2055,22 @@ export const LorryDataProvider = ({ children }) => {
       if (res.ok && result.success) {
         if (result.movement) {
           upsertMovementInState(result.movement);
-        } else {
+        }
+        if (Array.isArray(result.updatedMovements)) {
+          result.updatedMovements.forEach(m => {
+            if (m) upsertMovementInState(m);
+          });
+        }
+        if (!result.movement) {
           await refreshData();
         }
-        return { success: true };
+        return {
+          success: true,
+          movement: result.movement || null,
+          updatedMovements: result.updatedMovements || [],
+          conflicts: result.conflicts || [],
+          warnings: result.warnings || []
+        };
       }
       return { success: false, error: result.error || 'Failed to update record.' };
     } catch (err) {
@@ -2124,6 +2136,11 @@ export const LorryDataProvider = ({ children }) => {
       }
 
       const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (Array.isArray(result.updatedMovements)) {
+        result.updatedMovements.forEach(m => {
+          if (m) upsertMovementInState(m);
+        });
+      }
       if (applied) {
         setWeeklySummaries(prev => {
           if (!Array.isArray(prev) || prev.length === 0) return prev;
@@ -2161,6 +2178,9 @@ export const LorryDataProvider = ({ children }) => {
       return {
         success: true,
         movement: applied || result.movement,
+        updatedMovements: result.updatedMovements || [],
+        conflicts: result.conflicts || [],
+        warnings: result.warnings || [],
         auditLog: result.auditLog || null
       };
     } catch (err) {
@@ -2231,12 +2251,20 @@ export const LorryDataProvider = ({ children }) => {
       }
 
       const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (Array.isArray(result.updatedMovements)) {
+        result.updatedMovements.forEach(m => {
+          if (m) upsertMovementInState(m);
+        });
+      }
       if (!applied) {
         await refreshData();
       }
       return {
         success: true,
         movement: applied || result.movement,
+        updatedMovements: result.updatedMovements || [],
+        conflicts: result.conflicts || [],
+        warnings: result.warnings || [],
         auditLog: result.auditLog || null
       };
     } catch (err) {
@@ -2312,6 +2340,11 @@ export const LorryDataProvider = ({ children }) => {
       }
 
       const applied = result.movement ? upsertMovementInState(result.movement) : null;
+      if (Array.isArray(result.updatedMovements)) {
+        result.updatedMovements.forEach(m => {
+          if (m) upsertMovementInState(m);
+        });
+      }
       if (applied) {
         setWeeklySummaries(prev => {
           if (!Array.isArray(prev) || prev.length === 0) return prev;
@@ -2351,6 +2384,9 @@ export const LorryDataProvider = ({ children }) => {
       return {
         success: true,
         movement: applied || result.movement,
+        updatedMovements: result.updatedMovements || [],
+        conflicts: result.conflicts || [],
+        warnings: result.warnings || [],
         auditLog: result.auditLog || null
       };
     } catch (err) {

@@ -237,6 +237,14 @@ const StaffRecordRow = React.memo(({
               {isPermitVerifiedMovement(mov) ? 'Permit OK' : 'Permit Pending'}
             </span>
           ) : null}
+          {mov.needs_admin_review && (
+            <span
+              title={mov.trip_conflict_reason || 'Conflicting vehicle history flagged for Admin review'}
+              className="inline-block text-[9px] font-sans font-extrabold uppercase px-1.5 py-0.2 rounded border bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/35"
+            >
+              Review Flag
+            </span>
+          )}
           {canEditLimited && (
             <button
               type="button"
@@ -3350,12 +3358,15 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
         onClose={() => setEditingVehicleTeamMov(null)}
         title={isStaffInReadOnly ? 'Correct Own IN Vehicle / Team' : 'Correct Vehicle Number & Duty Team'}
         subtitle="Preserves Movement ID, original IN/OUT timestamps, Permit Verification & Trip Count."
-        onSaved={(updatedMov) => {
+        onSaved={(updatedMov, meta) => {
           if (updatedMov) {
+            const hasWarning = Array.isArray(meta?.warnings) && meta.warnings.length > 0;
             setStaffEditSuccessNotice(
-              `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'}`
+              hasWarning
+                ? `Updated ${updatedMov.plate_number} — ${meta.warnings[0]}`
+                : `Updated ${updatedMov.plate_number} · ${updatedMov.team_name || updatedMov.team || 'Team 1'}`
             );
-            setTimeout(() => setStaffEditSuccessNotice(null), 4000);
+            setTimeout(() => setStaffEditSuccessNotice(null), hasWarning ? 7000 : 4000);
           }
         }}
       />

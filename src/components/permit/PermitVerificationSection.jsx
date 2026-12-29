@@ -315,13 +315,16 @@ export const PermitVerificationSection = ({
       if (res?.success) {
         const updated = res.movement || {};
         const finalSite = updated.location || draftSite;
+        const hasWarning = Array.isArray(res.warnings) && res.warnings.length > 0;
         setSaveSuccess(
-          finalSite === 'UNIQUE' || finalSite === 'Site UNIQUE'
-            ? `Routed ${updated.plate_number || formatted} to UNIQUE (Priority Authorization · Ready for Direct OUT)`
-            : `Verified ${updated.plate_number || formatted} · ${finalSite} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`
+          hasWarning
+            ? `${updated.plate_number || formatted} updated — ${res.warnings[0]}`
+            : (finalSite === 'UNIQUE' || finalSite === 'Site UNIQUE'
+                ? `Routed ${updated.plate_number || formatted} to UNIQUE (Priority Authorization · Ready for Direct OUT)`
+                : `Verified ${updated.plate_number || formatted} · ${finalSite} · ${updated.team_name || draftTeam} (Movement ${editingMov.id.slice(0, 8)} synced for IN & OUT)`)
         );
         setEditingMov(null);
-        setTimeout(() => setSaveSuccess(null), 5000);
+        setTimeout(() => setSaveSuccess(null), hasWarning ? 7000 : 5000);
       } else {
         setSaveError(res?.error || 'Failed to save verification.');
       }
