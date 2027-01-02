@@ -55,6 +55,11 @@ import {
 } from './lib/movementEntryGuard.js';
 import { executeGetStats, invalidateStatsCache } from './lib/movementStats.js';
 import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from './lib/mongoUri.js';
+import {
+  analyzeRetentionEligibility,
+  executeRollingTwoMonthCleanup,
+  restoreRetentionBackup
+} from './lib/retentionPolicy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname  = path.dirname(__filename);
@@ -2482,6 +2487,60 @@ async function handleAPI(req, res) {
 
     broadcast('movement_update', { type: 'clear_today', cleared: clearedCount, date: todayISTStr });
     return json(res, 200, { success: true, cleared: clearedCount, date: todayISTStr });
+  }
+
+  // ── Rolling Two-Month Retention Policy (Permanent Admin only)
+  if (path_ === '/api/retention/status' && method === 'GET') {
+    if (!requirePermanentAdmin()) return;
+    const refParam = url.searchParams.get('date');
+    const refDate = refParam ? new Date(`${refParam}T12:00:00+05:30`) : new Date();
+    const analysis = await analyzeRetentionEligibility(db, { referenceDate: isNaN(refDate.getTime()) ? new Date() : refDate });
+    const stripIds = (c) => ({
+      totalBefore: c.totalBefore,
+      eligibleToDelete: c.eligibleToDelete,
+      retainedAfter: c.retainedAfter,
+      ambiguousSkipped: c.ambiguousSkipped,
+      ...(c.activeInsideSkipped !== undefined ? { activeInsideSkipped: c.activeInsideSkipped } : {})
+    });
+    return json(res, 200, {
+      success: true,
+      ...analysis,
+      collections: {
+        movements: stripIds(analysis.collections.movements),
+        weekly_summaries: stripIds(analysis.collections.weekly_summaries),
+        deleted_movements: stripIds(analysis.collections.deleted_movements),
+        audit_logs: stripIds(analysis.collections.audit_logs)
+      }
+    });
+  }
+
+  if (path_ === '/api/retention/run' && method === 'POST') {
+    if (!requirePermanentAdmin()) return;
+    const body = await readBody(req).catch(() => ({}));
+    const dryRun = body?.dryRun !== false;
+    const confirmApproved = body?.confirmApproved === true;
+    const result = await executeRollingTwoMonthCleanup(db, {
+      dryRun,
+      confirmApproved,
+      actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`,
+      source: 'manual_admin'
+    });
+    if (result.statusCode === 200 && result.payload?.mode === 'EXECUTED') {
+      invalidateStatsCache();
+    }
+    return json(res, result.statusCode, result.payload);
+  }
+
+  if (path_ === '/api/retention/restore' && method === 'POST') {
+    if (!requirePermanentAdmin()) return;
+    const body = await readBody(req).catch(() => ({}));
+    const backupId = String(body?.backupId || '').trim();
+    if (!backupId) return json(res, 400, { success: false, error: 'backupId is required' });
+    const resRestore = await restoreRetentionBackup(db, backupId, {
+      actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`
+    });
+    if (resRestore.success) invalidateStatsCache();
+    return json(res, resRestore.statusCode, resRestore);
   }
 
   // ── Reset DB (Admin only - dev only)

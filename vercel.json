@@ -20,6 +20,12 @@
       ]
     }
   ],
+  "crons": [
+    {
+      "path": "/api/retention/cron",
+      "schedule": "35 18 1 * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",

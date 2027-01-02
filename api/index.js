@@ -50,6 +50,11 @@ import {
 } from '../lib/movementEntryGuard.js';
 import { executeGetStats, invalidateStatsCache } from '../lib/movementStats.js';
 import { cleanEnvStr, resolveDatabaseName, sanitizeMongoUri } from '../lib/mongoUri.js';
+import {
+  analyzeRetentionEligibility,
+  executeRollingTwoMonthCleanup,
+  restoreRetentionBackup
+} from '../lib/retentionPolicy.js';
 
 // ── Cached MongoDB Client for Serverless Hot Invocations ───────────────────────
 let cachedClient = null;
@@ -950,6 +955,34 @@ export default async function handler(req, res) {
       });
       res.write(`event: connected\ndata: {"ts":"${new Date().toISOString()}"}\n\n`);
       return res.end();
+    }
+
+    // ── Monthly Rolling Two-Month Retention Cron (Vercel Cron / Scheduled Job)
+    // Runs in DRY_RUN unless retention_policy_config.auto_cleanup_enabled === true (explicitly approved)
+    if (path_ === '/api/retention/cron' && (method === 'GET' || method === 'POST')) {
+      const cronSecret = cleanEnvStr(process.env.CRON_SECRET);
+      const authHdr = String(req.headers['authorization'] || '');
+      const hasCronAuth = Boolean(cronSecret && authHdr === `Bearer ${cronSecret}`);
+      if (!hasCronAuth) {
+        const { db: cronDb, staffCol: cronStaff } = await getDB();
+        const cronAuth = await authenticateRequest({ req, url, db: cronDb, staffCol: cronStaff, authSecret: AUTH_SECRET, adminEmail: ADMIN_EMAIL, normalizeLocation });
+        if (!cronAuth.ok || cronAuth.user?.role !== 'admin' || cronAuth.user?.is_temporary_admin) {
+          return json(res, 401, { success: false, error: 'Unauthorized: CRON_SECRET or Permanent Admin required.' });
+        }
+      }
+      const { db: cronDb } = await getDB();
+      const policyCfg = await cronDb.collection('settings').findOne({ key: 'retention_policy_config' });
+      const autoEnabled = Boolean(policyCfg?.auto_cleanup_enabled === true);
+      const result = await executeRollingTwoMonthCleanup(cronDb, {
+        dryRun: !autoEnabled,
+        confirmApproved: autoEnabled,
+        actor: 'Scheduled Monthly Cron',
+        source: 'vercel_cron'
+      });
+      if (result.statusCode === 200 && result.payload?.mode === 'EXECUTED') {
+        invalidateStatsCache();
+      }
+      return json(res, result.statusCode, result.payload);
     }
 
     // ── Auth Login
@@ -2392,6 +2425,60 @@ export default async function handler(req, res) {
       invalidateStatsCache();
 
       return json(res, 200, { success: true, cleared: resDel.deletedCount, date: todayISTStr });
+    }
+
+    // ── Rolling Two-Month Retention Policy (Permanent Admin only)
+    if (path_ === '/api/retention/status' && method === 'GET') {
+      if (!requirePermanentAdmin()) return;
+      const refParam = url.searchParams.get('date');
+      const refDate = refParam ? new Date(`${refParam}T12:00:00+05:30`) : new Date();
+      const analysis = await analyzeRetentionEligibility(db, { referenceDate: isNaN(refDate.getTime()) ? new Date() : refDate });
+      const stripIds = (c) => ({
+        totalBefore: c.totalBefore,
+        eligibleToDelete: c.eligibleToDelete,
+        retainedAfter: c.retainedAfter,
+        ambiguousSkipped: c.ambiguousSkipped,
+        ...(c.activeInsideSkipped !== undefined ? { activeInsideSkipped: c.activeInsideSkipped } : {})
+      });
+      return json(res, 200, {
+        success: true,
+        ...analysis,
+        collections: {
+          movements: stripIds(analysis.collections.movements),
+          weekly_summaries: stripIds(analysis.collections.weekly_summaries),
+          deleted_movements: stripIds(analysis.collections.deleted_movements),
+          audit_logs: stripIds(analysis.collections.audit_logs)
+        }
+      });
+    }
+
+    if (path_ === '/api/retention/run' && method === 'POST') {
+      if (!requirePermanentAdmin()) return;
+      const body = await readBody(req).catch(() => ({}));
+      const dryRun = body?.dryRun !== false;
+      const confirmApproved = body?.confirmApproved === true;
+      const result = await executeRollingTwoMonthCleanup(db, {
+        dryRun,
+        confirmApproved,
+        actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`,
+        source: 'manual_admin'
+      });
+      if (result.statusCode === 200 && result.payload?.mode === 'EXECUTED') {
+        invalidateStatsCache();
+      }
+      return json(res, result.statusCode, result.payload);
+    }
+
+    if (path_ === '/api/retention/restore' && method === 'POST') {
+      if (!requirePermanentAdmin()) return;
+      const body = await readBody(req).catch(() => ({}));
+      const backupId = String(body?.backupId || '').trim();
+      if (!backupId) return json(res, 400, { success: false, error: 'backupId is required' });
+      const resRestore = await restoreRetentionBackup(db, backupId, {
+        actor: `${authUser.name || 'Admin'} (${authUser.email || 'admin'})`
+      });
+      if (resRestore.success) invalidateStatsCache();
+      return json(res, resRestore.statusCode, resRestore);
     }
 
     // ── Reset All (Admin only - dev only)
