@@ -223,9 +223,8 @@ export function countPerSiteUniqueVehicles(movements = [], siteFilter = 'ALL') {
     const site = normalizeSiteName(m.location);
     if (site !== 'UNIQUE') {
       const pStatus = String(m.permit_status || '').toUpperCase();
-      const isPermitVerified =
-        pStatus === 'VERIFIED' ||
-        (m.permit_verified === true && m.requires_permit_verification !== false);
+      // Eligible if explicitly VERIFIED, or a legitimate subsequent trip with valid prior Permit Verification (permit_verified === true)
+      const isPermitVerified = pStatus === 'VERIFIED' || m.permit_verified === true;
       if (!isPermitVerified) continue;
     }
     if (!sitePlateSets[site]) sitePlateSets[site] = new Set();
