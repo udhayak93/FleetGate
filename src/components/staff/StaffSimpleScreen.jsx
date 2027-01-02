@@ -1430,7 +1430,7 @@ export const StaffSimpleScreen = ({ allowedSections = null }) => {
       tripBuckets[count].push(bucketKey);
     });
 
-    const totalUniqueVehicles = selectedRecordsDate === todayIST
+    const totalUniqueVehicles = selectedRecordsDate !== 'ALL'
       ? countPerSiteUniqueVehicles(staffDayMovements, effectiveLocationFilter).scopedUniqueCount
       : countGlobalScopedUniqueVehicles(
           staffDayMovements,

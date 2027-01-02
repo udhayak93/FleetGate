@@ -372,7 +372,11 @@ export const AdminOverview = memo(({
       if (c >= 2) multiTripVehiclesCount++;
     });
 
-    const uniqueSplit = dateRangePreset === 'TODAY'
+    const isSingleDayPreset =
+      dateRangePreset === 'TODAY' ||
+      dateRangePreset === 'YESTERDAY' ||
+      dateRangePreset === 'PARTICULAR_DATE';
+    const uniqueSplit = isSingleDayPreset
       ? countPerSiteUniqueVehicles(filteredMovements, locationFilter)
       : splitGlobalUniqueVehicleCounts(filteredMovements, locationFilter, effectiveGlobalFirstSiteMap);
     const dailyVehiclesCount = locationFilter === 'ALL'

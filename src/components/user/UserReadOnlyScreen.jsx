@@ -248,7 +248,7 @@ export const UserReadOnlyScreen = () => {
     });
     return {
       map,
-      totalUniquePlates: selectedRecordsDate === todayIST
+      totalUniquePlates: selectedRecordsDate !== 'ALL'
         ? countPerSiteUniqueVehicles(dayMovements, effectiveLocationFilter).scopedUniqueCount
         : countGlobalScopedUniqueVehicles(dayMovements, effectiveLocationFilter, globalFirstSiteMap)
     };
